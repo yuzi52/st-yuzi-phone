@@ -32,28 +32,18 @@ const GENERIC_CONTENT_REGION_SELECTOR = '[data-generic-list-region="content"]';
 const GENERIC_BOTTOM_BAR_REGION_SELECTOR = '[data-generic-list-region="bottom-bar"]';
 const REVIEW_ROW_ID_HEADERS = new Set(['row_id', 'ROW_ID', '行号']);
 
-function resolveReviewRowId(row = [], headers = [], rawHeaders = []) {
-    if (!Array.isArray(row)) return '';
-
-    for (let index = 0; index < row.length; index++) {
+function resolveReviewRowIdColumnIndex(headers = [], rawHeaders = []) {
+    for (let index = 0; index < Math.max(headers.length, rawHeaders.length); index++) {
         const candidates = [rawHeaders[index], headers[index]];
         const hasRowIdHeader = candidates.some((candidate) => {
             const text = String(candidate || '').trim();
             return REVIEW_ROW_ID_HEADERS.has(text) || text.toLowerCase() === 'row_id';
         });
         if (!hasRowIdHeader) continue;
-        return normalizeCellDisplayValue(row[index]);
+        return index;
     }
 
-    return '';
-}
-
-function normalizeSelectedDeleteRowIndexes(rowIndexes = []) {
-    return Array.from(new Set((Array.isArray(rowIndexes) ? rowIndexes : [rowIndexes])
-        .map((value) => Number(value))
-        .filter(Number.isInteger)
-        .filter((value) => value >= 0)))
-        .sort((a, b) => a - b);
+    return -1;
 }
 
 function buildRowProjection(options = {}) {
@@ -97,10 +87,7 @@ function buildRowProjection(options = {}) {
         );
     }
 
-    return {
-        rowDataSignature,
-        rowViewModel: cacheEntry[cacheKey],
-    };
+    return cacheEntry[cacheKey];
 }
 
 function buildGenericListPageViewModel(options = {}) {
@@ -109,7 +96,7 @@ function buildGenericListPageViewModel(options = {}) {
         rows = [],
         headers = [],
         rawHeaders = [],
-        genericMatch,
+        genericStylePayload,
         sheetKey = '',
         navigationSheetKey = sheetKey,
         rawData,
@@ -125,9 +112,11 @@ function buildGenericListPageViewModel(options = {}) {
     const searchQuery = normalizeCellDisplayValue(searchQuerySource || '');
     const searchQueryLower = searchQuery.toLowerCase();
     const lockRows = new Set((state.lockState?.rows || []).filter(Number.isInteger));
-    const selectedDeleteRows = new Set(normalizeSelectedDeleteRowIndexes(state.selectedDeleteRowIndexes || [])
-        .filter((rowIndex) => rowIndex < totalRowCount && !lockRows.has(rowIndex)));
-    const deletingAny = state.deletingRowIndex >= 0 || !!state.deletingSelection;
+    const selectedDeleteRows = state.deleteManageMode
+        ? new Set(state.selectedDeleteRowIndexes)
+        : null;
+    const deletingRowIndex = state.deletingRowIndex;
+    const deletingAny = deletingRowIndex >= 0 || !!state.deletingSelection;
     const navigationBlocked = !!state.lockManageMode
         || !!state.deleteManageMode
         || deletingAny;
@@ -139,7 +128,6 @@ function buildGenericListPageViewModel(options = {}) {
             navigationContext,
         },
     );
-    const genericStylePayload = createGenericTemplateStylePayload(genericMatch, 'list');
     const toolbarOptions = genericStylePayload.structureOptions?.toolbar || {};
     const listItemOptions = genericStylePayload.structureOptions?.listItem || {};
     const bottomBarOptions = genericStylePayload.structureOptions?.bottomBar || {};
@@ -149,6 +137,16 @@ function buildGenericListPageViewModel(options = {}) {
     const showListStatus = listItemOptions.showStatus !== false;
     const showListTime = listItemOptions.showTime !== false;
     const showListArrow = listItemOptions.showArrow !== false;
+    // 首屏、内容回退和局部刷新共用最终行版本；整页相同的显示状态只拼一次。
+    const rowDisplayVersion = [
+        showListIndex && 'index',
+        showListStatus && 'status',
+        showListTime && 'time',
+        showListArrow && 'arrow',
+        state.lockManageMode && 'lock',
+        state.deleteManageMode && 'delete',
+        state.deleteManageMode && deletingAny && 'busy',
+    ].filter(Boolean).join(' ');
     const showAddAction = bottomBarOptions.showAdd !== false;
     const showLockAction = bottomBarOptions.showLock !== false;
     const showDeleteAction = bottomBarOptions.showDelete !== false;
@@ -156,20 +154,20 @@ function buildGenericListPageViewModel(options = {}) {
     const reviewRows = getUpdatedRowsForSheet(sheetKey, { includeChanges: false });
     const reviewRowIndexes = reviewRows.rowIndexes instanceof Set ? reviewRows.rowIndexes : new Set();
     const reviewRowIds = reviewRows.rowIds instanceof Set ? reviewRows.rowIds : new Set();
+    const reviewRowIdColumnIndex = resolveReviewRowIdColumnIndex(headers, rawHeaders);
 
     let reviewUpdatedRowCount = 0;
     const rowViewModels = rows.map((row, rowIndex) => {
-        const reviewRowId = resolveReviewRowId(row, headers, rawHeaders);
+        const reviewRowId = Array.isArray(row) && reviewRowIdColumnIndex >= 0 && reviewRowIdColumnIndex < row.length
+            ? normalizeCellDisplayValue(row[reviewRowIdColumnIndex])
+            : '';
         const normalizedReviewRowId = String(reviewRowId || '').trim();
         const reviewUpdated = normalizedReviewRowId
             ? reviewRowIds.has(normalizedReviewRowId)
             : reviewRowIndexes.has(Number(rowIndex));
         if (reviewUpdated) reviewUpdatedRowCount++;
         if (onlyShowReviewUpdates && !reviewUpdated && Array.isArray(row)) return null;
-        const {
-            rowDataSignature,
-            rowViewModel,
-        } = buildRowProjection({
+        const rowViewModel = buildRowProjection({
             row,
             rowIndex,
             headers,
@@ -178,49 +176,54 @@ function buildGenericListPageViewModel(options = {}) {
             fieldBindings: genericStylePayload.fieldBindings,
             rowProjectionCache,
         });
-        const deleteSelected = selectedDeleteRows.has(rowIndex);
+        if (searchQueryLower && !rowViewModel.searchText.includes(searchQueryLower)) return null;
+
+        const deleteSelected = !rowViewModel.rowLocked && selectedDeleteRows?.has(rowIndex) === true;
         return {
             ...rowViewModel,
             reviewRowId,
             reviewUpdated,
             deleteSelected,
             rowKey: `row:${rowIndex}`,
-            rowVersion: [
+            // 整行内容只用于刷新投影缓存；按钮按实际展示字段和交互状态复用。
+            rowVersion: JSON.stringify([
+                rowDisplayVersion,
                 rowIndex,
-                rowDataSignature,
                 rowViewModel.title,
-                rowViewModel.nonEmptyCount,
-                reviewRowId,
-                reviewUpdated ? 'review-updated' : 'review-unmodified',
-                rowViewModel.rowLocked ? 'locked' : 'unlocked',
-                deleteSelected ? 'delete-selected' : 'delete-unselected',
-                rowViewModel.statusText,
-                rowViewModel.statusTone,
-                rowViewModel.timeText,
                 rowViewModel.previewText,
-            ].join('\u001e'),
+                rowViewModel.nonEmptyCount,
+                showListStatus ? rowViewModel.statusText : '',
+                showListStatus ? rowViewModel.statusTone : '',
+                showListTime ? rowViewModel.timeText : '',
+                rowViewModel.rowLocked,
+                deleteSelected,
+                !!state.deleteManageMode && rowIndex === deletingRowIndex,
+            ]),
         };
     });
     const reviewFilteredRows = onlyShowReviewUpdates
         ? rowViewModels.filter((viewModel) => viewModel?.reviewUpdated)
         : rowViewModels;
-    const filteredRows = searchQueryLower
-        ? reviewFilteredRows.filter((viewModel) => viewModel.searchText.includes(searchQueryLower))
+    // 审核过滤已去掉空项；仅搜索时才需要单独收拢命中行。
+    const filteredRows = searchQueryLower && !onlyShowReviewUpdates
+        ? rowViewModels.filter(Boolean)
         : reviewFilteredRows;
     const orderedFilteredRows = state.listSortDescending
         ? [...filteredRows].reverse()
         : filteredRows;
 
     const visibleCount = filteredRows.length;
-    const selectableDeleteRowIndexes = orderedFilteredRows
-        .filter((viewModel) => !viewModel.rowLocked)
-        .map((viewModel) => viewModel.rowIndex);
-    const visibleDeleteRowIndexes = new Set(selectableDeleteRowIndexes);
-    const selectedDeleteCount = Array.from(selectedDeleteRows)
-        .filter((rowIndex) => visibleDeleteRowIndexes.has(rowIndex)).length;
+    const selectableDeleteRowIndexes = [];
+    let selectedDeleteCount = 0;
+    if (state.deleteManageMode) {
+        for (const row of orderedFilteredRows) {
+            if (row.rowLocked) continue;
+            selectableDeleteRowIndexes.push(row.rowIndex);
+            if (row.deleteSelected) selectedDeleteCount++;
+        }
+    }
     const selectableDeleteCount = selectableDeleteRowIndexes.length;
-    const allVisibleDeleteRowsSelected = selectableDeleteCount > 0
-        && selectableDeleteRowIndexes.every((rowIndex) => selectedDeleteRows.has(rowIndex));
+    const allVisibleDeleteRowsSelected = selectableDeleteCount > 0 && selectedDeleteCount === selectableDeleteCount;
     let emptyStateTitle = t("没有匹配到相关条目");
     let emptyStateDesc = t`试试缩短关键词，或清空当前搜索“${searchQuery}”。`;
     if (totalRowCount === 0) {
@@ -252,7 +255,7 @@ function buildGenericListPageViewModel(options = {}) {
         onlyShowReviewUpdates,
         reviewUpdatedRowCount,
         deletingAny,
-        deletingRowIndex: state.deletingRowIndex,
+        deletingRowIndex,
         deletingSelection: !!state.deletingSelection,
         selectedDeleteCount,
         selectableDeleteCount,
@@ -266,6 +269,30 @@ function buildGenericListPageViewModel(options = {}) {
         navigationSheetKey,
         navigationBlocked,
         navigationControlState,
+    };
+}
+
+// 详情沿用最后一次实际展示的顺序；删除校验的临时查询不更新它。
+export function createGenericListProjection(options) {
+    const inputs = { ...options, genericStylePayload: createGenericTemplateStylePayload(options.genericMatch, 'list') };
+    const { state } = options;
+    const needsRowOrder = () => state.listSearchQuery || state.onlyShowReviewUpdates || state.listSortDescending;
+    let rowOrder; // undefined：尚未投影；null：列表实际展示的是原表顺序。
+
+    const read = (searchQueryOverride) => {
+        const model = buildGenericListPageViewModel({ ...inputs, searchQueryOverride });
+        if (searchQueryOverride === undefined) {
+            rowOrder = needsRowOrder() ? model.filteredRows.map(row => row.rowIndex) : null;
+        }
+        return model;
+    };
+    return {
+        read,
+        getRowOrder() {
+            if (rowOrder === undefined && needsRowOrder()) read();
+            return rowOrder ?? null;
+        },
+        invalidate() { rowOrder = undefined; },
     };
 }
 
@@ -321,36 +348,6 @@ function buildGenericListRegionHtml(tableName, viewModel) {
     };
 }
 
-function buildGenericListRowPatchOptions(viewModel) {
-    return {
-        showListIndex: viewModel.showListIndex,
-        showListStatus: viewModel.showListStatus,
-        showListTime: viewModel.showListTime,
-        showListArrow: viewModel.showListArrow,
-        lockManageMode: viewModel.lockManageMode,
-        deleteManageMode: viewModel.deleteManageMode,
-        deletingAny: viewModel.deletingAny,
-        deletingRowIndex: viewModel.deletingRowIndex,
-        deletingSelection: viewModel.deletingSelection,
-    };
-}
-
-function buildGenericListRowRenderVersion(rowViewModel, rowPatchOptions) {
-    return [
-        rowViewModel.rowVersion || '',
-        rowPatchOptions.showListIndex ? 'idx:1' : 'idx:0',
-        rowPatchOptions.showListStatus ? 'status:1' : 'status:0',
-        rowPatchOptions.showListTime ? 'time:1' : 'time:0',
-        rowPatchOptions.showListArrow ? 'arrow:1' : 'arrow:0',
-        rowPatchOptions.lockManageMode ? 'lock:1' : 'lock:0',
-        rowPatchOptions.deleteManageMode ? 'delete:1' : 'delete:0',
-        rowPatchOptions.deletingAny ? 'deleting:any' : 'deleting:none',
-        rowPatchOptions.deletingSelection ? 'deleting:selection' : 'deleting:single',
-        rowViewModel.deleteSelected ? 'selected:1' : 'selected:0',
-        `deleting:${rowPatchOptions.deletingRowIndex}`,
-    ].join('|');
-}
-
 function createElementFromHtml(html) {
     const template = document.createElement('template');
     template.innerHTML = String(html || '').trim();
@@ -361,7 +358,6 @@ function createElementFromHtml(html) {
 function patchGenericListRowNodes(list, viewModel) {
     if (!(list instanceof HTMLElement)) return false;
 
-    const rowPatchOptions = buildGenericListRowPatchOptions(viewModel);
     const existingByKey = new Map();
     Array.from(list.children).forEach((node) => {
         if (!(node instanceof HTMLElement)) return;
@@ -374,18 +370,13 @@ function patchGenericListRowNodes(list, viewModel) {
 
     for (const rowViewModel of viewModel.filteredRows || []) {
         const rowKey = String(rowViewModel.rowKey || `row:${rowViewModel.rowIndex}`);
-        const rowVersion = buildGenericListRowRenderVersion(rowViewModel, rowPatchOptions);
         nextKeys.add(rowKey);
 
         let rowNode = existingByKey.get(rowKey) || null;
-        const shouldCreateReplacement = !(rowNode instanceof HTMLElement) || rowNode.dataset.rowVersion !== rowVersion;
+        const shouldCreateReplacement = !(rowNode instanceof HTMLElement) || rowNode.dataset.rowVersion !== rowViewModel.rowVersion;
 
         if (shouldCreateReplacement) {
-            const replacement = createElementFromHtml(buildGenericListRowHtml({
-                ...rowViewModel,
-                rowKey,
-                rowVersion,
-            }, rowPatchOptions));
+            const replacement = createElementFromHtml(buildGenericListRowHtml(rowViewModel, viewModel));
             if (!replacement) return false;
 
             if (rowNode instanceof HTMLElement && rowNode.parentNode === list) {
@@ -561,9 +552,7 @@ export function renderGenericListPage(options = {}) {
         headers = [],
         rawHeaders = [],
         rows = [],
-        genericMatch,
-        navigationContext,
-        rowProjectionCache,
+        listProjection = createGenericListProjection(options),
         ddlFieldMetadata,
         addRowModalId = 'phone-add-row-modal',
         render,
@@ -610,32 +599,11 @@ export function renderGenericListPage(options = {}) {
         });
     };
 
-    const getVisibleDeleteRowIndexes = (searchQueryOverride) => buildGenericListPageViewModel({
-        state,
-        rows,
-        headers,
-        rawHeaders,
-        genericMatch,
-        sheetKey,
-        navigationSheetKey,
-        navigationContext,
-        rowProjectionCache,
-        searchQueryOverride,
-    }).selectableDeleteRowIndexes || [];
+    const getVisibleDeleteRowIndexes = (query) => listProjection.read(query).selectableDeleteRowIndexes;
 
     const refreshListRegions = (changedKeys = []) => {
         state.syncLockState(getTableLockState(sheetKey));
-        const nextViewModel = buildGenericListPageViewModel({
-            state,
-            rows,
-            headers,
-            rawHeaders,
-            genericMatch,
-            sheetKey,
-            navigationSheetKey,
-            navigationContext,
-            rowProjectionCache,
-        });
+        const nextViewModel = listProjection.read();
         const nextRegionHtml = buildGenericListRegionHtml(tableName, nextViewModel);
         const patchPlan = resolveGenericListRegionPatchPlan(changedKeys);
         const patched = patchGenericListRegions(container, nextRegionHtml, patchPlan);
@@ -673,17 +641,7 @@ export function renderGenericListPage(options = {}) {
         setListRefreshHandler(refreshListRegions);
     }
 
-    const viewModel = buildGenericListPageViewModel({
-        state,
-        rows,
-        headers,
-        rawHeaders,
-        genericMatch,
-        sheetKey,
-        navigationSheetKey,
-        navigationContext,
-        rowProjectionCache,
-    });
+    const viewModel = listProjection.read();
     const regionHtml = buildGenericListRegionHtml(tableName, viewModel);
     const canPatchExistingList = !!container.querySelector(GENERIC_LIST_ROOT_SELECTOR);
 

@@ -59,6 +59,7 @@ export function renderGenericDetailPage(options = {}) {
         headers = [],
         rawHeaders = [],
         rows = [],
+        rowOrder,
         genericMatch,
         ddlFieldMetadata,
         render,
@@ -120,6 +121,7 @@ export function renderGenericDetailPage(options = {}) {
         ddlFieldMetadata: effectiveDdlFieldMetadata,
         sheetKey,
         rowsCount: rows.length,
+        rowOrder,
         saving: state.saving,
         isTableRowLocked: (_sheetKey, rowIndex) => lockedRows.has(Number(rowIndex)),
         isTableCellLocked: (_sheetKey, rowIndex, colIndex) => lockedRows.has(Number(rowIndex))

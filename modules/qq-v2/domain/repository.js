@@ -366,6 +366,7 @@ function ensureScopeQQV2State(scope) {
         if (needsSettingsMigration) conversation.injection.enabled = true;
     });
     if (!scope.messages || typeof scope.messages !== 'object') scope.messages = {};
+    const referencedVoiceAssets = new Set();
     Object.values(scope.messages).forEach((message) => {
         message.generatedImagePath = asText(message.generatedImagePath, 2048);
         const generatedAt = Number(message.generatedAt);
@@ -373,10 +374,14 @@ function ensureScopeQQV2State(scope) {
             ? Math.trunc(generatedAt)
             : 0;
         const voice = normalizeMessageVoice(message.voice);
-        if (voice) message.voice = voice;
-        else delete message.voice;
+        if (voice) {
+            message.voice = voice;
+            referencedVoiceAssets.add(voice.assetId);
+        } else {
+            delete message.voice;
+        }
     });
-    scope.voiceAssets = pruneVoiceAssets(scope);
+    scope.voiceAssets = pruneVoiceAssets(scope, referencedVoiceAssets);
     scope.settingsVersion = SCOPE_SETTINGS_VERSION;
 }
 
@@ -933,10 +938,7 @@ function removeVoiceAssetsIfUnreferenced(scope, assetIds) {
  * record without a referencing message is garbage. Pruning here keeps a missed
  * delete path from leaking a blob forever.
  */
-function pruneVoiceAssets(scope) {
-    const referenced = new Set(Object.values(scope.messages || {})
-        .map((message) => asText(message.voice?.assetId, 256))
-        .filter(Boolean));
+function pruneVoiceAssets(scope, referenced) {
     const table = normalizeVoiceAssetTable(scope.voiceAssets, scope.scopeId);
     const result = {};
     Object.entries(table).forEach(([assetId, asset]) => {

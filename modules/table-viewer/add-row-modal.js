@@ -11,12 +11,16 @@ import { resolveViewerRuntime } from './runtime.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/add-row-modal', feature: 'table-viewer' });
 
-function summarizeSheetSnapshot(rawData, sheetKey) {
+function syncRowsFromSheetSnapshot(rows, rawData, sheetKey) {
     const safeSheetKey = String(sheetKey || '').trim();
     const sheet = rawData && typeof rawData === 'object' && safeSheetKey
         ? rawData[safeSheetKey]
         : null;
     const content = Array.isArray(sheet?.content) ? sheet.content : null;
+    if (content) {
+        rows.length = 0;
+        rows.push(...content.slice(1));
+    }
     return {
         sheetKey: safeSheetKey,
         found: !!sheet,
@@ -49,27 +53,6 @@ function buildOptimisticRow(headers = [], rawHeaders = [], data = {}) {
             ? String(data[key] ?? '')
             : '';
     });
-}
-
-function syncRowsFromSheetSnapshot(rows = [], rawData, sheetKey) {
-    const safeSheetKey = String(sheetKey || '').trim();
-    const sheet = rawData && typeof rawData === 'object' && safeSheetKey
-        ? rawData[safeSheetKey]
-        : null;
-
-    if (!sheet?.content || !Array.isArray(sheet.content)) {
-        return {
-            synced: false,
-            rowCount: Array.isArray(rows) ? rows.length : 0,
-        };
-    }
-
-    rows.length = 0;
-    rows.push(...sheet.content.slice(1));
-    return {
-        synced: true,
-        rowCount: rows.length,
-    };
 }
 
 function isRuntimeDisposed(runtime) {
@@ -152,6 +135,7 @@ function resolveAddRowDdlFieldMetadata(options = {}) {
 async function reconcileInsertedRow(options = {}) {
     const {
         sheetKey = '',
+        initialSummary,
         rows = [],
         state,
         getTableData,
@@ -162,9 +146,19 @@ async function reconcileInsertedRow(options = {}) {
     } = options;
 
     const retryWaits = [120, 260, 480];
-    let latestSummary = summarizeSheetSnapshot(getTableData(), sheetKey);
+    let latestSummary = initialSummary;
     let reachedExpected = Number.isInteger(latestSummary.rowCount) && latestSummary.rowCount >= expectedMinRowCount;
     let recoveryRefreshed = false;
+
+    const syncLatestRows = () => {
+        latestSummary = syncRowsFromSheetSnapshot(rows, getTableData(), sheetKey);
+        if (latestSummary.rowCount === null) return false;
+        if (state) {
+            state.syncLockState(getTableLockState(sheetKey));
+            renderKeepScroll();
+        }
+        return latestSummary.rowCount >= expectedMinRowCount;
+    };
 
     for (const waitMs of retryWaits) {
         if (reachedExpected) break;
@@ -178,15 +172,7 @@ async function reconcileInsertedRow(options = {}) {
             };
         }
 
-        const latestData = getTableData();
-        latestSummary = summarizeSheetSnapshot(latestData, sheetKey);
-        const syncResult = syncRowsFromSheetSnapshot(rows, latestData, sheetKey);
-        reachedExpected = syncResult.rowCount >= expectedMinRowCount;
-
-        if (syncResult.synced && state) {
-            state.syncLockState(getTableLockState(sheetKey));
-            renderKeepScroll();
-        }
+        reachedExpected = syncLatestRows();
     }
 
     if (!reachedExpected && isRuntimeActive(viewerRuntime)) {
@@ -200,14 +186,7 @@ async function reconcileInsertedRow(options = {}) {
             };
         }
 
-        const latestData = getTableData();
-        latestSummary = summarizeSheetSnapshot(latestData, sheetKey);
-        const syncResult = syncRowsFromSheetSnapshot(rows, latestData, sheetKey);
-        reachedExpected = syncResult.rowCount >= expectedMinRowCount;
-        if (syncResult.synced && state) {
-            state.syncLockState(getTableLockState(sheetKey));
-            renderKeepScroll();
-        }
+        reachedExpected = syncLatestRows();
     }
 
     if (isRuntimeActive(viewerRuntime)) {
@@ -478,8 +457,8 @@ export function showGenericAddRowModal(options = {}) {
                 const expectedMinRowCount = Number.isInteger(result.rowIndex) && result.rowIndex > 0
                     ? result.rowIndex
                     : localRowsBefore + 1;
-                const freshData = getTableData();
-                syncRowsFromSheetSnapshot(rows, freshData, sheetKey);
+                // 对账只认数据库返回的行数，不把下面临时展示的行算进去。
+                const initialSummary = syncRowsFromSheetSnapshot(rows, getTableData(), sheetKey);
 
                 if (rows.length < expectedMinRowCount) {
                     rows.push(buildOptimisticRow(headers, rawHeaders, newData));
@@ -493,9 +472,8 @@ export function showGenericAddRowModal(options = {}) {
                 showInlineToast(container, successMessage, result.persisted === false || result.refreshed === false);
 
                 Promise.resolve(reconcileInsertedRow({
-                    tableName,
                     sheetKey,
-                    rowIndex: result.rowIndex,
+                    initialSummary,
                     rows,
                     state,
                     getTableData,

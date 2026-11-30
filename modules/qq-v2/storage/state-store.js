@@ -268,10 +268,9 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         // IndexedDB 已返回独立副本；旧 clone fallback 的类型转换仍需保留。
         return normalizeState(record?.value, typeof globalThis.structuredClone !== 'function');
     };
-    const writeState = async (state, previousState) => {
+    const writeState = async (state, previousKeys) => {
         const db = await database();
         const prepared = prepareStateForPersistence(state);
-        const previousKeys = collectMediaKeys(previousState);
         const transaction = db.transaction([STORE_NAME, MEDIA_STORE_NAME], 'readwrite');
         transaction.objectStore(STORE_NAME).put({ id: STATE_KEY, value: prepared.state });
         const mediaStore = transaction.objectStore(MEDIA_STORE_NAME);
@@ -301,10 +300,11 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         },
         transact(mutator) {
             const task = pending.then(async () => {
-                const previousState = await readState();
-                const draft = clone(previousState);
+                const draft = await readState();
+                // 本次读取已是独立草稿；旧状态只需保留媒体键用于提交时回收。
+                const previousKeys = collectMediaKeys(draft);
                 const result = await mutator(draft);
-                await writeState(draft, previousState);
+                await writeState(draft, previousKeys);
                 return clone(result);
             });
             pending = task.catch(() => {});

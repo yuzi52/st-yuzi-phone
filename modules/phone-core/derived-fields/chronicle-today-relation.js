@@ -82,11 +82,13 @@ function normalizeCandidateContextResult(candidate) {
 }
 
 export async function resolveChronicleTodayRelationContext(deps, runtime = {}) {
+    const availabilityReadContext = {};
     const chronicleCandidate = await resolveFirstAvailableTableCandidate({
         deps,
         tableNames: CHRONICLE_TODAY_RELATION_TABLES,
         columns: CHRONICLE_TODAY_RELATION_REQUIRED_COLUMNS,
         columnAliases: CHRONICLE_TODAY_RELATION_COLUMN_ALIASES,
+        availabilityReadContext,
         runtime,
     });
     if (chronicleCandidate.status !== 'ready') return normalizeCandidateContextResult(chronicleCandidate);
@@ -96,6 +98,7 @@ export async function resolveChronicleTodayRelationContext(deps, runtime = {}) {
         tableNames: CHRONICLE_TODAY_RELATION_ANCHOR_TABLES,
         columns: CHRONICLE_TODAY_RELATION_ANCHOR_REQUIRED_COLUMNS,
         columnAliases: CHRONICLE_TODAY_RELATION_ANCHOR_COLUMN_ALIASES,
+        availabilityReadContext,
         runtime,
     });
     if (anchorCandidate.status !== 'ready') return normalizeCandidateContextResult(anchorCandidate);

@@ -13,7 +13,7 @@ export function isBottomVisualizationSetting(key) {
     return !key || BOTTOM_VISUALIZATION_SETTING_KEYS.has(key);
 }
 
-// 只保存此视图的布局和排序；主题、字体和字号的唯一来源仍是主设置。
+// 保存底部布局和两处表格共用的排序；主题、字体和字号仍来自主设置。
 export function normalizeBottomVisualization(value) {
     const source = value && typeof value === 'object' ? value : {};
     const choice = (key, values, fallback) => values.includes(source[key]) ? source[key] : fallback;

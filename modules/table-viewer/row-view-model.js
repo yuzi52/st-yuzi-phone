@@ -1,13 +1,6 @@
 import { t } from '../i18n/index.js';
+import { DEFAULT_GENERIC_FIELD_BINDINGS } from '../phone-beautify-templates/defaults/generic-field-bindings.js';
 import { shouldSkipAutoManagedColumn } from '../utils/table-column-metadata.js';
-
-const DEFAULT_GENERIC_FIELD_BINDINGS_BY_VIEWER = Object.freeze({
-    summaryTitle: ['标题', '名称', '姓名', '主题', '会话标题', '发帖人', '发帖人网名'],
-    summarySubtitle: ['副标题', '分类', '标签', '话题', '位置'],
-    summaryStatus: ['状态', '进度', '类型', '审核状态'],
-    summaryTime: ['时间', '更新时间', '创建时间', '消息发送时间', '发帖时间'],
-    summaryPreview: ['描述', '内容', '备注', '简介', '文案', '消息内容', '正文'],
-});
 
 function normalizeGenericFieldBindingCandidatesForViewer(rawCandidates) {
     const source = Array.isArray(rawCandidates)
@@ -32,10 +25,10 @@ export function normalizeGenericFieldBindingsForViewer(rawFieldBindings) {
         : {};
 
     const merged = {};
-    Object.keys(DEFAULT_GENERIC_FIELD_BINDINGS_BY_VIEWER).forEach((fieldKey) => {
+    Object.keys(DEFAULT_GENERIC_FIELD_BINDINGS).forEach((fieldKey) => {
         const rawValue = Object.prototype.hasOwnProperty.call(src, fieldKey)
             ? src[fieldKey]
-            : DEFAULT_GENERIC_FIELD_BINDINGS_BY_VIEWER[fieldKey];
+            : DEFAULT_GENERIC_FIELD_BINDINGS[fieldKey];
         const normalized = normalizeGenericFieldBindingCandidatesForViewer(rawValue);
         if (normalized.length > 0) {
             merged[fieldKey] = normalized;

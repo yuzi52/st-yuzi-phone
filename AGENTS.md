@@ -10,7 +10,7 @@
 
 ### Domain docs
 
-本项目采用单一领域上下文。领域术语与架构决策的读取规则见 `docs/agents/domain.md`。
+本项目采用单一领域上下文。领域术语与架构决策的读取规则见 `docs/agents/domain.md`。排查手机表格或酒馆底部面板的显示问题，先看[按问题找源码](docs/README.md#表格显示按问题找源码)。
 
 
 

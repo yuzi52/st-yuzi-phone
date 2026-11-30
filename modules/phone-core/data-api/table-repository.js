@@ -680,17 +680,21 @@ export async function getTableDataAsync(timeout = DEFAULT_API_TIMEOUT) {
     return null;
 }
 
-export function getTableAvailabilityViaApi(tableName) {
+// readContext 只在一轮候选解析内共享，不跨轮次或聊天保存快照。
+export function getTableAvailabilityViaApi(tableName, readContext = {}) {
     const safeTableName = normalizeTableAlias(tableName);
     if (!safeTableName) return { status: 'absent' };
 
     try {
-        const api = getDB();
-        if (!api || typeof api.exportTableAsJson !== 'function') {
-            return { status: 'unavailable' };
+        if (!Object.hasOwn(readContext, 'rawData')) {
+            const api = getDB();
+            if (!api || typeof api.exportTableAsJson !== 'function') {
+                return { status: 'unavailable' };
+            }
+            readContext.rawData = api.exportTableAsJson();
         }
 
-        const rawData = api.exportTableAsJson();
+        const rawData = readContext.rawData;
         if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
             return { status: 'unavailable' };
         }

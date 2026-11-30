@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { getPhoneSettings, savePhoneSetting } from '../settings.js';
+import { isTableSortDescending, setTableSortDescending } from '../settings/table-sort.js';
 import { getTableData } from '../phone-core/data-api.js';
 import { subscribeTableUpdate } from '../phone-core/callbacks.js';
 import { createRuntimeScope } from '../runtime-manager.js';
@@ -20,7 +20,7 @@ import { resizeDetailTextarea } from '../table-viewer/detail-edit-field.js';
 import { showInlineToast } from '../table-viewer/shared-ui.js';
 import { escapeHtml as html } from '../utils/dom-escape.js';
 
-export function createBottomVisualization() {
+export function createBottomVisualization(initialSettings) {
     const scope = createRuntimeScope('bottom-visualization');
     const root = document.createElement('div');
     root.className = 'yuzi-bottom-root';
@@ -34,6 +34,7 @@ export function createBottomVisualization() {
     const launch = root.querySelector('.yuzi-bottom-launch');
     let active = '', requestedSheet = '', lastEdge = 'review', collapsed = false;
     let raw = null, config;
+    let unsubscribeTable = null;
     let renderedSheet = '', renderedMode = 'view';
     const scrolls = new Map();
     const editor = createBottomEditSession(() => !scope.isDisposed());
@@ -44,7 +45,7 @@ export function createBottomVisualization() {
     scope.registerCleanup(cancelDelete);
     document.body.append(root);
     scope.registerCleanup(() => root.remove());
-    const options = createBottomOptions(scope);
+    const options = createBottomOptions(scope, root);
     bindBottomScrollChain(scope, [panel, dock]);
     const closePanel = () => { active = requestedSheet = ''; editor.cancel(); cancelDelete(); };
     const layout = createBottomLayout(scope, root, () => { closePanel(); render(); }, () => render(true));
@@ -61,7 +62,7 @@ export function createBottomVisualization() {
         const mode = editor.active ? 'edit' : deletion.active ? 'delete' : 'view';
         const busy = editor.saving || deletion.deleting;
         if (capturePreviousScroll) scrolls.set(`${renderedSheet}:${renderedMode}`, captureScroll());
-        const descending = config.sortDescendingBySheet[requestedSheet] === true;
+        const descending = isTableSortDescending(requestedSheet, config);
         const edge = config.position === 'edge';
         const table = requestedSheet && requestedSheet !== 'review' ? buildTableContent(raw, requestedSheet, descending, editor, deletion) : null;
         if (requestedSheet && requestedSheet !== 'review' && !table) closePanel();
@@ -97,16 +98,25 @@ export function createBottomVisualization() {
         if (scroll) content.querySelectorAll('[data-row]').forEach(node => { node.scrollTop = scroll.cards.get(node.dataset.row) || 0; });
         renderedSheet = active; renderedMode = mode;
     }
-    function refresh() {
-        const settings = getPhoneSettings();
-        if (config && config.position !== settings.bottomVisualization.position) { closePanel(); collapsed = false; }
-        config = settings.bottomVisualization;
+    function refreshContent() {
+        render(true);
+        options.update(raw, config.optionsEnabled);
+    }
+    function refreshTableData() {
         raw = getTableData();
         const interrupted = editor.sync(raw);
         const deleteInterrupted = deletion.sync(raw);
         if (deleteInterrupted) { deleteDialog?.dispose(); deleteDialog = null; }
-        applyPhoneThemeMode(settings.phoneThemeMode);
-        applyAppearanceFontLibrary();
+        refreshContent();
+        if (interrupted && active) showInlineToast(panel, t('表格已更新，已退出编辑'), true);
+        if (deleteInterrupted && active) showInlineToast(panel, t('表格已更新，请重新选择要删除的条目'), true);
+    }
+    function applySettings(settings, key) {
+        const positionChanged = config && config.position !== settings.bottomVisualization.position;
+        if (positionChanged) { closePanel(); collapsed = false; }
+        config = settings.bottomVisualization;
+        if (!key || key === 'phoneThemeMode') applyPhoneThemeMode(settings.phoneThemeMode);
+        if (!key || key === 'appearanceFontLibrary') applyAppearanceFontLibrary(null, settings.appearanceFontLibrary);
         for (const surface of [root, dock]) {
             surface.style.fontSize = `${13 * settings.phoneReadableTextScalePercent / 100}px`;
             surface.style.setProperty('--yuzi-phone-readable-text-scale', settings.phoneReadableTextScalePercent / 100);
@@ -116,17 +126,22 @@ export function createBottomVisualization() {
         launch.setAttribute('aria-label', t('展开'));
         root.style.setProperty('--yuzi-phone-bottom-card-width', `${config.cardWidth}px`);
         const background = value => typeof value === 'string' && /^data:image\//i.test(value) ? 'url(' + JSON.stringify(value) + ')' : '';
-        const panelBackground = background(settings.bottomVisualizationPanelImage);
-        root.dataset.edgeBackground = config.position === 'edge' && panelBackground ? 'true' : 'false';
-        edgeBackground.style.backgroundImage = config.position === 'edge' ? panelBackground : '';
-        nav.style.backgroundImage = config.position === 'edge' ? '' : background(settings.bottomVisualizationNavImage);
-        bar.style.backgroundImage = background(settings.bottomVisualizationNavImage);
-        panel.style.backgroundImage = config.position === 'edge' ? '' : panelBackground;
+        const edge = config.position === 'edge';
+        if (!key || positionChanged || key === 'bottomVisualizationPanelImage') {
+            const image = background(settings.bottomVisualizationPanelImage);
+            root.dataset.edgeBackground = edge && image ? 'true' : 'false';
+            edgeBackground.style.backgroundImage = edge ? image : '';
+            panel.style.backgroundImage = edge ? '' : image;
+        }
+        if (!key || positionChanged || key === 'bottomVisualizationNavImage') {
+            const image = background(settings.bottomVisualizationNavImage);
+            nav.style.backgroundImage = edge ? '' : image;
+            bar.style.backgroundImage = image;
+        }
         layout.update(config);
-        render(true);
-        options.update(raw, settings);
-        if (interrupted && active) showInlineToast(panel, t('表格已更新，已退出编辑'), true);
-        if (deleteInterrupted && active) showInlineToast(panel, t('表格已更新，请重新选择要删除的条目'), true);
+        // 初次加载、整体恢复或数据库不能推送更新时，仍从数据库取当前表。
+        if (key && unsubscribeTable && raw) refreshContent();
+        else refreshTableData();
     }
     const handleClick = async event => {
         const button = event.target.closest('button');
@@ -185,7 +200,7 @@ export function createBottomVisualization() {
             return;
         }
         if (button.dataset.action === 'sort') {
-            savePhoneSetting('bottomVisualization', { ...config, sortDescendingBySheet: { ...config.sortDescendingBySheet, [active]: !config.sortDescendingBySheet[active] } });
+            setTableSortDescending(active, !isTableSortDescending(active, config));
             return;
         }
         if (button.dataset.action === 'close') closePanel();
@@ -205,13 +220,13 @@ export function createBottomVisualization() {
     });
     function connect(attempt = 0) {
         if (scope.isDisposed()) return;
-        const unsubscribe = subscribeTableUpdate(refresh);
-        if (unsubscribe) { scope.registerCleanup(unsubscribe); if (attempt) refresh(); }
+        unsubscribeTable = subscribeTableUpdate(refreshTableData);
+        if (unsubscribeTable) { scope.registerCleanup(unsubscribeTable); if (attempt) refreshTableData(); }
         else if (attempt < 20) scope.setTimeout(() => connect(attempt + 1), 500);
     }
+    applySettings(initialSettings);
     connect();
     scope.registerCleanup(subscribeReviewState(() => { if (active === 'review') render(true); }));
-    refresh();
-    return { refresh, dispose: () => scope.dispose() };
+    return { applySettings, dispose: () => scope.dispose() };
 }
 

@@ -6,13 +6,14 @@
  */
 
 import {
+    DEFAULT_GENERIC_TEMPLATE_ID,
     PHONE_TEMPLATE_TYPE_GENERIC,
 } from '../constants.js';
 import { DEFAULT_GENERIC_FIELD_BINDINGS } from './generic-field-bindings.js';
 
 export const BUILTIN_TEMPLATES = Object.freeze([
     {
-        id: 'builtin.generic.table.v1',
+        id: DEFAULT_GENERIC_TEMPLATE_ID,
         name: '默认-通用表格',
         templateType: PHONE_TEMPLATE_TYPE_GENERIC,
         source: 'builtin',
@@ -59,7 +60,7 @@ export const BUILTIN_TEMPLATES = Object.freeze([
                     showIndex: true,
                     showStatus: true,
                     showTime: true,
-                    showArrow: true,
+                    showArrow: false,
                 },
                 bottomBar: {
                     showAdd: true,
@@ -96,8 +97,10 @@ export const BUILTIN_TEMPLATES = Object.freeze([
             customCss: [
                 /* === 导航：透明 + 极细底线 === */
                 '.phone-generic-slot-nav { background: transparent !important; backdrop-filter: var(--yuzi-generic-template-resolved-backdrop) !important; border-bottom: 1px solid var(--yuzi-generic-template-resolved-nav-border) !important; }',
-                /* === 搜索栏：去掉卡片包裹 === */
-                '.phone-generic-toolbar-card { border: none !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; padding: 8px 0 4px 0 !important; }',
+                /* === 列表首屏：搜索和工具保持紧凑，给记录留出空间 === */
+                '.phone-generic-page-shell { gap: var(--yuzi-generic-template-resolved-gap-preset-xs) !important; padding-block-start: var(--yuzi-generic-template-resolved-gap-preset-xs); }',
+                '.phone-generic-toolbar-main { gap: var(--yuzi-generic-template-resolved-gap-preset-xs) !important; }',
+                '.phone-generic-toolbar-card { border: none !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; gap: var(--yuzi-generic-template-resolved-gap-preset-xs) !important; padding: var(--yuzi-generic-template-resolved-gap-preset-xs) 0 0 !important; }',
                 /* === 搜索输入框：主题语义色 === */
                 '.phone-generic-search-input { background: var(--yuzi-generic-template-resolved-detail-bg) !important; border: 1px solid var(--yuzi-generic-template-resolved-detail-field-border) !important; border-radius: 4px !important; font-size: 13px !important; color: var(--yuzi-generic-template-resolved-text) !important; }',
                 '.phone-generic-search-input::placeholder { color: var(--yuzi-generic-template-resolved-muted-text) !important; }',

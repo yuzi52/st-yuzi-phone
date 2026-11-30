@@ -1,26 +1,8 @@
 import { escapeHtmlAttr } from '../utils/dom-escape.js';
+import { DEFAULT_GENERIC_LAYOUT_OPTIONS as DEFAULT_LAYOUT_OPTIONS } from '../phone-beautify-templates/defaults/generic-field-bindings.js';
 import { normalizeGenericStyleTokens } from '../phone-beautify-templates/normalize.js';
 import { resolveTemplateWithDraftForViewer, buildScopedCustomCss } from './template-runtime.js';
 import { normalizeGenericFieldBindingsForViewer } from './row-view-model.js';
-
-const DEFAULT_LAYOUT_OPTIONS = Object.freeze({
-    pageMode: 'framed',
-    navMode: 'solid',
-    listContainerMode: 'table',
-    listItemMode: 'row',
-    listMetaMode: 'inline',
-    detailContainerMode: 'plain',
-    detailFieldLayout: 'grid-2',
-    detailGroupMode: 'section',
-    actionBarMode: 'sticky',
-    buttonShape: 'rounded',
-    buttonSize: 'md',
-    density: 'normal',
-    shadowLevel: 'soft',
-    radiusLevel: 'lg',
-    showListDivider: true,
-    showDetailDivider: false,
-});
 
 const ALLOWED_LAYOUT_OPTIONS = Object.freeze({
     pageMode: ['framed', 'plain'],

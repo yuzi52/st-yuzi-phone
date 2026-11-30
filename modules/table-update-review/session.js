@@ -72,7 +72,7 @@ export function createTableUpdateReviewSession(options = {}) {
         return cloneSessionState(sessionState);
     };
 
-    const openAiFloor = (payload = {}, reason = 'ai-floor', snapshotOverride) => {
+    const openAiFloor = (payload = {}, reason = 'ai-floor', fallbackSnapshot = readSnapshot) => {
         const floorId = normalizeFloorId(payload.floorId);
         const messageRef = normalizeText(payload.messageRef || payload.messageId || floorId);
         const nextSessionId = `${floorId}:${messageRef || 'message'}`;
@@ -85,7 +85,7 @@ export function createTableUpdateReviewSession(options = {}) {
         }
         const baselineSnapshot = hasPreAiSnapshot
             ? sessionState.preAiSnapshot
-            : (snapshotOverride === undefined ? readSnapshot() : snapshotOverride);
+            : (typeof fallbackSnapshot === 'function' ? fallbackSnapshot() : fallbackSnapshot);
         const context = buildReviewContextFingerprint(baselineSnapshot);
         version += 1;
         sessionState = {

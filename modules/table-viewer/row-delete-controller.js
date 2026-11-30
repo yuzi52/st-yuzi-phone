@@ -85,7 +85,6 @@ export function createRowDeleteController(options) {
         state,
         container,
         getSheetDataByKey,
-        getLiveTableName,
         syncRowsFromSheet,
         deleteSheetRows,
         showInlineToast,
@@ -116,7 +115,8 @@ export function createRowDeleteController(options) {
             return createDeletePreflightFailureOutcome(message, requestedRowIndexes);
         }
 
-        const lockedRows = new Set(getTableLockState(sheetKey).rows);
+        const lockStateBeforeDelete = getTableLockState(sheetKey);
+        const lockedRows = new Set(lockStateBeforeDelete.rows);
         const lockedRowIndexes = requestedRowIndexes.filter((rowIndex) => lockedRows.has(rowIndex));
         if (lockedRowIndexes.length > 0) {
             const message = lockedRowIndexes.length === 1 ? t("删除失败：条目已锁定") : t`删除失败：${lockedRowIndexes.length} 条已锁定`;
@@ -124,14 +124,13 @@ export function createRowDeleteController(options) {
             return createDeletePreflightFailureOutcome(message, requestedRowIndexes);
         }
 
-        const liveTableName = getLiveTableName();
+        const liveTableName = String(latestSheet.tableName || '').trim();
         if (!liveTableName) {
             const message = t("删除失败：缺少表格名称");
             showInlineToast(container, message, true);
             return createDeletePreflightFailureOutcome(message, requestedRowIndexes);
         }
 
-        const lockStateBeforeDelete = getTableLockState(sheetKey);
         const result = await deleteSheetRows(sheetKey, requestedRowIndexes, {
             tableName: liveTableName,
         });

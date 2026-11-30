@@ -408,7 +408,6 @@ export function renderAppearancePage(ctx) {
         pageRuntime,
         appearancePageService,
     } = ctx;
-    const getLayoutValue = appearancePageService.getLayoutValue;
     const getPhoneSettings = appearancePageService.getPhoneSettings;
     const buildAppearanceAppCatalog = appearancePageService.buildAppearanceAppCatalog;
     const setupBgUpload = appearancePageService.setupBgUpload;
@@ -427,12 +426,14 @@ export function renderAppearancePage(ctx) {
     const applyPhoneThemeMode = appearancePageService.applyPhoneThemeMode;
     const setupPhoneThemeModeSettings = appearancePageService.setupPhoneThemeModeSettings;
 
+    const settings = getPhoneSettings();
+    const layoutValue = key => appearancePageService.getLayoutValue(key, defaultSettings[key], settings);
     const layoutValues = {
-        appGridColumns: getLayoutValue('appGridColumns', defaultSettings.appGridColumns),
-        appIconSize: getLayoutValue('appIconSize', defaultSettings.appIconSize),
-        appIconRadius: getLayoutValue('appIconRadius', defaultSettings.appIconRadius),
-        appGridGap: getLayoutValue('appGridGap', defaultSettings.appGridGap),
-        dockIconSize: getLayoutValue('dockIconSize', defaultSettings.dockIconSize),
+        appGridColumns: layoutValue('appGridColumns'),
+        appIconSize: layoutValue('appIconSize'),
+        appIconRadius: layoutValue('appIconRadius'),
+        appGridGap: layoutValue('appGridGap'),
+        dockIconSize: layoutValue('dockIconSize'),
     };
     const appearanceAppCatalog = buildAppearanceAppCatalog();
     const iconSlots = appearanceAppCatalog.iconSlots;
@@ -440,7 +441,7 @@ export function renderAppearancePage(ctx) {
 
     container.innerHTML = buildAppearancePageHtml({
         layoutValues,
-        hideTableCountBadge: !!getPhoneSettings().hideTableCountBadge,
+        hideTableCountBadge: !!settings.hideTableCountBadge,
         homeAppLabelColorMode: getHomeAppLabelColorModeValue(),
         phoneThemeMode: getPhoneThemeModeValue(),
         fontLibrary: getAppearanceFontLibraryViewModel(),

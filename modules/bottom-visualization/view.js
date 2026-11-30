@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { getSheetKeys } from '../phone-core/data-api.js';
+import { getSheetKeys, getTableData } from '../phone-core/data-api.js';
 import { resolveTableViewerContext } from '../table-viewer/context.js';
 import { escapeHtml as html, escapeHtmlAttr as attr } from '../utils/dom-escape.js';
 import { shouldHideLeadingPlaceholderColumn, shouldSkipAutoManagedColumn } from '../utils/table-column-metadata.js';
@@ -19,12 +19,16 @@ export function buildNavigation(raw, active = '') {
 }
 
 export function buildTableContent(raw, key, descending = false, editor = null, deletion = null) {
-    const context = resolveTableViewerContext(key, { initialTableData: raw });
-    if (!context) return null;
+    const rawData = raw || getTableData();
+    const sheet = rawData?.[key];
+    if (!Array.isArray(sheet?.content) || !sheet.content.length) return null;
     return {
-        title: context.tableName,
-        count: context.rows.length,
-        get html() { return buildTableCardsHtml(context, key, descending, editor, deletion); },
+        title: sheet.name || key,
+        count: sheet.content.length - 1,
+        get html() {
+            const context = resolveTableViewerContext(key, { initialTableData: rawData });
+            return context ? buildTableCardsHtml(context, key, descending, editor, deletion) : '';
+        },
     };
 }
 
@@ -57,10 +61,11 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
         const actionLabel = locked ? t('条目已锁定') : selected ? t('取消选择') : t('选择删除');
         return `<button type="button" class="phone-ios-mini-btn" data-action="toggle-delete-row" data-row-index="${index}" aria-pressed="${selected}" aria-label="${attr(`${actionLabel} ${label}`)}"${deletion.deleting || locked ? ' disabled' : ''}>${selected ? '✓ ' : ''}${html(label)}${locked ? ` · ${t('条目已锁定')}` : ''}</button>`;
     };
+    const fieldHeaders = headers.slice(1);
     return entries.map(({ row, index }) => `
         <article class="yuzi-bottom-card" data-row="${attr(String(row[0] ?? index))}">
             <header class="yuzi-bottom-card-heading">${deleteControl(row, index)}</header>
-            <dl>${headers.slice(1).map((header, i) => {
+            <dl>${fieldHeaders.map((header, i) => {
                 const value = String(row[i + 1] ?? '');
                 return value.trim() ? `<div><dt>${html(header)}</dt><dd>${html(value)}</dd></div>` : '';
             }).join('')}</dl>

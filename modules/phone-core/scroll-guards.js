@@ -200,6 +200,7 @@ function bindWheelGuard(boundary, scope) {
 
         event.preventDefault();
 
+        if (!isPhoneScrollDebugEnabled()) return;
         logPhoneScrollDebug('wheel guard', {
             scope: formatElementDebugName(scope),
             boundary: formatElementDebugName(boundary),
@@ -241,6 +242,7 @@ function bindTouchGuard(boundary, scope) {
             event.preventDefault();
         }
 
+        if (!isPhoneScrollDebugEnabled()) return;
         logPhoneScrollDebug('touch guard', {
             scope: formatElementDebugName(scope),
             boundary: formatElementDebugName(boundary),

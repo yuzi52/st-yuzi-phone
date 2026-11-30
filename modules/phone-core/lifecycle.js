@@ -1,5 +1,6 @@
 import { Logger } from '../error-handler.js';
 import { scheduleIdleTask } from '../runtime-manager.js';
+import { getPhoneSettings } from '../settings.js';
 import {
     applyAppearanceFontLibrary,
     applyPhoneThemeMode,
@@ -228,9 +229,10 @@ export function initPhoneUI() {
 
     $container.html(buildPhoneShellHtml());
     initializeShellAppControls(state);
-    applyAppearanceFontLibrary(state.phoneContainer);
-    applyPhoneThemeMode();
-    applyReadableTextScale(state.phoneContainer);
+    const settings = getPhoneSettings();
+    applyAppearanceFontLibrary(state.phoneContainer, settings.appearanceFontLibrary);
+    applyPhoneThemeMode(settings.phoneThemeMode);
+    applyReadableTextScale(state.phoneContainer, settings.phoneReadableTextScalePercent);
     state.isPhoneUiInitialized = true;
 
     initializePhoneRuntimeBindings(state);
@@ -254,9 +256,10 @@ export function onPhoneActivated() {
         return;
     }
 
-    applyAppearanceFontLibrary(state.phoneContainer);
-    applyPhoneThemeMode();
-    applyReadableTextScale(state.phoneContainer);
+    const settings = getPhoneSettings();
+    applyAppearanceFontLibrary(state.phoneContainer, settings.appearanceFontLibrary);
+    applyPhoneThemeMode(settings.phoneThemeMode);
+    applyReadableTextScale(state.phoneContainer, settings.phoneReadableTextScalePercent);
     const shouldRefreshRoute = consumePhoneRouteRefreshPending(state)
         || !hasCommittedPhoneRoutePage(state);
     activatePhoneRuntimeState(state, { requestRoute: shouldRefreshRoute });

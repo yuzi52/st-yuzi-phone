@@ -6,11 +6,12 @@ export function buildGenericDetailPagerInfo(options = {}) {
     const {
         rowIndex = -1,
         rowsCount = 0,
+        rowOrder,
         saving = false,
     } = options;
 
-    const currentIndex = Number(rowIndex);
-    const total = Number(rowsCount);
+    const currentIndex = rowOrder ? rowOrder.indexOf(Number(rowIndex)) : Number(rowIndex);
+    const total = rowOrder?.length ?? Number(rowsCount);
     const disabled = !!saving
         || !Number.isInteger(currentIndex)
         || !Number.isInteger(total)
@@ -26,11 +27,9 @@ export function buildGenericDetailPagerInfo(options = {}) {
         };
     }
 
-    return {
-        disabled: false,
-        prevIndex: currentIndex === 0 ? total - 1 : currentIndex - 1,
-        nextIndex: currentIndex === total - 1 ? 0 : currentIndex + 1,
-    };
+    const prev = (currentIndex + total - 1) % total;
+    const next = (currentIndex + 1) % total;
+    return { disabled: false, prevIndex: rowOrder?.[prev] ?? prev, nextIndex: rowOrder?.[next] ?? next };
 }
 
 export function buildGenericDetailRowPayload(options = {}) {
@@ -43,6 +42,7 @@ export function buildGenericDetailRowPayload(options = {}) {
         ddlFieldMetadata,
         sheetKey,
         rowsCount = 0,
+        rowOrder,
         saving = false,
         isTableRowLocked,
         isTableCellLocked,
@@ -68,6 +68,7 @@ export function buildGenericDetailRowPayload(options = {}) {
     const pagerInfo = buildGenericDetailPagerInfo({
         rowIndex: state.rowIndex,
         rowsCount,
+        rowOrder,
         saving,
     });
 

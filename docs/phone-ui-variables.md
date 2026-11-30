@@ -99,7 +99,9 @@
 
 ## 通用列表操作与 QQ 公共弹层
 
-通用表格列表的新增入口使用 `.phone-entry-fab.phone-list-fab`，右上角 `.phone-generic-manage-menu` 通过公共 `showSettingsActionSheet()` 提供锁定管理和批量删除；管理态隐藏新增入口，标题栏显示 `.phone-generic-manage-done`，删除态继续显示全选、清空和删除数量。既有 `structureOptions.bottomBar.showAdd/showLock/showDelete` 和隐藏操作区设置继续控制入口。
+内置默认列表只显示一行「搜索这张表」，输入框保留「搜索条目」的可访问名称。工具区紧贴记录；整行可点进详情，默认不再重复显示行尾「查看」。其他模板继续使用自己的列表结构选项。
+
+通用表格列表的新增入口使用 `.phone-entry-fab.phone-list-fab`，右上角 `.phone-generic-manage-menu` 通过公共 `showSettingsActionSheet()` 提供锁定管理和批量删除；管理态隐藏新增入口，标题栏显示 `.phone-generic-manage-done`，删除态显示「全选」「取消选择」「删除 N 条」。既有 `structureOptions.bottomBar.showAdd/showLock/showDelete` 和隐藏操作区设置继续控制入口。
 
 详情页使用同一浮动按钮 `.phone-entry-fab.phone-detail-fab` 进入编辑，整行锁定时禁用；编辑态隐藏铅笔，左侧保留返回，右侧 `.phone-nav-inline-actions.phone-generic-detail-edit-actions` 并排放取消「×」／保存「✓」。图标由 `PHONE_ICONS.editCancel/editSave` 提供，沿用底部可视化的 SVG 路径与手机导航热区；保存使用当前模板的强调色浅底。保存成功退出编辑、失败保留草稿，保存中禁用返回、取消和保存。字段锁定放在右上角公共操作菜单，锁定管理态显示完成。
 

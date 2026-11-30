@@ -1,4 +1,5 @@
 export const PHONE_TEMPLATE_TYPE_GENERIC = 'generic_table_template';
+export const DEFAULT_GENERIC_TEMPLATE_ID = 'builtin.generic.table.v1';
 
 export const PHONE_BEAUTIFY_TEMPLATE_FORMAT = 'yuzi-phone-style-pack';
 export const PHONE_BEAUTIFY_TEMPLATE_SCHEMA_VERSION = '1.3.0';

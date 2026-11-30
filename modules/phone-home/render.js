@@ -218,9 +218,10 @@ function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
         }
 
         remainingAttempts -= 1;
-        if (getSheetKeys(getTableData()).length > 0) {
+        const rawData = getTableData();
+        if (getSheetKeys(rawData).length > 0) {
             stop();
-            renderHomeScreen(container);
+            renderHomeScreen(container, rawData);
             return;
         }
 
@@ -235,11 +236,12 @@ function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
 /**
  * 主屏渲染入口。
  * @param {HTMLElement} container
+ * @param {object} [initialTableData] 重试时刚读到的表格数据，仅用于本次渲染。
  */
-export function renderHomeScreen(container) {
+export function renderHomeScreen(container, initialTableData) {
     if (!(container instanceof HTMLElement)) return;
 
-    const rawData = getTableData();
+    const rawData = initialTableData ?? getTableData();
     const phoneSettings = getPhoneSettings();
 
     const appIconSize = clampNumber(phoneSettings.appIconSize, 40, 88, defaultSettings.appIconSize);

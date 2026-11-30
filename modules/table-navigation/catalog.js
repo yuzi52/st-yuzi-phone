@@ -1,4 +1,3 @@
-import { getSheetKeys } from '../phone-core/data-api.js';
 import { buildTheaterSceneCatalog } from '../phone-theater/data.js';
 
 export const TABLE_ROUTE_PREFIX = 'table:';
@@ -40,7 +39,7 @@ function buildCatalogEntry(rawData, sheetKey, orderIndex, theaterSceneBySheetKey
 
 export function buildTableNavigationContext(rawData) {
     const theaterCatalog = buildTheaterSceneCatalog(rawData);
-    const catalog = Object.freeze(getSheetKeys(rawData)
+    const catalog = Object.freeze(theaterCatalog.index.sheetKeys
         .map((sheetKey, orderIndex) => buildCatalogEntry(
             rawData,
             sheetKey,

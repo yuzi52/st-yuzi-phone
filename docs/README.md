@@ -10,6 +10,14 @@
 - [`../BUILD.md`](../BUILD.md) — 构建、检查、发布与 `dist/` 提交规则。
 - [`reference/`](./reference) — SillyTavern 宿主、数据库 API、模板语法和数据样本参考资料。
 
+## 表格显示：按问题找源码
+
+- **手机里的通用表列表**：搜索、审核筛选或排序结果不对，从 [`buildGenericListPageViewModel()`](../modules/table-viewer/list-page-renderer.js) 看哪些行留下、按什么顺序显示。
+- **酒馆聊天区的底部可视化面板**：表格更新后面板没刷新，查 [`refreshTableData()`](../modules/bottom-visualization/runtime.js)；默认卡片显示哪些列、如何跳过空值，查 [`buildTableCardsHtml()`](../modules/bottom-visualization/view.js)。
+- **列表标题或摘要取错列**：从 [`buildGenericRowViewModel()`](../modules/table-viewer/row-view-model.js) 看它用了哪个字段，以及没匹配到字段时如何选值。
+- **调整默认布局或字段候选名**：改[通用模板默认值](../modules/phone-beautify-templates/defaults/generic-field-bindings.js)，模板和查看器共用这一份。若是某个模板的自定义值没有生效，再看 [`createGenericTemplateStylePayload()`](../modules/table-viewer/generic-style-payload.js)。
+- **新增一行后没有显示**：先在[新增弹窗](../modules/table-viewer/add-row-modal.js)看 `reconcileInsertedRow()` 如何核对数据库实际返回的行数；若写入本身就失败，再查 [`insertTableRow()`](../modules/phone-core/data-api/table-repository.js)。
+
 ## reference/ 子目录
 
 | 文件 | 性质 | 用途 |

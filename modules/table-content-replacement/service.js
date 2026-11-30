@@ -1,4 +1,4 @@
-import { getPhoneSettings } from '../settings.js';
+import { getPhoneSettings, subscribePhoneSettingsUpdates } from '../settings.js';
 import {
     getTableData,
     executeSqlMutationViaApi,
@@ -15,24 +15,6 @@ const DEFAULT_DEBOUNCE_MS = 600;
 
 function isPlainObject(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function cloneTableContent(content) {
-    return Array.isArray(content)
-        ? content.map(row => Array.isArray(row) ? [...row] : row)
-        : [];
-}
-
-function cloneRawData(rawData) {
-    if (!isPlainObject(rawData)) return null;
-    return Object.fromEntries(
-        Object.entries(rawData).map(([sheetKey, sheet]) => [
-            sheetKey,
-            isPlainObject(sheet)
-                ? { ...sheet, content: cloneTableContent(sheet.content) }
-                : sheet,
-        ]),
-    );
 }
 
 function normalizeSheetKey(value) {
@@ -67,17 +49,13 @@ function getTableSignature(sheet) {
     }
 }
 
-function getChangedSheetKeys(previousRawData, nextRawData, changedNextSignatures) {
-    const previous = isPlainObject(previousRawData) ? previousRawData : {};
-    const next = isPlainObject(nextRawData) ? nextRawData : {};
-    const keys = new Set([...getSheetKeys(previous), ...getSheetKeys(next)]);
-    return Array.from(keys).filter((sheetKey) => {
-        const previousSignature = getTableSignature(previous[sheetKey]);
-        const nextSignature = getTableSignature(next[sheetKey]);
-        const changed = previousSignature !== nextSignature;
-        if (changed) changedNextSignatures?.set(sheetKey, nextSignature);
-        return changed;
-    });
+function getTableSignatures(rawData) {
+    return new Map(getSheetKeys(rawData).map(sheetKey => [sheetKey, getTableSignature(rawData[sheetKey])]));
+}
+
+function getChangedSheetKeys(previous, next) {
+    const keys = new Set([...previous.keys(), ...next.keys()]);
+    return Array.from(keys).filter(sheetKey => (previous.get(sheetKey) ?? '') !== (next.get(sheetKey) ?? ''));
 }
 
 function getTextColumnIndexes(content) {
@@ -140,6 +118,10 @@ function getValidRules(rules) {
     return normalizedRules.filter((_, index) => !invalidIndexes.has(index));
 }
 
+function hasEnabledRules({ global, tableRules }) {
+    return [global, ...tableRules].some(area => area.enabled && getValidRules(area.rules).length > 0);
+}
+
 function getTableMapping(config, entry) {
     const tableName = normalizeTableName(entry?.sheet?.name);
     const sheetKey = normalizeSheetKey(entry?.sheetKey);
@@ -186,6 +168,7 @@ function normalizeDebounceMs(value) {
 
 const defaultDeps = Object.freeze({
     getSettings: () => getPhoneSettings(),
+    subscribeSettings: subscribePhoneSettingsUpdates,
     getTableData: () => getTableData(),
     executeSqlMutation: (...args) => executeSqlMutationViaApi(...args),
     subscribeTableUpdate: callback => subscribeTableUpdate(callback),
@@ -202,9 +185,10 @@ export function createTableContentReplacementService(options = {}) {
         generation: 0,
         fillActive: false,
         debounceTimer: null,
+        unsubscribeSettings: null,
         unsubscribeUpdate: null,
         unsubscribeFillStart: null,
-        lastRawData: null,
+        lastTableSignatures: null, // null 表示未跟踪；空 Map 仍是已启用的空表基线。
         pendingSheetKeys: new Set(),
         selfWrittenSignatures: new Map(),
     };
@@ -220,17 +204,9 @@ export function createTableContentReplacementService(options = {}) {
         runtime.debounceTimer = null;
     }
 
-    function replaceLastRawDataSheet(sheetKey, sheet) {
-        const nextRawData = isPlainObject(runtime.lastRawData) ? { ...runtime.lastRawData } : {};
-        nextRawData[sheetKey] = {
-            ...(isPlainObject(sheet) ? sheet : {}),
-            content: cloneTableContent(sheet?.content),
-        };
-        runtime.lastRawData = nextRawData;
-    }
-
-    function enqueueExecution(task) {
-        const next = executionTail.then(task, task);
+    function enqueueSheetRun(sheetKeys) {
+        const generation = runtime.generation;
+        const next = executionTail.then(() => runForSheetKeys(sheetKeys, generation));
         executionTail = next.catch(() => undefined);
         return next;
     }
@@ -243,7 +219,8 @@ export function createTableContentReplacementService(options = {}) {
         }
     }
 
-    async function runForSheetKeys(sheetKeys = []) {
+    async function runForSheetKeys(sheetKeys, generation) {
+        if (generation !== runtime.generation) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'cancelled' };
         const rawData = safeReadTableData(deps.getTableData);
         if (!rawData) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'table_data_unavailable' };
 
@@ -301,15 +278,13 @@ export function createTableContentReplacementService(options = {}) {
 
             changedCellCount += expected.changedCellCount;
             tableCount += 1;
-            const writtenSignature = getTableSignature({
-                ...entry.sheet,
-                content: expected.content,
-            });
-            runtime.selfWrittenSignatures.set(entry.sheetKey, writtenSignature);
-            replaceLastRawDataSheet(entry.sheetKey, {
-                ...entry.sheet,
-                content: expected.content,
-            });
+            // 已提交的表如实计数；停用或换聊天后不再写下一张，也不污染新基线。
+            if (generation !== runtime.generation) return { ok: false, changedCellCount, tableCount, code: 'cancelled' };
+            if (runtime.lastTableSignatures) {
+                const writtenSignature = getTableSignature({ ...entry.sheet, content: expected.content });
+                runtime.selfWrittenSignatures.set(entry.sheetKey, writtenSignature);
+                runtime.lastTableSignatures.set(entry.sheetKey, writtenSignature);
+            }
         }
 
         return { ok: true, changedCellCount, tableCount };
@@ -336,7 +311,7 @@ export function createTableContentReplacementService(options = {}) {
         const sheetKeys = Array.from(runtime.pendingSheetKeys);
         runtime.pendingSheetKeys.clear();
 
-        void enqueueExecution(() => runForSheetKeys(sheetKeys))
+        void enqueueSheetRun(sheetKeys)
             .then((result) => {
                 if (!runtime.started || runtime.generation !== generation) return;
                 if (!result?.ok) {
@@ -353,21 +328,21 @@ export function createTableContentReplacementService(options = {}) {
     }
 
     function handleFillStart() {
-        if (!runtime.started) return;
+        if (!runtime.lastTableSignatures) return;
         runtime.fillActive = true;
         clearDebounceTimer();
     }
 
     function handleTableUpdate(event) {
-        if (!runtime.started) return;
+        if (!runtime.lastTableSignatures) return;
         const nextRawData = mergeSingleSheetEvent(deps.getTableData, event);
         const explicitSheetKeys = getExplicitSheetKeys(event);
-        const changedNextSignatures = new Map();
-        const changedSheetKeys = getChangedSheetKeys(runtime.lastRawData, nextRawData, changedNextSignatures);
+        const nextSignatures = getTableSignatures(nextRawData);
+        const changedSheetKeys = getChangedSheetKeys(runtime.lastTableSignatures, nextSignatures);
         const candidateSheetKeys = new Set([...changedSheetKeys, ...explicitSheetKeys]);
 
         candidateSheetKeys.forEach((sheetKey) => {
-            const signature = changedNextSignatures.get(sheetKey) ?? getTableSignature(nextRawData?.[sheetKey]);
+            const signature = nextSignatures.get(sheetKey) ?? getTableSignature(nextRawData?.[sheetKey]);
             if (signature && runtime.selfWrittenSignatures.get(sheetKey) === signature) {
                 runtime.selfWrittenSignatures.delete(sheetKey);
                 return;
@@ -375,54 +350,69 @@ export function createTableContentReplacementService(options = {}) {
             runtime.pendingSheetKeys.add(sheetKey);
         });
 
-        runtime.lastRawData = cloneRawData(nextRawData);
+        runtime.lastTableSignatures = nextSignatures;
         runtime.fillActive = false;
         schedulePendingRun();
+    }
+
+    function resetPendingWork() {
+        runtime.generation += 1;
+        runtime.fillActive = false;
+        clearDebounceTimer();
+        runtime.pendingSheetKeys.clear();
+        runtime.selfWrittenSignatures.clear();
+        runtime.lastTableSignatures?.clear();
+    }
+
+    function stopTrackingTables() {
+        resetPendingWork();
+        runtime.lastTableSignatures = null;
+        const { unsubscribeUpdate, unsubscribeFillStart } = runtime;
+        runtime.unsubscribeUpdate = runtime.unsubscribeFillStart = null;
+        try { unsubscribeUpdate?.(); } catch { /* 静默清理 */ }
+        try { unsubscribeFillStart?.(); } catch { /* 静默清理 */ }
+    }
+
+    function syncTableTracking({ key } = {}) {
+        if (!runtime.started || (key && key !== 'tableContentReplacement')) return;
+        const enabled = hasEnabledRules(readConfig());
+        if (enabled === (runtime.lastTableSignatures !== null)) return;
+        if (!enabled) { stopTrackingTables(); return; }
+
+        runtime.lastTableSignatures = getTableSignatures(safeReadTableData(deps.getTableData));
+        runtime.unsubscribeFillStart = safeSubscribe(deps.subscribeTableFillStart, handleFillStart);
+        runtime.unsubscribeUpdate = safeSubscribe(deps.subscribeTableUpdate, handleTableUpdate);
     }
 
     function start() {
         if (runtime.started) return true;
         runtime.started = true;
         runtime.generation += 1;
-        runtime.lastRawData = cloneRawData(safeReadTableData(deps.getTableData));
-        runtime.unsubscribeFillStart = safeSubscribe(deps.subscribeTableFillStart, handleFillStart);
-        runtime.unsubscribeUpdate = safeSubscribe(deps.subscribeTableUpdate, handleTableUpdate);
+        runtime.unsubscribeSettings = safeSubscribe(deps.subscribeSettings, syncTableTracking);
+        syncTableTracking();
         return true;
     }
 
     function stop() {
-        runtime.generation += 1;
         runtime.started = false;
-        runtime.fillActive = false;
-        clearDebounceTimer();
-        runtime.pendingSheetKeys.clear();
-        runtime.selfWrittenSignatures.clear();
-        runtime.lastRawData = null;
-
-        const unsubscribeUpdate = runtime.unsubscribeUpdate;
-        const unsubscribeFillStart = runtime.unsubscribeFillStart;
-        runtime.unsubscribeUpdate = null;
-        runtime.unsubscribeFillStart = null;
-        try { unsubscribeUpdate?.(); } catch { /* 静默清理 */ }
-        try { unsubscribeFillStart?.(); } catch { /* 静默清理 */ }
+        const { unsubscribeSettings } = runtime;
+        runtime.unsubscribeSettings = null;
+        try { unsubscribeSettings?.(); } catch { /* 静默清理 */ }
+        stopTrackingTables();
     }
 
     function handleChatChanged() {
         if (!runtime.started) return false;
-        runtime.generation += 1;
-        clearDebounceTimer();
-        runtime.pendingSheetKeys.clear();
-        runtime.selfWrittenSignatures.clear();
-        runtime.lastRawData = null;
-        runtime.fillActive = false;
+        resetPendingWork();
         return true;
     }
 
     async function applyArea(area = {}) {
+        const config = readConfig();
+        if (!hasEnabledRules(config)) return { ok: true, changedCellCount: 0, tableCount: 0 };
         const rawData = safeReadTableData(deps.getTableData);
         if (!rawData) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'table_data_unavailable' };
 
-        const config = readConfig();
         let sheetKeys;
         if (area.kind === 'global') {
             sheetKeys = getSheetKeys(rawData);
@@ -434,7 +424,7 @@ export function createTableContentReplacementService(options = {}) {
         }
 
         if (sheetKeys.length === 0) return { ok: true, changedCellCount: 0, tableCount: 0 };
-        return enqueueExecution(() => runForSheetKeys(sheetKeys));
+        return enqueueSheetRun(sheetKeys);
     }
 
     function getState() {

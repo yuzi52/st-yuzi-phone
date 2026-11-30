@@ -5,7 +5,7 @@ import { createRuntimeScope } from '../runtime-manager.js';
 import { getOptionTexts } from './view.js';
 import { t } from '../i18n/index.js';
 
-export function createBottomOptions(scope) {
+export function createBottomOptions(scope, root) {
     const interactions = createContentPresetInlineInteractions();
     let node = null, target = null, blocked = null, watcher = null;
     const sameMessage = (a, b) => a && b && a.chat === b.chat && a.message === b.message && a.swipeId === b.swipeId;
@@ -16,9 +16,9 @@ export function createBottomOptions(scope) {
     }
     scope.registerCleanup(clear);
     return {
-        update(raw, settings) {
+        update(raw, enabled) {
             if (scope.isDisposed()) return;
-            if (!settings.bottomVisualization.optionsEnabled || isManagedTauriTavernChatSurface()) { clear(); return; }
+            if (!enabled || isManagedTauriTavernChatSurface()) { clear(); return; }
             const latest = getInlineMessageTarget();
             if (!latest || sameMessage(latest, blocked)) { clear(); return; }
             const texts = getOptionTexts(raw);
@@ -40,12 +40,17 @@ export function createBottomOptions(scope) {
                     interactions.appendToComposer((composer?.value ? '\n' : '') + button.textContent);
                 });
             }
-            node.setAttribute('aria-label', t('选项面板'));
-            node.style.fontSize = `${13 * settings.phoneReadableTextScalePercent / 100}px`;
-            node.lang = settings.phoneLanguage;
-            node.replaceChildren(...texts.map(text => { const button = document.createElement('button'); button.type = 'button'; button.textContent = text; return button; }));
+            // 选项插在酒馆正文里；只在创建或外观改变时补上面板的字号和语言。
+            if (node.style.fontSize !== root.style.fontSize) node.style.fontSize = root.style.fontSize;
+            if (node.lang !== root.lang) {
+                node.lang = root.lang;
+                node.setAttribute('aria-label', t('选项面板'));
+            }
+            if (node.children.length !== texts.length || texts.some((text, index) => node.children[index].textContent !== text)) {
+                node.replaceChildren(...texts.map(text => { const button = document.createElement('button'); button.type = 'button'; button.textContent = text; return button; }));
+            }
             target = { ...latest, domText: latest.element.textContent };
-            latest.element.after(node);
+            if (latest.element.nextSibling !== node) latest.element.after(node);
         },
     };
 }

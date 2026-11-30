@@ -48,7 +48,7 @@ function createState(overrides = {}) {
         editMode: true,
         saving: false,
         cellLockManageMode: true,
-        draftValues: { 0: 'draft' },
+        draftValues: {}, // 无待放弃的修改，单独验证返回和翻页的滚动恢复。
         pendingExternalTableUpdate: null,
         set(key, value) { this[key] = value; },
         setEditMode(enabled) {

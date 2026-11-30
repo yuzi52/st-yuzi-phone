@@ -1,6 +1,6 @@
 # Yuzi Phone 玉子手机架构说明
 
-> 面向未来 AI 与开发者。目标：新增功能时，不需要重新从零理解项目结构，而是先遵守这里的模块边界、调用链、数据契约与维护规则。
+> 查表格显示问题，先看[按问题找源码](./README.md#表格显示按问题找源码)。本页说明各模块负责什么、如何调用，以及修改时要遵守的约定。
 
 ## 1. 项目定位
 
@@ -8,7 +8,7 @@ Yuzi Phone 是 SillyTavern 第三方扩展，提供一个“小手机”样式�
 
 当前项目同时存在两种发布/加载形态：
 
-- **扩展版**：通过 SillyTavern 第三方扩展目录安装，由 [`manifest.json`](../manifest.json:6) 加载 `dist/yuzi-phone.bundle.js` 与 `dist/yuzi-phone.bundle.css`，更新依赖 SillyTavern 扩展 `auto_update` 机制。
+- **扩展版**：通过 SillyTavern 第三方扩展目录安装，由 [`manifest.json`](../manifest.json) 的 `js` 和 `css` 字段加载 `dist/yuzi-phone.bundle.js` 与 `dist/yuzi-phone.bundle.css`，更新依赖 SillyTavern 扩展 `auto_update` 机制。
 - **酒馆助手脚本版**：通过 JS-Slash-Runner/酒馆助手脚本注入远程 `dist/yuzi-phone.bundle.js` 与 `dist/yuzi-phone.bundle.css` 到父页面运行。它不是 SillyTavern 扩展管理器中的已安装扩展，但会执行同一套打包产物，因此会挂载同样的小手机 UI、设置面板与运行时逻辑。
   - 脚本版通过 GitHub API (`/repos/yuzi52/st-yuzi-phone/tags`) 运行时直接使用标签列表第一项，不解析标签前缀或编号，再从 jsDelivr CDN 加载对应 tag 的 `dist/` 产物；API 失败或列表为空时回退到当前已发布的 `y67`。jsDelivr 对 tag 引用的缓存是不可变的，因此同一 tag 下 CSS 与 JS 版本始终一致。
   - 发版流程：改代码 → `npm run build` → commit → push main → `git tag <tagName>` → `git push origin <tagName>`。脚本版使用 GitHub API 返回的第一项标签；若标签列表顺序不符合预期，应先确认新 tag 在列表中的位置。扩展版用户通过 SillyTavern auto_update 拉取 main；脚本版用户刷新页面后加载所选 tag 的产物。
@@ -16,17 +16,12 @@ Yuzi Phone 是 SillyTavern 第三方扩展，提供一个“小手机”样式�
 
 当前加载互斥事实：
 
-- 扩展入口通过 [`window.__YUZI_PHONE_INSTANCE__`](../index.js:60) 注册全局 singleton guard，记录 `version`、`source`、`status`、`ownerToken` / `instanceId`、`destroy` 与 `getInitStatus`。已有活跃实例或旧 DOM 痕迹时，入口会阻止重复初始化并提示用户不要同时启用扩展版和脚本版。
+- [`acquireSingletonGuard()`](../index.js) 检查 `window.__YUZI_PHONE_INSTANCE__` 和旧 DOM 痕迹。已有活跃实例或旧痕迹时，提示并停止初始化；否则登记本实例的 `version`、`source`、`status`、`ownerToken` / `instanceId`、`destroy` 与 `getInitStatus`。
 - guard 只允许当前 `ownerToken` 清理自己的记录；初始化成功后状态更新为 `initialized`，销毁或初始化失败时不得误删其他实例。
 - 脚本版 loader 在请求 GitHub tags 前与 append CSS/JS 前都会复检重复加载，检查 `yuzi-phone-root`、`yuzi-phone-standalone`、`yuzi-phone-toggle`、`yuzi-phone-settings`、`yuzi-phone-css`、`yuzi-phone-js` 等旧痕迹；检测到冲突时只提示并停止注入，不自动 destroy 旧实例。
-- [`scripts/check-script-loader-contract.cjs`](../scripts/check-script-loader-contract.cjs:1) 守护 loader JSON、tag 选择与 fallback、dist JS/CSS 路径、注入 id、singleton key、旧痕迹互斥与 fetch/append 顺序；[`scripts/check-extension-version-contract.cjs`](../scripts/check-extension-version-contract.cjs:1) 同步守护 manifest、index、package、package-lock 与 style 的扩展版本一致。
+- [`scripts/check-script-loader-contract.cjs`](../scripts/check-script-loader-contract.cjs) 守护 loader JSON、tag 选择与 fallback、dist JS/CSS 路径、注入 id、singleton key、旧痕迹互斥与 fetch/append 顺序；[`scripts/check-extension-version-contract.cjs`](../scripts/check-extension-version-contract.cjs) 同步守护 manifest、index、package、package-lock 与 style 的扩展版本一致。
 
-已确认入口：
-
-- 扩展 manifest 指向打包产物：[`manifest.json`](../manifest.json:6) 的 JS 是 `dist/yuzi-phone.bundle.js`，CSS 是 `dist/yuzi-phone.bundle.css`。
-- 源码入口：[`index.js`](../index.js:12)。
-- 源码样式入口：[`style.css`](../style.css:15)。
-- 构建脚本：[`package.json`](../package.json:7) 提供构建、检查与 lint 脚本。
+源码从 [`index.js` 的 `init()`](../index.js) 开始；样式按 [`style.css`](../style.css) 中的 `@import` 分层。构建与检查命令定义在 [`package.json` 的 `scripts`](../package.json)，用法见[构建说明](../BUILD.md)。
 
 ## 2. 顶层模块分层
 
@@ -53,47 +48,31 @@ graph TD
 
 ### 2.1 入口层
 
-[`index.js`](../index.js:12) 是扩展生命周期入口，负责：
+[index.js](../index.js) 管理扩展生命周期，不承载业务页面。按现象找入口：
 
-- 配置错误处理：[`configureErrorHandler()`](../index.js:503)。
-- 绑定全局 window 事件：[`bindPhoneBootstrapWindowEvents()`](../index.js:509)。
-- DOM 就绪后执行初始化：[`ensureInitialized()`](../index.js:402)。
-- 挂载 bootstrap UI：[`doInitialize()`](../index.js:441)。
-- 注册 Slash 命令：[`registerSlashCommands()`](../index.js:472)。
-- 卸载清理：[`destroy()`](../index.js:561)。
+- **启动后没有手机按钮**：在 `index.js` 查 `init()`（配置错误处理、绑定全局事件）、`ensureInitialized()`（防止重复初始化）和 `doInitialize()`。已进入 UI 挂载时，再看 [app-bootstrap.js](../modules/bootstrap/app-bootstrap.js) 的 `initializePhoneBootstrapUi()`。
+- **Slash 命令没有反应**：在 `doInitialize()` 确认 `registerSlashCommands()` 成功，再看 [command-registry.js](../modules/bootstrap/command-registry.js) 的 `registerPhoneSlashCommandHandlers()`。
+- **卸载后事件仍有响应**：从 `index.js` 的 `destroy()` 查对应的清理函数；新增全局资源也必须在这条路径释放。
 
-维护规则：
-
-- [`index.js`](../index.js:12) 不应承载业务页面逻辑。
-- 新增全局生命周期资源时，必须能被 [`destroy()`](../index.js:561) 清理。
-- 所有初始化失败必须通过 [`handleError()`](../modules/error-handler.js:534) 或 [`Logger`](../modules/error-handler.js:430) 进入统一错误系统。
+初始化失败统一通过 [error-handler.js](../modules/error-handler.js) 的 `handleError()` 或 `Logger` 记录。
 
 ### 2.2 Bootstrap 层
 
 主要文件：
 
-- [`app-bootstrap.js`](../modules/bootstrap/app-bootstrap.js:13)：创建 root、container、toggle，初始化设置面板与事件监听。
-- [`toggle-button.js`](../modules/bootstrap/toggle-button.js:15)：定义 DOM ID、toggle 视觉、位置、拖拽。
-- [`event-registry.js`](../modules/bootstrap/event-registry.js:21)：注册 SillyTavern 事件桥。
-- [`command-registry.js`](../modules/bootstrap/command-registry.js:224)：注册 phone 相关 Slash 命令 handler。
+- [`initializePhoneBootstrapUi()`](../modules/bootstrap/app-bootstrap.js)：装配手机外壳、设置面板和事件监听。
+- [`createPhoneToggleButton()`](../modules/bootstrap/toggle-button.js)：创建悬浮按钮，设置外观、位置并绑定拖拽；外壳节点 ID 见同文件的 `DOM_IDS`。
+- [`registerPhoneEventListeners()`](../modules/bootstrap/event-registry.js)：订阅 SillyTavern 事件。
+- [`registerPhoneSlashCommandHandlers()`](../modules/bootstrap/command-registry.js)：绑定手机 Slash 命令的处理函数。
 
 边界：
 
 - Bootstrap 只负责挂载与入口交互，不直接渲染业务页面。
-- 手机开关通过 [`togglePhoneBootstrapVisibility()`](../modules/bootstrap/app-bootstrap.js:54) 调用 [`onPhoneActivated()`](../modules/phone-core/lifecycle.js:215) 或 [`onPhoneDeactivated()`](../modules/phone-core/lifecycle.js:235)。
+- [`togglePhoneBootstrapVisibility()`](../modules/bootstrap/app-bootstrap.js) 切换手机显隐，再调用 [lifecycle.js](../modules/phone-core/lifecycle.js) 的 `onPhoneActivated()` 或 `onPhoneDeactivated()`。
 
 ## 3. Phone Core 生命周期
 
-核心状态在 [`state.js`](../modules/phone-core/state.js:18) 创建，关键字段包括：
-
-- [`currentRoute`](../modules/phone-core/state.js:20)
-- [`routeHistory`](../modules/phone-core/state.js:21)
-- [`phoneContainer`](../modules/phone-core/state.js:22)
-- [`isPhoneUiInitialized`](../modules/phone-core/state.js:24)
-- [`isPhoneActive`](../modules/phone-core/state.js:25)
-- [`isDestroying`](../modules/phone-core/state.js:26)
-- [`routeRenderToken`](../modules/phone-core/state.js:31)
-- [`currentViewingSheetKey`](../modules/phone-core/state.js:33)
+核心状态由 [`createInitialState()`](../modules/phone-core/state.js) 创建，包括路由与历史（`currentRoute`、`routeHistory`）、手机壳及生命周期（`phoneContainer`、`isPhoneUiInitialized`、`isPhoneActive`、`isDestroying`），以及当前渲染和查看目标（`routeRenderToken`、`currentViewingSheetKey`）。
 
 ### 3.1 激活流程
 
@@ -116,13 +95,13 @@ sequenceDiagram
   Renderer->>Renderer: 提交页面到屏幕
 ```
 
-对应代码：
+按现象找入口：
 
-- [`onPhoneActivated()`](../modules/phone-core/lifecycle.js:215)
-- [`initPhoneUI()`](../modules/phone-core/lifecycle.js:177)
-- [`requestPhoneRuntimeActivationRoute()`](../modules/phone-core/lifecycle.js:124)
-- [`requestPhoneRouteRender()`](../modules/phone-core/route-runtime.js:89)
-- [`renderPhoneRoute()`](../modules/phone-core/route-renderer.js:390)
+- **打开手机但没有页面**：从 [lifecycle.js](../modules/phone-core/lifecycle.js) 的 `onPhoneActivated()` 开始。首次挂载看 `initPhoneUI()`；已有手机壳重新打开，先看是否需要刷新，再跟到 `requestPhoneRuntimeActivationRoute()`。
+- **路由正确但页面没有刷新**：看 [route-runtime.js](../modules/phone-core/route-runtime.js) 的 `requestPhoneRouteRender()`，它决定立即渲染还是等手机重新可见。如果已发起渲染，再看 [route-renderer.js](../modules/phone-core/route-renderer.js) 的 `renderPhoneRoute()` 怎样提交页面。
+- **路由正确但打开了错误的页面**：直接看 [route-renderer.js](../modules/phone-core/route-renderer.js) 的 `loadRouteRenderer()`，核对下面「路由系统」里的入口分流，不必从扩展启动追起。
+
+初始化与重新激活时，字体、主题和字号共用本轮一次读取并校验的设置，不跨轮次缓存。字体应用函数的独立调用仍自行读取当前字体库。
 
 ### 3.2 后台派生服务生命周期
 
@@ -134,61 +113,61 @@ sequenceDiagram
 - 日志设施不得打断停止和回滚；清理路径必须在 logger 自身异常时继续执行。
 - 聊天切换会先停止旧 generation，忽略第一段 `table-update` 中间态，等待第二段通知后再稳定 250ms；3.5 秒仍未收齐通知时只对最新 generation 执行一次兜底恢复。
 - 旧 generation 的回调、Promise 或 timer 晚到时不得重新启动服务，也不得改写新聊天状态。
-- [`subscribeTableUpdate()`](../modules/phone-core/callbacks.js:66) 不可用或注册失败时返回 `null`，禁止伪造 noop disposer。底层只注册一个 native callback，并通过 subscriber `Set` 复用；全局注销必须把同一个 native callback 传回数据库 API。
+- [`subscribeTableUpdate()`](../modules/phone-core/callbacks.js) 不可用或注册失败时返回 `null`，禁止伪造 noop disposer。底层只注册一个 native callback，并通过 subscriber `Set` 复用；全局注销必须把同一个 native callback 传回数据库 API。
 - 派生服务收到无效 disposer 时必须把 `start()` 判为失败并完整回滚；聊天切换屏障允许订阅不可用，此时保持等待并由 3.5 秒 timeout fallback 恢复最新 generation。
 
 ### 3.3 路由系统
 
-路由状态由 [`routing.js`](../modules/phone-core/routing.js:39) 管理：
+路由状态由 [`routing.js`](../modules/phone-core/routing.js) 管理：
 
-- [`navigateTo()`](../modules/phone-core/routing.js:52)：写入当前 route，并触发 route change callbacks。
-- [`navigateToReplacingHistoryTop()`](../modules/phone-core/routing.js:69)：仅用于保留当前页面为返回锚点、同时替换旧浏览锚点的受控 push；失败回滚必须恢复被替换的 history entry。
-- [`replaceCurrentRoute()`](../modules/phone-core/routing.js:94)：替换当前 route，不修改 routeHistory。
-- [`navigateBack()`](../modules/phone-core/routing.js:107)：从 routeHistory 回退。
-- [`onRouteChange()`](../modules/phone-core/routing.js:123)：注册 route change 回调。
+- [`navigateTo()`](../modules/phone-core/routing.js)：写入当前 route，并触发 route change callbacks。
+- [`navigateToReplacingHistoryTop()`](../modules/phone-core/routing.js)：仅用于保留当前页面为返回锚点、同时替换旧浏览锚点的受控 push；失败回滚必须恢复被替换的 history entry。
+- [`replaceCurrentRoute()`](../modules/phone-core/routing.js)：替换当前 route，不修改 routeHistory。
+- [`navigateBack()`](../modules/phone-core/routing.js)：从 routeHistory 回退。
+- [`onRouteChange()`](../modules/phone-core/routing.js)：注册 route change 回调。
 
-渲染由 [`route-runtime.js`](../modules/phone-core/route-runtime.js:84) 和 [`route-renderer.js`](../modules/phone-core/route-renderer.js:30) 执行。
+渲染由 [`route-runtime.js`](../modules/phone-core/route-runtime.js) 和 [`route-renderer.js`](../modules/phone-core/route-renderer.js) 执行。
 
 已确认路由：
 
-- home route -> [`renderHomeScreen()`](../modules/phone-home/render.js:139)
-- `table:<sheetKey>` 物理表 route -> 通过统一目录按 Theater → Generic 分类，分别进入 [`renderTheaterScene()`](../modules/phone-theater/render.js:118) 或 [`renderTableViewer()`](../modules/table-viewer/render.js:23)。首页普通表、Theater 虚拟 App 与 Slash 都只能由目录生成并使用该 route；这是唯一正常表格入口，也是允许 content preset 尝试渲染的入口。
+- home route -> [`renderHomeScreen()`](../modules/phone-home/render.js)
+- `table:<sheetKey>` 物理表 route -> 通过统一目录按 Theater → Generic 分类，分别进入 [`renderTheaterScene()`](../modules/phone-theater/render.js) 或 [`renderTableViewer()`](../modules/table-viewer/render.js)。首页普通表、Theater 虚拟 App 与 Slash 都只能由目录生成并使用该 route；这是唯一正常表格入口，也是允许 content preset 尝试渲染的入口。
 - `app:<sheetKey>` 兼容 route -> 复用同一目录分类，只为历史链接和 history 保留；它不是跨表循环的目标 route，不参与 content preset 绑定或自动刷新。
-- `theater:<sceneId>` 兼容 route -> [`renderTheaterScene()`](../modules/phone-theater/render.js:118) 的历史 scene 入口；正常用户入口必须使用主物理表的 `table:<sheetKey>`，它不参与 content preset 绑定或自动刷新。
-- `table-generic:<sheetKey>` -> [`renderTableViewer()`](../modules/table-viewer/render.js:23) with force generic list mode；它只保留给小剧场编辑桥，永久旁路 content preset。
+- `theater:<sceneId>` 兼容 route -> [`renderTheaterScene()`](../modules/phone-theater/render.js) 的历史 scene 入口；正常用户入口必须使用主物理表的 `table:<sheetKey>`，它不参与 content preset 绑定或自动刷新。
+- `table-generic:<sheetKey>` -> [`renderTableViewer()`](../modules/table-viewer/render.js) with force generic list mode；它只保留给小剧场编辑桥，永久旁路 content preset。
 - `qq` / `qq:*` -> [`createQQRouteLifecycle()`](../modules/qq-v2/ui/route-lifecycle.js) 驱动的 QQ v2 App。保留已提交页面，后台加载 UI、核对当前作用域并准备真实首屏数据、皮肤样式与底栏，再由外壳同帧提交；旧 route 被销毁或 render token 失效后，释放候选 page，迟到的 mount 不得写入新页面。
-- table-update-review route -> [`renderTableUpdateReview()`](../modules/table-update-review/index.js:112)
-- settings route -> [`renderSettings()`](../modules/settings-app/render.js:102)
-- fusion route -> [`renderFusion()`](../modules/phone-fusion/render.js:80)
-- variable manager route -> [`renderVariableManager()`](../modules/variable-manager/index.js:233)
+- table-update-review route -> [`renderTableUpdateReview()`](../modules/table-update-review/index.js)
+- settings route -> [`renderSettings()`](../modules/settings-app/render.js)
+- fusion route -> [`renderFusion()`](../modules/phone-fusion/render.js)
+- variable manager route -> [`renderVariableManager()`](../modules/variable-manager/index.js)
 
 小剧场编辑桥：
 
-- 小剧场美化页如果声明 `editableTables`，编辑目标统一为 `table-generic:<sheetKey>`。首次编辑以及从首页或审核来源进入后的首次编辑使用 [`navigateTo()`](../modules/phone-core/routing.js:52)，把当前 Theater 美化页保留为编辑页的返回锚点。
-- 在 `table:<sheetKey>` 跨表浏览链中再次进入编辑时，通用交互层使用 [`navigateToReplacingHistoryTop()`](../modules/phone-core/routing.js:69)：移除 history 顶部的旧 Theater / 兼容 App / 物理表浏览锚点，再压入当前 Theater。它不得用于审核来源，也不得替代 [`replaceCurrentRoute()`](../modules/phone-core/routing.js:94) 的表级切换语义。
-- `table-generic:<sheetKey>` 由 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js:30) 识别，并调用 [`renderTableViewer()`](../modules/table-viewer/render.js:23) 的强制通用列表模式，绕开小剧场子表重定向和 content preset 查询。
-- 编辑页返回必须先通过 [`navigateBack()`](../modules/phone-core/routing.js:107) 回到当前 Theater，再次返回才到初始 Home / Review。最新编辑 route 渲染失败时会撤销当前 Theater 的临时入栈并恢复被替换的旧锚点；过期 `routeRenderToken` 的失败不得改写新 history。
+- 小剧场美化页如果声明 `editableTables`，编辑目标统一为 `table-generic:<sheetKey>`。首次编辑以及从首页或审核来源进入后的首次编辑使用 [`navigateTo()`](../modules/phone-core/routing.js)，把当前 Theater 美化页保留为编辑页的返回锚点。
+- 在 `table:<sheetKey>` 跨表浏览链中再次进入编辑时，通用交互层使用 [`navigateToReplacingHistoryTop()`](../modules/phone-core/routing.js)：移除 history 顶部的旧 Theater / 兼容 App / 物理表浏览锚点，再压入当前 Theater。它不得用于审核来源，也不得替代 [`replaceCurrentRoute()`](../modules/phone-core/routing.js) 的表级切换语义。
+- `table-generic:<sheetKey>` 由 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js) 识别，并调用 [`renderTableViewer()`](../modules/table-viewer/render.js) 的强制通用列表模式，绕开小剧场子表重定向和 content preset 查询。
+- 编辑页返回必须先通过 [`navigateBack()`](../modules/phone-core/routing.js) 回到当前 Theater，再次返回才到初始 Home / Review。最新编辑 route 渲染失败时会撤销当前 Theater 的临时入栈并恢复被替换的旧锚点；过期 `routeRenderToken` 的失败不得改写新 history。
 
 审核 App 跳转桥：
 
-- [`table-update-review`](../modules/table-update-review/constants.js:2) 是系统 App route，由 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js:30) 动态加载 [`renderTableUpdateReview()`](../modules/table-update-review/index.js:112)。
-- Theater 物理表命中可用 scene 时，审核交互在写入 pending navigation intent 之前分流，直接通过标准 [`navigateTo()`](../modules/phone-core/routing.js:52) 进入 `table:<sheetKey>` 美化场景；该分支不创建或清理 Generic intent。
+- [`table-update-review`](../modules/table-update-review/constants.js) 是系统 App route，由 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js) 动态加载 [`renderTableUpdateReview()`](../modules/table-update-review/index.js)。
+- Theater 物理表命中可用 scene 时，审核交互在写入 pending navigation intent 之前分流，直接通过标准 [`navigateTo()`](../modules/phone-core/routing.js) 进入 `table:<sheetKey>` 美化场景；该分支不创建或清理 Generic intent。
 - Generic 表仍先写入 pending navigation intent，再进入 `table:<sheetKey>`；Table Viewer 消费 intent 后进入对应行详情。详情本地返回只回列表，列表路由返回继续依赖 route history 回到审核页。
 
 表级循环切换：
 
-- 唯一顺序来源是 [`getSheetKeys()`](../modules/phone-core/data-api/table-repository.js:645)，统一目录位于 [`table-navigation/catalog.js`](../modules/table-navigation/catalog.js)。禁止在页面层复制 `orderNo` 排序、使用 `Object.keys(rawData)` 或按表名猜测展示类型。
-- Generic 列表与 Theater 公共标题栏只共享目录与 [`requestTableNavigationSwitch()`](../modules/table-navigation/controls.js:32)，各自保留现有模板与生命周期。QQ 不参与表级循环切换。
+- 唯一顺序来源是 [`getSheetKeys()`](../modules/phone-core/data-api/table-repository.js)。[统一导航目录](../modules/table-navigation/catalog.js) 复用本轮小剧场索引已排序的全部物理表键，首页再复用导航目录的 `targetBySheetKey` 查找组合 App 入口。点击切表仍重新读取当前表数据。禁止在页面层复制 `orderNo` 排序、使用 `Object.keys(rawData)` 或按表名猜测展示类型。
+- Generic 列表与 Theater 公共标题栏只共享目录与 [`requestTableNavigationSwitch()`](../modules/table-navigation/controls.js)，各自保留现有模板与生命周期。QQ 不参与表级循环切换。
 - 两类表格页面都将“上一张、当前标题、下一张”渲染为同一紧凑标题导航组；Theater 编辑/删除保留在第一行 trailing 槽，Generic 批量删除使用独立第二行操作区。任何宽度下都不得把切表按钮移出标题组。
-- 切换成功只调用 [`replaceCurrentRoute()`](../modules/phone-core/routing.js:94)，不压入或弹出 `routeHistory`。因此 A→B→C 后执行一次返回，仍回到进入 A 前的页面。
+- 切换成功只调用 [`replaceCurrentRoute()`](../modules/phone-core/routing.js)，不压入或弹出 `routeHistory`。因此 A→B→C 后执行一次返回，仍回到进入 A 前的页面。
 - 路由失败回滚同时校验目标 route 与 `routeRenderToken`，避免 A→B→C→B 的旧 B 请求回滚最新 B；back 失败还会恢复已弹出的 history entry。
 - 零表、单表、锚点缺失、非法方向、页面失活及删除/锁定管理态都会阻止切换。按钮 disabled 只是表现层，controller 与共享 controls 仍必须二次 guard。
 
 维护规则：
 
-- 新增 route 必须同步改 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js:30)。
+- 新增 route 必须同步改 [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js)。
 - 扩展版与脚本版都加载同一份单 bundle，路由代码随构建包含，不维护额外预热清单。
-- 异步渲染必须尊重 [`routeRenderToken`](../modules/phone-core/state.js:31)，不能绕开现有 token 防护。
+- 异步渲染必须尊重 [`routeRenderToken`](../modules/phone-core/state.js)，不能绕开现有 token 防护。
 
 ### 3.4 全局应用标题栏深模块
 
@@ -337,6 +316,7 @@ SQL settlement 合同由 [`normalizeSqlMutationSettlement()`](../modules/phone-c
 
 [`derived-field-service.js`](../modules/phone-core/derived-fields/derived-field-service.js) 是两个派生器的共享调度器，负责读侧退避、通知合并、签名判定、mutation 预算和完整清理。
 
+- 每个派生器每轮选表只读取一次表格快照，通过局部 `availabilityReadContext` 供本轮所有候选名复用；纪要目标表和日期锚点共用该上下文。下一轮或重试重新读取，字段预检、别名感知查询和暂停检查仍逐候选执行。
 - 每次读取必须区分 `source_signature`、完整 `input_signature` 与 `pending_update_count`；`pending_update_count === 0` 时不得调用 mutation。
 - 普通 `table-update` 只把服务标记为 dirty，并通过 600ms debounce 合并通知风暴；通知本身不得清空同一 source 的 mutation 预算。
 - runtime 未就绪使用独立的 1000ms availability timer 静默等待，不执行 SQL、不记录警告，也不消耗查询失败预算；真正 query 失败仍按 1 秒、2 秒、5 秒有界退避。这两类读侧恢复都不能与 mutation 写入预算混用。
@@ -349,6 +329,8 @@ SQL settlement 合同由 [`normalizeSqlMutationSettlement()`](../modules/phone-c
 ### 5.3 QQ v2 独立实时聊天数据流
 
 QQ v2 是系统 App，不属于任何数据库表、Table Viewer 或 Theater scene。它以稳定领域状态和应用意图为边界，Figma UI 只能通过 Facade 查询和执行操作，不能读取宿主私有对象或持久化记录。
+
+作用域归一化在整理消息时一并收集语音资源引用，资源清理复用本轮引用集合，不再为此扫描第二遍消息历史；旧语音格式归一化与无引用资源清理保持原规则。
 
 ```mermaid
 sequenceDiagram
@@ -371,9 +353,11 @@ sequenceDiagram
 - [`facade.js`](../modules/qq-v2/application/facade.js) 是未来 UI 的唯一应用入口，返回领域状态、可执行能力与失败或只读原因。
 - 消息快捷菜单通过 Facade 的 `editMessage` / `recallMessage` 操作。任意历史用户消息均可作为撤回起点，UI 按发送者类型显示入口；Repository 在删除事务内再次验证目标属于当前会话且为用户消息，从完整记录中删除该条及其后所有消息，不依赖当前分页。撤回复用既有删除链的请求取消、媒体清理、队列校正与世界书同步；编辑保留消息身份及其他结构化字段，取消旧上下文请求但不自动生成。回填草稿只在撤回成功且原 UI 作用域仍有效时执行。
 - [`default-runtime.js`](../modules/qq-v2/runtime/default-runtime.js) 负责扩展级 runtime 生命周期与宿主事件转发；[`production-runtime.js`](../modules/qq-v2/application/production-runtime.js) 组合状态仓储、请求、世界书和主动消息服务。
+- QQ 主设置保存后的返回值组装复用同一次 scope 读取，由现有解析器合并共享设置；Scope Session 检查、密钥存在性读取和刷新通知保持原流程。
 - [`runtime.js`](../modules/qq-v2/runtime/runtime.js) 通过 [`scope-coordinator.js`](../modules/qq-v2/runtime/scope-coordinator.js) 管理 Scope Session：每次 refresh 请求立即撤销旧 Session，即使 scopeId 相同也创建新 generation；宿主读取、转场与 ready 回调仍在单一 host mutation lane 串行，只有最新请求可发布 ready Session，旧 Session 的异步写入必须以 `scope_inactive` 停止。
 - 宿主 `CHAT_CHANGED` 完成新 Scope Session 后，若手机当前可见且 route 为 `qq` 或 `qq:*`，入口层必须重渲当前 route，让旧 QQ lifecycle 销毁并以新 Session 重挂；Facade 订阅故意只接收挂载时的 scope 事件，不能把跨 scope 通知当成普通页面刷新。
 - [`state-store.js`](../modules/qq-v2/storage/state-store.js) 保存 v2 领域状态；会话、消息、资源与世界书投影不写回表格。数据库 `yuzi-phone-qq-v2` 当前版本为 2：`state/root` 只保存结构化领域状态和媒体 `mediaKey`，图片资料、表情与 scope 图片的原始 Blob 单独保存在 `media` object store。
+- IndexedDB 事务直接使用本次读取的独立状态作为草稿，修改前只提取旧媒体键集合供提交时回收；提交准备与返回值仍保持隔离复制，无 `structuredClone` 环境的兼容归一化及内存存储的回滚副本保持不变。
 - IndexedDB v1 → v2 在同一个升级事务中把旧根状态 Blob 搬到 `media` store，并把根状态改写为元数据引用；任一写入失败必须让整个升级事务回滚，不能先删旧 Blob 再补写媒体。
 - Repository 与资源模块的列表查询只返回轻量元数据；只有 `getMediaAsset()`、`getStickerBlob()`、图片资料包导出或渲染租约实际需要内容时才通过 `readMedia(mediaKey)` 读取 Blob。删除最后一个媒体引用时，state 与 media 的删除在同一个事务中提交。
 - QQ 用户上传的头像、资料背景、聊天背景和表情不写入生图专属文件夹。生图路径由已有生成器/宿主文件能力管理；用户上传 Blob 则由浏览器持久媒体仓库管理，两者不能因为都显示图片就混成同一生命周期。
@@ -464,11 +448,10 @@ flowchart LR
 
 ### 6.1 Home 主屏
 
-- [`renderHomeScreen()`](../modules/phone-home/render.js:139)：主屏入口。
-- [`buildHomeScreenViewModel()`](../modules/phone-home/view-model.js:23)：把 rawData 与 settings 转成 app 列表。
-- [`patchHomeGrid()`](../modules/phone-home/render.js:88)、[`patchHomeDock()`](../modules/phone-home/render.js:121)：局部更新 DOM。
-- [`bindHomeGridInteractions()`](../modules/phone-home/interactions.js:37)、[`bindHomeDockInteractions()`](../modules/phone-home/interactions.js:82)：绑定点击交互。
-- [`TABLE_UPDATE_REVIEW_APP_ID`](../modules/table-update-review/constants.js:1) 由 [`buildHomeScreenViewModel()`](../modules/phone-home/view-model.js:23) 作为系统 App 注入 Home，route 固定为 [`TABLE_UPDATE_REVIEW_ROUTE`](../modules/table-update-review/constants.js:2)。
+- **表格 App 缺失、顺序或条数角标不对**：看 [view-model.js](../modules/phone-home/view-model.js) 的 `buildHomeScreenViewModel()` 如何根据表数据和手机设置生成 App 列表。
+- **列表正确，但网格或 Dock 显示不对**：从 [render.js](../modules/phone-home/render.js) 的 `renderHomeScreen()` 进入；`patchHomeGrid()` 和 `patchHomeDock()` 分别更新这两个区域。
+- **图标能看到，点击没反应**：在 [interactions.js](../modules/phone-home/interactions.js) 查网格的 `bindHomeGridInteractions()` 或 Dock 的 `bindHomeDockInteractions()`。
+- 审核是系统 App：`buildHomeScreenViewModel()` 使用 [constants.js](../modules/table-update-review/constants.js) 中的 `TABLE_UPDATE_REVIEW_APP_ID` 和 `TABLE_UPDATE_REVIEW_ROUTE` 添加入口。
 - [`QQ_APP`](../modules/qq-v2/app-definition.js) 是 QQ 在 Home 与外观设置间共享的系统 App 定义；稳定 id 为 `__qq__`、route 为 `qq`，隐藏状态使用 `hiddenTableApps.__qq__`，自定义图标使用 `appIcons.__qq__`。
 - 首页 QQ 未读投影通过 `currentContext()` 前后核对聊天作用域，不为身份检查读取完整设置；旧注入 Facade 没有该查询时仍回退 `bootstrap()`，过期结果继续丢弃。
 
@@ -479,50 +462,38 @@ flowchart LR
 - 主页不得使用固定整屏黑色遮罩压暗用户上传的壁纸；用户提供的背景图应由 `.phone-home` 原样显示。
 - 无背景图时由 `.phone-home` 自身提供默认背景，不得依赖 `.phone-shell` 深色底透出形成“默认黑幕”。
 - App 名称等前景可读性应使用局部 `text-shadow` 或局部 UI 背板处理，不得恢复整屏黑幕作为可读性兜底。
-- 首页 App 名称颜色由 `homeAppLabelColorMode` 控制，只允许 `white` / `black` 两档，不要把任意用户输入直通 CSS。
-- Home 渲染应通过 `--phone-home-app-label-color` 与 `--phone-home-app-label-shadow` 两个局部 CSS 变量驱动 `.phone-app-label`，覆盖主屏与 Dock 标签。
+- 主屏与 Dock 的 App 名称共用 `homeAppLabelColorMode`，只允许 `white` / `black` 两档，不把任意用户输入直通 CSS。颜色与阴影变量见[小手机 UI 变量 → 主屏](phone-ui-variables.md#主屏)。
 - 首页存在时，全局应用状态栏的时间、信号、Wi-Fi 和电池颜色也必须由 `homeAppLabelColorMode` 驱动；离开首页后恢复由 `phoneThemeMode` 驱动。
 - 如果后续需要更强可读性，应新增局部背板或对比方案；不要恢复 `.phone-home-overlay` 或其他整屏黑幕兜底。
 
 ### 6.2 Table Viewer 表格查看器
 
-- [`renderTableViewer()`](../modules/table-viewer/render.js:23)：根据 sheetKey 解析上下文，并进入通用表列表或详情页。
-- [`createViewerRuntime()`](../modules/table-viewer/runtime.js:64)：管理 viewer 生命周期、外部表更新监听、草稿预览。
-- [`renderGenericListPage()`](../modules/table-viewer/list-page-renderer.js:473)：通用表列表页渲染和局部 patch。
-- [`bindGenericListPageController()`](../modules/table-viewer/list-page-controller.js:521)：通用表列表事件委托。
+- **打开表格却进错页面**：在 [route-renderer.js](../modules/phone-core/route-renderer.js) 查 `loadRouteRenderer()`。正常浏览走 `table:<sheetKey>`；从小剧场编辑原表走 `table-generic:<sheetKey>`，绕过美化。其他入口见[路由系统](#33-路由系统)。
+- **表格变了，已打开的通用页没变**：先看 [runtime.js](../modules/table-viewer/runtime.js) 的 `bindExternalTableUpdate()` 是否绑定，再看 [generic-runtime.js](../modules/table-viewer/generic-runtime.js) 的 `handleTableUpdate()` 如何处理列表和未保存的详情草稿。
+- **列表搜索或排序不对**：从 [list-page-controller.js](../modules/table-viewer/list-page-controller.js) 的 `bindGenericListPageController()` 看交互，再到 [list-page-renderer.js](../modules/table-viewer/list-page-renderer.js) 的 `renderGenericListPage()` 看渲染。
 
 列表本地刷新统一经过 `runSubscribedListRefresh()`，外部表更新在列表模式由状态订阅刷新一次；详情模式和局部 handler 缺失时保留显式刷新。详情绘制只读取一次锁快照，并用本轮 rows/cols/cells Set 判定显示状态；保存、删除和切换锁仍执行实时校验。
 
+通用表批量删除在同步前置检查中复用同一次表格读取的行与表名，并共用一份锁快照完成锁定检查和删除后的锁重排；仓库校验、写入队列、部分失败处理及写后同步保持原流程。
+
 #### 6.2.1 Table Viewer 入口分流
 
-[`renderTableViewer()`](../modules/table-viewer/render.js:23) 是 Table Viewer 唯一入口。流程固定为：
+[`renderTableViewer()`](../modules/table-viewer/render.js) 是 Table Viewer 唯一入口。流程固定为：
 
-1. 创建 viewer runtime：[`createViewerRuntime()`](../modules/table-viewer/runtime.js:64)。
-2. 解析表格上下文：[`resolveTableViewerContext()`](../modules/table-viewer/context.js:4)。
-3. 启动 viewer session：[`startViewerSession()`](../modules/table-viewer/runtime.js:211)。
-4. 调用 [`detectGenericTemplateForTable()`](../modules/phone-beautify-templates/matcher.js:144) 解析通用模板。
-5. 进入 [`renderGenericTableViewer()`](../modules/table-viewer/generic-viewer.js:6)。
+1. 创建 viewer runtime：[`createViewerRuntime()`](../modules/table-viewer/runtime.js)。
+2. 解析表格上下文：[`resolveTableViewerContext()`](../modules/table-viewer/context.js)。
+3. 启动 viewer session：[`startViewerSession()`](../modules/table-viewer/runtime.js)。
+4. 调用 [`detectGenericTemplateForTable()`](../modules/phone-beautify-templates/matcher.js) 解析通用模板。
+5. 进入 [`renderGenericTableViewer()`](../modules/table-viewer/generic-viewer.js)。
 
-新增表格视觉能力时，必须扩展通用模板或 generic runtime；不要在 [`renderTableViewer()`](../modules/table-viewer/render.js:23) 内按表名堆业务条件。实时聊天属于 QQ，不是表格视觉能力。
+新增表格视觉能力时，必须扩展通用模板或 generic runtime；不要在 [`renderTableViewer()`](../modules/table-viewer/render.js) 内按表名堆业务条件。实时聊天属于 QQ，不是表格视觉能力。
 
 #### 6.2.2 Viewer runtime 生命周期
 
-[`createViewerRuntime()`](../modules/table-viewer/runtime.js:64) 会在 container 上挂载当前 viewer 的 cleanup 与 runtime 引用：
+[`createViewerRuntime()`](../modules/table-viewer/runtime.js) 在容器上保留实例、清理函数和草稿预览的引用（`VIEWER_RUNTIME_INSTANCE_KEY`、`VIEWER_INSTANCE_CLEANUP_KEY`、`DRAFT_PREVIEW_CLEANUP_KEY`）。创建新实例前先清理旧实例；`dispose()` 释放监听与定时器，清理新增行弹窗和草稿预览，并释放本实例持有的查看表标记。
 
-- cleanup key：[`VIEWER_INSTANCE_CLEANUP_KEY`](../modules/table-viewer/runtime.js:11)。
-- runtime key：[`VIEWER_RUNTIME_INSTANCE_KEY`](../modules/table-viewer/runtime.js:12)。
-- 草稿预览 cleanup key：[`DRAFT_PREVIEW_CLEANUP_KEY`](../modules/table-viewer/runtime.js:13)。
-
-创建新 viewer 前会先执行旧实例 cleanup；dispose 时会释放 runtime scope、清理新增行 modal、清理模板草稿预览，并把当前 viewing sheet 置空。
-
-viewer runtime 对外提供：
-
-- DOM 事件：[`addEventListener()`](../modules/table-viewer/runtime.js:245)。
-- cleanup：[`registerCleanup()`](../modules/table-viewer/runtime.js:248)。
-- DOM 断连观察：[`observeDisconnection()`](../modules/table-viewer/runtime.js:251)。
-- RAF 与 timeout：[`requestAnimationFrame()`](../modules/table-viewer/runtime.js:254)、[`setTimeout()`](../modules/table-viewer/runtime.js:260)。
-- 外部表更新监听：[`bindExternalTableUpdate()`](../modules/table-viewer/runtime.js:188)。
-- 本地写入期间抑制外部刷新：[`setSuppressExternalTableUpdate()`](../modules/table-viewer/runtime.js:266)。
+- 页面事件与清理用 `addEventListener()`、`registerCleanup()`、`observeDisconnection()`；下一帧与定时回调用 `requestAnimationFrame()`、`setTimeout()`。
+- 外部表更新用 `bindExternalTableUpdate()` 监听；本地写入期间用 `setSuppressExternalTableUpdate()` 暂停这类刷新。
 - 通用详情页处于 edit dirty 状态时，外部表更新只记录 `pendingExternalTableUpdate`，不覆盖当前 draft；退出编辑、进入字段锁管理或保存成功后再同步真实 sheet 并校验当前行是否仍存在。
 
 页面内事件、modal、局部 controller 应优先使用 viewer runtime；裸 `addEventListener` 只应作为无 runtime fallback。
@@ -542,34 +513,38 @@ viewer runtime 对外提供：
 
 [`TableViewerState`](../modules/table-viewer/state.js:86) 通过 allowedKeys 限制未知字段写入，并通过 [`subscribe()`](../modules/table-viewer/state.js:229) 通知局部刷新。列表模式下 [`createGenericTableViewerRuntime()`](../modules/table-viewer/generic-runtime.js:92) 只对搜索、排序、锁、删除等列表相关字段触发局部刷新。
 
+写入相关诊断直接从本次 rawData 快照获取当前表名、行数与 DDL，避免为读取表名再次导出整库和复制行列表。实际保存和删除仍按原流程读取实时表名并执行预检。
+
 #### 6.2.4 通用表列表页
 
-[`renderGenericListPage()`](../modules/table-viewer/list-page-renderer.js:473) 使用 [`buildGenericListPageViewModel()`](../modules/table-viewer/list-page-renderer.js:58) 构建列表视图模型。核心规则：
+[`renderGenericListPage()`](../modules/table-viewer/list-page-renderer.js) 使用 [`buildGenericListPageViewModel()`](../modules/table-viewer/list-page-renderer.js) 构建列表视图模型。核心规则：
 
-- 每行由 [`buildGenericRowViewModel()`](../modules/table-viewer/row-view-model.js:221) 生成标题、状态、时间、摘要、搜索索引。
-- 模板字段绑定来自 [`createGenericTemplateStylePayload()`](../modules/table-viewer/generic-style-payload.js:96) 输出的 `fieldBindings`。
-- 列表 patch 使用 `rowKey` 与 `rowVersion`，见 [`buildGenericListRowRenderVersion()`](../modules/table-viewer/list-page-renderer.js:264)。删除选择态会进入 `rowVersion`，否则圆圈勾选变化不会触发行节点替换。
-- 搜索基于 [`searchText`](../modules/table-viewer/row-view-model.js:262)，排序通过 [`listSortDescending`](../modules/table-viewer/state.js:576) 控制。删除态下搜索变化必须把 [`selectedDeleteRowIndexes`](../modules/table-viewer/state.js:571) 约束到当前可见且未锁定行，防止隐藏行被误删。
-- 新增、锁定、删除入口仍由模板 `structureOptions.bottomBar` 控制。`buildGenericListBottomBarHtml()` 只生成右下角新增浮动按钮，管理态隐藏；`buildGenericListNavHtml()` 在普通态显示管理菜单，在管理态显示完成，删除态另显示全选、清空与删除数量。菜单复用 `showSettingsActionSheet()`，继续调用既有锁定／删除状态方法；删除选择仍使用行内圆圈，锁定行不可选。列表与详情共用 `.phone-entry-fab`，均不声明整条底栏契约。
+- 每行由 [`buildGenericRowViewModel()`](../modules/table-viewer/row-view-model.js) 生成标题、状态、时间、摘要、搜索索引。
+- 审核行匹配每轮视图模型计算只定位一次首个 ID 列，兼容原始／展示表头、`row_id` 大小写与 `行号` 别名；非空 ID 优先匹配，空值、短行与非数组行仍回退行索引。
+- 模板字段绑定来自 [`createGenericTemplateStylePayload()`](../modules/table-viewer/generic-style-payload.js) 输出的 `fieldBindings`。每次 `renderGenericListPage()` 只准备一次模板样式，搜索、排序和管理态局部刷新复用同一结果；草稿更新或清除沿用完整重渲染入口，重新执行归一化与 CSS 安全处理。
+- [`buildGenericListPageViewModel()`](../modules/table-viewer/list-page-renderer.js) 只为通过审核筛选和搜索的行生成 `rowKey` 和 `rowVersion`。首屏、回退和局部刷新共用同一标记；显示字段、显示选项和交互状态没变时复用原节点。
+- 搜索基于 [`searchText`](../modules/table-viewer/row-view-model.js)，排序通过 [`listSortDescending`](../modules/table-viewer/state.js) 控制。删除态下搜索变化必须把 [`selectedDeleteRowIndexes`](../modules/table-viewer/state.js) 约束到当前可见且未锁定行，防止隐藏行被误删。 普通浏览和搜索不统计批量删除候选；确认框使用本次筛选后的选择，真正执行前仍重新核对可见范围、行是否存在及锁定状态。
+- 新增、锁定、删除入口仍由模板 `structureOptions.bottomBar` 控制。`buildGenericListBottomBarHtml()` 只生成右下角新增浮动按钮，管理态隐藏；`buildGenericListNavHtml()` 在普通态显示管理菜单，在管理态显示完成，删除态另显示「全选」「取消选择」「删除 N 条」；取消选择不删除记录。菜单复用 `showSettingsActionSheet()`，继续调用既有锁定／删除状态方法；删除选择仍使用行内圆圈，锁定行不可选。列表与详情共用 `.phone-entry-fab`，均不声明整条底栏契约。
 
-列表页事件由 [`bindGenericListPageController()`](../modules/table-viewer/list-page-controller.js:521) 委托处理。新增行弹窗入口是 [`showGenericAddRowModal()`](../modules/table-viewer/add-row-modal.js:223)。删除入口由 [`createRowDeleteController()`](../modules/table-viewer/row-delete-controller.js:80) 生成。通用表批量删除通过 [`deleteRowsFromList()`](../modules/table-viewer/row-delete-controller.js:97) 调用 [`deleteSheetRows()`](../modules/phone-core/table-support.js:122)，底层进入 [`deleteTableRowsBatch()`](../modules/phone-core/data-api/table-repository.js:1008)。成功删除后保留删除管理态并清空本次选择，方便连续清理；部分失败时将失败行索引按成功删除结果重映射后继续选中。
+列表页事件由 [`bindGenericListPageController()`](../modules/table-viewer/list-page-controller.js) 委托处理。新增行弹窗入口是 [`showGenericAddRowModal()`](../modules/table-viewer/add-row-modal.js)。删除入口由 [`createRowDeleteController()`](../modules/table-viewer/row-delete-controller.js) 生成。通用表批量删除通过 [`deleteRowsFromList()`](../modules/table-viewer/row-delete-controller.js) 调用 [`deleteSheetRows()`](../modules/phone-core/table-support.js)，底层进入 [`deleteTableRowsBatch()`](../modules/phone-core/data-api/table-repository.js)。成功删除后保留删除管理态并清空本次选择，方便连续清理；部分失败时将失败行索引按成功删除结果重映射后继续选中。
 
 #### 6.2.5 通用表详情页与编辑保存
 
-阅读态右下角铅笔进入编辑，顶部菜单提供字段锁定；编辑态左侧返回、右侧并排取消「×」／保存「✓」，字段锁定管理态顶部完成。正文滚动区延伸到底部，安全留白放在内容内部；翻页栏浮动定位，保留原视觉位置与切换逻辑。编辑与保存继续调用同一控制器，不另建草稿或持久化入口；保存期间禁用返回、取消及保存，失败保留草稿。
+阅读态右下角铅笔进入编辑，顶部菜单提供字段锁定；编辑态左侧返回、右侧并排取消「×」／保存「✓」，字段锁定管理态顶部完成。正文滚动区延伸到底部，安全留白放在内容内部；翻页栏保留原位置：从列表进入时按搜索、只看本楼更新及正倒序后的结果循环，只有一项时不翻页。详情返回和翻页共用未保存确认，改回原值不提示；编辑期间若有待同步的外部表更新，放弃修改后回到刷新后的列表，不沿用旧行号。编辑与保存继续调用同一控制器，不另建草稿或持久化入口；保存期间禁用返回、取消及保存，失败保留草稿。
 
-[`renderGenericDetailPage()`](../modules/table-viewer/detail-page-renderer.js:53) 会先同步锁状态，再通过 [`buildGenericDetailRowPayload()`](../modules/table-viewer/detail-row-payload.js:36) 生成字段详情 payload，最后调用 [`bindGenericDetailEditController()`](../modules/table-viewer/detail-edit-controller.js:46) 绑定详情页交互。
+[`renderGenericDetailPage()`](../modules/table-viewer/detail-page-renderer.js) 会先同步锁状态，再通过 [`buildGenericDetailRowPayload()`](../modules/table-viewer/detail-row-payload.js) 生成字段详情 payload，最后调用 [`bindGenericDetailEditController()`](../modules/table-viewer/detail-edit-controller.js) 绑定详情页交互。
 
 详情页编辑规则：
 
-- [`setEditMode()`](../modules/table-viewer/state.js:341) 进入或退出编辑态。
-- [`updateDraftValue()`](../modules/table-viewer/state.js:405) 按列索引记录草稿。
-- [`setCellLockManageMode()`](../modules/table-viewer/state.js:356) 进入字段锁管理态，并关闭编辑态。
-- 保存时 [`handleSaveRow()`](../modules/table-viewer/detail-edit-controller.js:275) 从 draftValues 构造 updateData，通过 runtime 注入的 [`getLiveTableName()`](../modules/table-viewer/generic-runtime.js:204) 取得当前表名，并调用 [`updateTableRow()`](../modules/phone-core/data-api/table-repository.js:691) 行级更新目标数据行；详情保存禁止克隆整库快照后全量覆盖。
-- 保存期间会开启外部表更新 suppress，并在 finally 释放；保存成功后必须调用 [`syncRowsFromSheet()`](../modules/table-viewer/generic-runtime.js:172) 对账真实 sheet。若刷新失败或当前行已不存在，详情页返回列表并提示；保存失败时保持 edit mode 与 draft。
+- [`setEditMode()`](../modules/table-viewer/state.js) 进入或退出编辑态。
+- [`updateDraftValue()`](../modules/table-viewer/state.js) 按列索引记录草稿。
+- [`setCellLockManageMode()`](../modules/table-viewer/state.js) 进入字段锁管理态，并关闭编辑态。
+- **保存漏了某个字段**：从 [detail-edit-controller.js](../modules/table-viewer/detail-edit-controller.js) 的 `handleSaveRow()` 看草稿筛选。遇到第一个需要查锁的字段时读取最新锁状态，本次保存共用它检查行锁、列锁和单元格锁，不沿用页面渲染时的锁。只有可写的草稿字段才进入 `updateData`。
+- 写入时通过 runtime 注入的 [`getLiveTableName()`](../modules/table-viewer/generic-runtime.js) 取得当前表名，并调用 [`updateTableRow()`](../modules/phone-core/data-api/table-repository.js) 行级更新目标数据行；详情保存禁止克隆整库快照后全量覆盖。
+- 保存期间会开启外部表更新 suppress，并在 finally 释放；保存成功后必须调用 [`syncRowsFromSheet()`](../modules/table-viewer/generic-runtime.js) 对账真实 sheet。若刷新失败或当前行已不存在，详情页返回列表并提示；保存失败时保持 edit mode 与 draft。
 - 用户退出编辑或进入字段锁管理时，如果此前存在 pending external update，controller 会消费该 pending、同步真实 sheet 并重新渲染，避免把外部更新静默丢弃。
 
-详情页 controller 每次绑定前会执行旧 cleanup，标识是 [`DETAIL_CONTROLLER_CLEANUP_KEY`](../modules/table-viewer/detail-edit-controller.js:5)。这是通用表详情页避免 per-render 事件泄漏的基本机制。
+详情页 controller 每次绑定前会执行旧 cleanup，标识是 [`DETAIL_CONTROLLER_CLEANUP_KEY`](../modules/table-viewer/detail-edit-controller.js)。这是通用表详情页避免 per-render 事件泄漏的基本机制。
 
 #### 6.2.6 通用模板 style payload
 
@@ -603,7 +578,7 @@ CSS 层读取这些 data attributes 和 CSS 变量，见 [`styles/05-phone-gener
 ### 6.3 Settings App
 
 - [`renderSettings()`](../modules/settings-app/render.js:102)：设置 App 总入口。
-- [`createSettingsAppState()`](../modules/settings-app/state-machine.js:18)：集中定义设置页 state。
+- [`createSettingsAppState()`](../modules/settings-app/state-machine.js)：集中定义设置页 state。
 - [`createPageRuntimeManager()`](../modules/settings-app/page-runtime.js:30)：管理每个 mode 的页面 runtime。
 - [`createSettingsPageRenderers()`](../modules/settings-app/page-renderers.js)：组合 personalization、preset、editor、table content replacement 四组页面定义，只暴露 `pages` 注册表。
 
@@ -639,15 +614,12 @@ CSS 层读取这些 data attributes 和 CSS 变量，见 [`styles/05-phone-gener
 
 #### 6.3.2 Settings state 契约
 
-[`createSettingsAppState()`](../modules/settings-app/state-machine.js:18) 是设置页 state 的默认事实源。当前 state 包括：
-
-- 页面 mode：[`mode`](../modules/settings-app/state-machine.js:21)。
-- 各页面滚动位置：[`apiPresetsScrollTop`](../modules/settings-app/state-machine.js:4)、[`appearanceScrollTop`](../modules/settings-app/state-machine.js:5)、[`beautifyScrollTop`](../modules/settings-app/state-machine.js:6)、[`buttonStyleScrollTop`](../modules/settings-app/state-machine.js:7)、[`aiInstructionPresetsScrollTop`](../modules/settings-app/state-machine.js:8)。
+[`createSettingsAppState()`](../modules/settings-app/state-machine.js) 定义设置页的默认状态：`mode` 表示当前页面，各页分别保存自己的滚动位置（如 `appearanceScrollTop`）。
 
 - QQ API 预设地址由 [`modules/qq-v2/api-endpoint-policy.js`](../modules/qq-v2/api-endpoint-policy.js) 统一规范化：普通 API 预设允许 HTTP/HTTPS（含公网 IP 和域名），保存边界与酒馆后端转发的请求边界均启用 `allowPublicHttp`；TTS 沿用默认策略，HTTP 仅允许回环地址或 RFC1918 私有 IPv4。地址仍按 OpenAI 兼容 base URL 处理，并自动收敛到 `/v1`；不接受 URL 内嵌账号密码、查询参数或片段。
 - API 预设页面收到 `readOnly: true` 的运行时虚拟预设时，只渲染禁用的“数据库当前 API（只读）”选项；编辑区及保存、删除、加载模型操作必须保持不可用。该虚拟预设不应写入 shared resource storage。QQ v2 的 `activeApiPresetId` 解析器仍须识别其稳定虚拟 ID，并把请求交给数据库受限代理。
 
-新增 state 字段时，必须先进入 [`createSettingsAppState()`](../modules/settings-app/state-machine.js:18)，再同步 context builder、页面 renderer 和类型声明。不要在某个页面局部临时塞匿名字段，否则下一次切页或滚动保留会找不到它。
+新增 state 字段时，必须先进入 [`createSettingsAppState()`](../modules/settings-app/state-machine.js)，再同步 context builder、页面 renderer 和类型声明。不要在某个页面局部临时塞匿名字段，否则下一次切页或滚动保留会找不到它。
 
 #### 6.3.3 AI 指令预设
 
@@ -676,6 +648,8 @@ CSS 层读取这些 data attributes 和 CSS 变量，见 [`styles/05-phone-gener
 - Preset：[`createPresetPageRenderers()`](../modules/settings-app/page-renderers/preset-renderers.js:11)，包含 API 预设、AI 指令预设。
 - Editor：[`createEditorPageRenderers()`](../modules/settings-app/page-renderers/editor-renderers.js:17)，包含 beautify。
 - Table content replacement：[`createTableContentReplacementPageRenderers()`](../modules/settings-app/page-renderers/table-content-replacement-renderers.js)，包含表格内容词汇替换。
+
+[词汇替换后台服务](../modules/table-content-replacement/service.js)在全局和单表都没有启用有效规则时只监听设置，不读表、不排任务。首次启用或重新启用时，用当前聊天的表建立签名基线，再订阅填表开始和表格更新；关闭最后一条规则时退订并清除待处理工作。跟踪期间只保留各表的内容签名，不复制整库；写入后的签名也用于忽略自身的更新通知。
 
 [`createSettingsPageContexts()`](../modules/settings-app/page-renderers/page-context-builders.js:153) 是页面上下文聚合入口。各子 context 只暴露页面需要的 service 子集，例如 [`buildApiPresetsPageContextFromServices()`](../modules/settings-app/page-renderers/page-context-builders.js:137) 与 [`buildAiInstructionPresetsPageContextFromServices()`](../modules/settings-app/page-renderers/page-context-builders.js:128) 只暴露 QQ v2 预设服务，worldbook reading context 则只暴露 [`WorldbookReadingCatalog`](../modules/worldbook-reading/catalog.js)。旧数据库配置和“API 与世界书”工作台仍没有对应 context。
 
@@ -827,7 +801,7 @@ Beautify 现在包含两套职责严格隔离的系统：
 2. active template 次之。
 3. matcher score 最后，并按 score、sourcePriority、updatedAt 排序。
 
-[`getBeautifyTemplateSourceModeRuntime()`](../modules/phone-beautify-templates/repository.js:329) 继续支持历史 `user` source mode：有用户模板时读取用户模板，没有时回退内置模板。不要把“产品端禁写”误实现成 matcher 或 repository 禁读，否则旧用户会在没有确认的情况下丢失外观。
+[`getBeautifyTemplateSourceModeRuntime()`](../modules/phone-beautify-templates/repository.js) 继续支持历史 `user` source mode：有用户模板时读取用户模板，没有时回退内置模板。不要把“产品端禁写”误实现成 matcher 或 repository 禁读，否则旧用户会在没有确认的情况下丢失外观。
 
 #### 6.4.3 旧 Beautify 用户写入退役策略
 
@@ -873,7 +847,7 @@ Beautify 现在包含两套职责严格隔离的系统：
 
 维护规则：
 
-- 启动阶段只允许 [`repairActiveBeautifyTemplateSettings()`](../modules/phone-beautify-templates/repository.js:290) 修复无效 active 引用，禁止调用恢复用例或强制清理有效历史用户配置。
+- 启动阶段只允许 [`repairActiveBeautifyTemplateSettings()`](../modules/phone-beautify-templates/repository.js) 修复无效 active 引用，禁止调用恢复用例或强制清理有效历史用户配置。
 - 恢复只清 store 的表级 `bindings`，绝不能删除内置模板的 `render.fieldBindings`。
 - 新工坊覆盖、删除或清绑定只允许修改 `yuzi-phone-template-workshop-v2`，不得写入旧 `yuziPhoneBeautifyTemplates` settings。
 - 不在 Table Viewer 内复制第二套模板选择或默认渲染架构。
@@ -897,12 +871,12 @@ Beautify 现在包含两套职责严格隔离的系统：
 
 ### 6.6 Theater 小剧场
 
-Theater 是“把表格数据投影成场景页面”的子系统。它不是 Table Viewer 的换皮，也不是给每张表单独写页面分支；它通过 scene registry 把一张或多张固定表组合成一个虚拟 App。正常 Home/Slash 入口以主物理表的 `table:<sheetKey>` 进入对应场景，裸 `theater:<sceneId>` 仅保留历史兼容。当前内置 `square` / `forum` / `live` / `calendar` / `diary` 均为单表 scene，但架构仍保留未来扩展多表 scene 的能力。
+Theater 是“把表格数据投影成场景页面”的子系统。它不是 Table Viewer 的换皮，也不是给每张表单独写页面分支；它通过 scene registry 把一张或多张固定表组合成一个虚拟 App。正常 Home/Slash 入口以主物理表的 `table:<sheetKey>` 进入对应场景，裸 `theater:<sceneId>` 仅保留历史兼容。
 
 核心入口：
 
 - [`renderTheaterScene()`](../modules/phone-theater/render.js:118)：场景页面入口，负责读取当前场景状态、拉取 raw table data、构建 view model、生成页面 HTML 并绑定交互。
-- [`buildTheaterSceneViewModel()`](../modules/phone-theater/data.js:151)：把 raw data 和 scene definition 转成渲染用 view model。
+- [`buildTheaterSceneViewModel()`](../modules/phone-theater/data.js)：从场景所用的表格中整理出小剧场页面要显示的内容。
 - [`bindTheaterSceneInteractions()`](../modules/phone-theater/interactions.js:408)：绑定通用删除管理态，并把 scene 专属交互委托给 scene definition。
 - [`deleteTheaterEntities()`](../modules/phone-theater/delete-service.js:341)：执行跨表级联删除计划，调用 [`deleteTableRowsBatch()`](../modules/phone-core/data-api/table-repository.js:1008) 做行级批量删除，等待底层真实 settlement，再派发小手机本地 UI 更新事件。
 - [`theaterRenderKit`](../modules/phone-theater/core/render-kit.js:62)：提供 scene 渲染共享 helper，例如转义、标签、meta line、删除选择按钮。
@@ -910,7 +884,7 @@ Theater 是“把表格数据投影成场景页面”的子系统。它不是 Ta
 
 #### 内置默认美化挂载
 
-广场、论坛、日记和直播通过 scene 的可选 `mountBuiltin` hook 使用[原生页面运行时](../modules/phone-theater/builtin/runtime.js)，不经过工坊导入或修改绑定。路由仍先尝试当前用户应用的内容预设，只有原有默认渲染分支才进入该 hook。小日历继续使用原 `calendar` 场景，把今天至 6 天后排列为左侧日期选择和右侧事件详情，并消费全局奶油白天／暖可可夜间配色。日期选择保存在当前场景状态的 `calendarSelectedDateKey` 中，沿用现有表更新重绘与生命周期，不建立独立订阅；右上角小铅笔沿用公共图标和表格编辑桥。
+声明了 `mountBuiltin` 的 scene 通过这个可选 hook 使用[原生页面运行时](../modules/phone-theater/builtin/runtime.js)，不经过工坊导入或修改绑定。路由仍先尝试当前用户应用的内容预设，只有原有默认渲染分支才进入该 hook。小日历继续使用原 `calendar` 场景，把今天至 6 天后排列为左侧日期选择和右侧事件详情，并消费全局奶油白天／暖可可夜间配色。日期选择保存在当前场景状态的 `calendarSelectedDateKey` 中，沿用现有表更新重绘与生命周期，不建立独立订阅；右上角小铅笔沿用公共图标和表格编辑桥。
 
 原生场景先使用 `includeRows:false` 的表索引确认可用性与导航目标，直接挂载自身快照，不再提前构建旧场景 ViewModel。无原生 hook 或主表缺失时保留完整旧路径，生命周期、只读参数与滚动恢复仍由原入口管理。
 
@@ -922,7 +896,7 @@ Theater 是“把表格数据投影成场景页面”的子系统。它不是 Ta
 
 #### 6.6.1 scene registry 与路由
 
-scene registry 位于 [`modules/phone-theater/scenes/index.js`](../modules/phone-theater/scenes/index.js:1)。注册表当前聚合内置 scene：[`squareScene`](../modules/phone-theater/scenes/square.js:232)、[`forumScene`](../modules/phone-theater/scenes/forum.js:158)、[`liveScene`](../modules/phone-theater/scenes/live.js:354)、[`calendarScene`](../modules/phone-theater/scenes/calendar.js:365)、[`diaryScene`](../modules/phone-theater/scenes/diary.js:294)。
+要查有哪些内置小剧场，直接看[场景注册表](../modules/phone-theater/scenes/index.js)的 `RAW_THEATER_SCENES`；跟随对应的 import 就能找到场景定义。
 
 注册流程：
 
@@ -963,15 +937,7 @@ scene registry 位于 [`modules/phone-theater/scenes/index.js`](../modules/phone
 - [`renderContent`](../modules/phone-theater/scenes/square.js:209)：只渲染 scene 内容区，不渲染导航栏、删除管理条或页面根节点。
 - 可选 [`bindInteractions`](../modules/phone-theater/scenes/live.js:345)：绑定 scene 专属交互。
 
-当前内置 scene 的表组合：
-
-| scene | appKey | primaryTableRole | tables |
-|---|---|---|---|
-| square | `__theater_square` | `posts` | `广场表` |
-| forum | `__theater_forum` | `threads` | `论坛表` |
-| live | `__theater_live` | `rooms` | `直播表` |
-| calendar | `__theater_calendar` | `days` | `小日历表` |
-| diary | `__theater_diary` | `entries` | `小日记表` |
+要查某个场景绑定哪张表，在对应的 scene 定义里看 `tables`；`primaryTableRole` 指向主表，`editableTables` 决定哪些原表可以从场景进入编辑。
 
 维护规则：
 
@@ -997,6 +963,8 @@ graph TD
 - `tableByName`：真实表名到 table descriptor。
 - `tableBySheetKey`：sheetKey 到 table descriptor。
 
+`buildTheaterSceneViewModel()` 按场景声明传入 `rowTableNames` 集合，只复制该场景需要的表行；全表元数据、重名表选择顺序和 `rowCount` 保持完整。未限定表名的索引仍复制全部行，目录的 `includeRows: false` 和删除路径保持原行为。
+
 table descriptor 包含 `sheetKey`、`tableName`、`sheet`、`headers`、`rows`、`rowCount`、`orderNo`。scene 读取字段时使用：
 
 - [`getCellByHeader()`](../modules/phone-theater/core/table-index.js:53)：按表头取值。
@@ -1004,7 +972,7 @@ table descriptor 包含 `sheetKey`、`tableName`、`sheet`、`headers`、`rows`�
 - [`resolveRowIdentity()`](../modules/phone-theater/core/table-index.js:72)：按身份字段生成主实体 identity。
 - [`splitSemicolonText()`](../modules/phone-theater/core/table-index.js:62)：把分号分隔文本转成列表。
 
-[`buildTheaterSceneViewModel()`](../modules/phone-theater/data.js:151) 会把 helpers 冻结后传给 scene，并返回统一结构：
+场景可用时，[`buildTheaterSceneViewModel()`](../modules/phone-theater/data.js) 会把冻结的 `helpers` 传给场景。返回值的主要字段如下：
 
 - `available`：scene 是否有可用主表。
 - `scene`：标准化后的 scene definition。
@@ -1060,7 +1028,7 @@ sequenceDiagram
 
 小剧场 scene 只收集删除计划，不拼 SQL。delete service 仍按表调用 `deleteTableRowsBatch()`；仓库层可以在单表多行删除时使用 SQLite `executeSqlMutation` 快路径。当前不做跨表单条 SQL，不承诺跨表事务原子性。未来如需跨表事务删除，必须另开设计，不能把跨表事务语义偷塞进 scene 或 delete service。
 
-内置 scene 删除关系：
+删除行为示例（完整定义见各 scene 的 `deletable` 和 `deleteEntities`）：
 
 - square：删除 `posts` 主贴时，只删除 `广场表` 中匹配行；主贴身份字段兼容 `帖子ID` 与 `帖子唯一标识`，事实源在 [`SQUARE_POST_ID_HEADERS`](../modules/phone-theater/scenes/square.js:9) 和 [`fieldSchema.posts.identityAliases`](../modules/phone-theater/scenes/square.js:253)；删除服务通过 [`getIdentityAliases()`](../modules/phone-theater/delete-service.js:140) 读取同一协议。修改广场主表 ID 表头时必须同步这里，不允许只改渲染读取点。
 - forum：删除 `threads` 主贴时，只删除 `论坛表` 中匹配行。
@@ -1108,14 +1076,7 @@ sequenceDiagram
 
 #### 6.6.6 样式边界
 
-Theater 样式入口是 [`styles/06-phone-theater.css`](../styles/06-phone-theater.css:7)，它只导入 [`styles/phone-theater/index.css`](../styles/phone-theater/index.css:1)。scene 样式 registry 当前顺序为：
-
-1. [`00-core.css`](../styles/phone-theater/00-core.css:1)：通用 shell、删除态、通用标签与空态。
-2. [`square.css`](../styles/phone-theater/square.css:1)：广场 scene。
-3. [`forum.css`](../styles/phone-theater/forum.css:1)：论坛 scene。
-4. [`live.css`](../styles/phone-theater/live.css:1)：直播 scene。
-5. [`calendar.css`](../styles/phone-theater/calendar.css:1)：日历 scene。
-6. [`diary.css`](../styles/phone-theater/diary.css:1)：小日记 scene。
+Theater 样式通过 [06-phone-theater.css](../styles/06-phone-theater.css) 加载；实际导入顺序以[样式入口](../styles/phone-theater/index.css)为准。`00-core.css` 先提供通用 shell、删除态、标签与空态，再加载场景样式。
 
 通用选择器根必须是 `.phone-app-page.phone-theater-page`。scene 专属样式必须进一步收窄到 `data-theater-scene` 或 scene 专属 class；新增 scene 不应修改 [`00-core.css`](../styles/phone-theater/00-core.css:1) 来塞视觉细节。
 
@@ -1319,6 +1280,8 @@ Variable Manager 样式集中在 [`styles/12-variable-manager.css`](../styles/12
 
 Table Update Review 是系统 App，不绑定单张 sheet。它负责监听表格数据净变化，把变更聚合成审核列表，并提供从审核项跳转到通用表详情页的入口。
 
+审核基准取自本轮生成开始时的快照，同楼重新生成也取新基准。收到消息或渲染完成时，[审核服务](../modules/table-update-review/service.js)仍读取原始快照，供后续单表通知补齐；只有既没有生成前快照，也没有同楼基准时，[审核会话](../modules/table-update-review/session.js)才把本次读取整理成基准。
+
 按 sheetKey 查询时先定位目标表，再通过 `cloneTable()` 返回独立副本，不复制整份审核状态。浮层协调器的变化记录与表签名共用同一次归一化排序结果，保持签名、重复记录编号和接受基线不变。
 
 核心入口：
@@ -1338,6 +1301,7 @@ Table Update Review 是系统 App，不绑定单张 sheet。它负责监听表�
 - `update-gap.js` 只记录审核接收窗口内观察到的有效表格更新回调：回调能合并为完整表格快照、当前楼确为 AI 回复时，在回调抵达时记录锚点，避免审核防抖将旧回调误归属下一楼。不依赖净变化条数，零净变化也算更新；非接收窗口中的回调不计。
 - 锚点放在当前聊天 `chatMetadata.yuziTableUpdateReviewAnchor`，复用宿主 `saveMetadataDebounced`；只在锚点改变时保存，重复通知不重复写入。每次从现有 context bridge 读取当前上下文，不缓存上一聊天的 metadata。
 - 数值为锚点之后的 AI 回复数，排除用户/系统消息，不按渲染事件次数累加。消息序号、时间戳与 swipe 标识校验失败时回到未知；不读取或修改数据库内部逐表历史，不轮询。
+- 单独更新楼数时，Store 复用内部变更明细，照常更新时间戳并通知订阅者，即使楼数未变。对外读取和通知仍返回快照，不暴露内部明细。
 - 这是小手机观察到的更新间隔，不是数据库逐表“未记录”数；手动更新可能计入，小手机未运行期间的填表无法靠回调追溯。
 - 回归在 `check-table-update-review-data-pipeline.cjs` 覆盖重复通知、延迟归属、零净变化、窗口关闭、保存恢复、聊天隔离与未知记录；浏览器检查覆盖共用摘要的文字更新及窄屏边界。
 
@@ -1448,8 +1412,8 @@ graph TD
 
 公开 API：
 
-- [`cacheRemove()`](../modules/cache-manager.js:118)：删除指定 key，等待事务提交后返回成功。
-- [`CACHE_STORES`](../modules/cache-manager.js:123)：导出历史 store 名常量。
+- [`cacheRemove()`](../modules/cache-manager.js)：删除指定 key，等待事务提交后返回成功。
+- [`CACHE_STORES`](../modules/cache-manager.js)：导出历史 store 名常量。
 
 当前主要使用场景：
 
@@ -1648,7 +1612,7 @@ graph TD
 底部可视化位于 `modules/bottom-visualization/`，不属于手机 route，也不拥有表格、审核、字体或主题的第二套事实源。设置首页日志下的开关默认关闭；关闭手机窗口不影响它，扩展停用/销毁则完整清理。
 
 - **所有权**：`phone-core/background-services.js` 管理启动/停止及聊天切换屏障。切换时立即销毁当前视图和选项；复用既有“第二次表通知 + 250ms 稳定等待 / 3500ms 超时”后重建。屏障期间设置通知不能重新挂载旧数据。
-- **入口与渲染**：`index.js` 只管理总开关订阅及实例；`runtime.js` 维护当前表、临时排序、收起状态和本聊天内的侧边最近表。数据来自 `getTableData/getSheetKeys/resolveTableViewerContext`；`view.js` 输出经过转义的数据、编辑与删除选择卡片，写入由独立 session 交给共享数据接口。数据库迟到时有界重试订阅，不建立轮询数据副本。
+- **入口与渲染**：`index.js` 只管理总开关订阅及实例；`runtime.js` 维护当前表、收起状态和本聊天内的侧边最近表。默认卡片与手机通用表列表通过 [`table-sort.js`](../modules/settings/table-sort.js) 共用原有 `bottomVisualization.sortDescendingBySheet`：按物理表键记住正序／倒序，刷新和换卡后同键沿用，未设置的表按原表顺序展示，不改动表数据。数据来自 `getTableData/getSheetKeys/resolveTableViewerContext`；`view.js` 输出经过转义的数据、编辑与删除选择卡片，写入由独立 session 交给共享数据接口。数据库迟到时有界重试订阅，不建立轮询数据副本。
 - **独立美化选择**：模板工坊的“底部可视化美化”独立保存在内容预设仓库 `bottomByTable` 中，不覆盖页面或弹窗绑定。默认始终是 `view.js` 的普通数据卡片，包括小剧场表；识别到现有小剧场时额外提供“内置美化”，导入项复用该表的页面候选。`content-renderer.js` 只在打开或切回某表时读取选择，普通索引变化不重挂当前页面，数据仍实时订阅；包删除或覆盖则立即停止使用该包的旧实例，静默回默认。空表仍挂载所选美化，加载失败不清除保存的选择。
 - **美化宿主所有权**：导入页复用内容预设 renderer，以 `bottom` surface 隔离实例和滚动记录，不拥有手机路由 token 或手机正在查看表的 owner。内置页由 `phone-theater/bottom-renderer.js` 复用原场景，使用独立 Runtime Scope；直播可见性不读取手机开关。底部的 `back/previousTable/nextTable/editCurrentTable` 接口返回 `unavailable`，不执行手机导航；内容内部操作、图片和生图仍按原合同工作。仅默认卡片消费横纵卡片设置与排序；美化内容铺满可用区域，宿主标题、数量、调高、关闭与标签导航保留，内容点击不交给宿主导航处理。
 - **导入页样式**：宿主支持 CSS `@scope` 时，将声明的页面 CSS 限定到当前实例，同名选择器不会在手机与底部的不同包之间串色，`:root`／非函数式 `:host` 映射到该实例的 `:scope`。不支持的旧浏览器沿用原有 CSS 加载方式，不改变包内容或要求作者改格式；这不是脚本沙箱，也不接管作者脚本另行插入的全局样式。
@@ -1657,8 +1621,8 @@ graph TD
 - **定位**：`layout.js` 分开管理导航 dock 与 body 下的覆盖面板：普通环境下悬浮导航/玉子长条自然位于聊天文档流，固定导航只为自身保留空间；检测到 TauriTavern 托管 ChatSurface 时，悬浮布局运行时降级为固定布局，且不向 `#chat` 写入节点。面板始终覆盖正文，开关/调高不增加聊天高度，也不主动写入聊天滚动位置。普通导航始终对齐聊天，只有面板选择聊天宽度、浏览器宽度、聊天左/右空白。侧边空白不足 220px 暂回聊天，不改设置；独立 edge 导航则由屏幕边缘 Y 入口控制大面板与标签轨道同现同隐。高度把手只用于普通聊天/宽屏面板，长按 350ms 后拖动，支持键盘方向键。原生抽屉打开只关闭面板，不迁移或自动恢复。
 - **布局和资源**：纵向卡片完整展开、外层滚动；横向单排、长卡片内部滚动。普通面板、聊天左右侧栏与独立侧边导航均消费同一个布局设置，不再对侧栏强制纵向；审核例外，始终整体纵向滚动。ResizeObserver/限定范围 MutationObserver/视口变化合并到 RAF。关闭面板的悬浮导航和固定导航不订阅正文滚动；只有打开的悬浮普通面板读取 scrollTop，以缓存边界更新 transform/裁切，滚动热路径不测量布局、不改正文、不重建 DOM。节点、导航占位、计时器、订阅均由 Runtime Scope 释放。
 - **滚动接续**：`scroll-chain.js` 只从面板与导航自身的 wheel 发起接续。内部可滚动区优先使用原生滚动；普通底部面板与导航到达所滚方向的边界后，用浏览器平滑滚动接续 `#chat`，同向累计目标、反向从当前位置起步。聊天侧栏面板、独立侧栏面板及标签轨道均在自身边界停止，不带动正文；依据已计算的实际区域判断，窄屏回退到聊天区后恢复接续。正文直接操作、返回内部滚动和运行时停用会取消待完成接续，正文局部监听随 Runtime Scope 清理；支持像素/行/页增量，正文也到边界时停止，不跳顶底。横向、Shift 和 Ctrl/Meta 手势保留浏览器行为。保留内部 overscroll containment，避免错误接到宿主 body；不注册全局滚轮监听，不调用整套定位计算，停用时随 Runtime Scope 清理。
-- **正文选项**：`options.js` 复用 inline-message bridge 定位最新可见 AI 消息，只取第一张选项表；普通环境下在正文后增加自有节点，不改消息正文或持久数据。TauriTavern 托管 ChatSurface 下不向消息 DOM 插入选项节点。追加草稿复用 inline interactions，不发送。生成/发送/聊天切换/目标消息重绘等使旧选项失效，旧消息不会因普通表通知复活。
+- **正文选项**：`options.js` 复用 inline-message bridge 定位最新可见 AI 消息，只取第一张选项表；普通环境下在正文后增加自有节点，不改消息正文或持久数据。文字与顺序相同时复用现有按钮，面板已紧邻目标正文时不重复插入，不另存选项副本。TauriTavern 托管 ChatSurface 下不向消息 DOM 插入选项节点。追加草稿复用 inline interactions，不发送。生成/发送/聊天切换/目标消息重绘等使旧选项失效，旧消息不会因普通表通知复活。
 - **设置与图片**：`settings.js` 仅归一化该视图配置；`settings-dialog.js` 是宿主原生 dialog，不受视图透明度影响；点击遮罩空白可关闭，内部点击或拖动到外部不误关。下拉框复用手机壳/QQ 的原生表单防宿主主题覆盖规则；设置首页总开关与 QQ 发送键共享按钮式滑块样式，不共享 QQ 业务设置。两张图使用现有 raw picker、图片校验和外观 IndexedDB codec，原图最多 12MB，不裁剪压缩。图片字段 `bottomVisualizationNavImage`、`bottomVisualizationPanelImage` 与布局对象分开，缺失资源引用不因普通布局保存而丢失。它们不加入外观包，也不增加作者 action、内容预设声明、公共主题 API 或制作包格式。
-- **主题**：系统文案走现有 i18n，原始表名/单元格不翻译；字体库、可读字号、主题颜色直接消费手机主设置和共享 CSS 变量。导航 dock、面板、设置 dialog、正文选项及其文字/表单加入现有字体库的限定范围覆盖规则，不只依赖外层继承；保留 SVG、图标及等宽语义元素的排除，不增加作者字体声明或第二份字体配置。导航只显示审核/原始表名，没有图标；收起和设置组利用末行剩余空间靠右排列，只有放不下才换行。不得再存一份底部主题。
+- **主题**：系统文案走现有 i18n，原始表名/单元格不翻译；字体库、可读字号、主题颜色直接消费手机主设置和共享 CSS 变量。[runtime.js](../modules/bottom-visualization/runtime.js) 收到表格通知时，只核对编辑和删除状态，再刷新面板与正文选项；应用字体库和背景图走设置更新，不随表格通知重复执行。导航 dock、面板、设置 dialog、正文选项及其文字/表单加入现有字体库的限定范围覆盖规则，不只依赖外层继承；保留 SVG、图标及等宽语义元素的排除，不增加作者字体声明或第二份字体配置。导航只显示审核/原始表名，没有图标；收起和设置组利用末行剩余空间靠右排列，只有放不下才换行。不得再存一份底部主题。
 
 回归入口：`node scripts/check-bottom-visualization.cjs`。真实浏览器中的布局、滚动和交互由用户手动验收。

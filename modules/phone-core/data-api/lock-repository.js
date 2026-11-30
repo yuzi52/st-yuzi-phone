@@ -264,8 +264,7 @@ export function isTableRowLocked(sheetKey, rowIndex) {
     return lockState.rows.includes(Number(rowIndex));
 }
 
-export function isTableCellLocked(sheetKey, rowIndex, colIndex) {
-    const lockState = getTableLockState(sheetKey);
+export function isTableCellLocked(sheetKey, rowIndex, colIndex, lockState = getTableLockState(sheetKey)) {
     if (!lockState) return false;
 
     const numericRowIndex = Number(rowIndex);

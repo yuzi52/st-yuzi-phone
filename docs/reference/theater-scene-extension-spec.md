@@ -149,7 +149,7 @@ editableTables: Object.freeze([
 4. 如果 scene 存在附表，级联删除可以按数据模型已有外键字段执行，例如 `关联帖子ID`、`关联帖子标题` 等明确外键。
 5. 如果附表外键不是唯一字段，必须在 `fieldSchema` 或本文档中记录限制。
 
-当前内置 `square` / `forum` / `live` / `calendar` / `diary` 均为单表 scene：删除只作用各自主表，继续通过 typed delete key 精确匹配；`calendar` 不开放删除，`diary` 使用 `entry` delete role 删除 `小日记表` 中匹配日记行。
+具体场景是否允许删除、涉及哪些表，以[注册表](../../modules/phone-theater/scenes/index.js)引用的 scene 定义为准。例如，`calendar` 不开放删除，`diary` 用 `entry` delete role 只删除 `小日记表` 中匹配的行。
 
 示例：
 
@@ -216,11 +216,7 @@ scene 专属交互放在 `bindInteractions(container, context)`：
 styles/06-phone-theater.css              兼容入口，只 import index
 styles/phone-theater/index.css           scene style registry
 styles/phone-theater/00-core.css         核心 shell 与通用控件
-styles/phone-theater/square.css          广场样式
-styles/phone-theater/forum.css           论坛样式
-styles/phone-theater/live.css            直播样式
-styles/phone-theater/calendar.css        日历样式
-styles/phone-theater/diary.css           小日记样式
+styles/phone-theater/<scene>.css         场景样式（实际导入见样式入口）
 ```
 
 新增 scene 时：
@@ -246,7 +242,7 @@ npm run build --silent
 - scene module 文件存在。
 - registry 中 id / appKey / tableName 唯一。
 - 内置 scene 仍注册；新增 scene 必须加入 registry。
-- 样式 index 按 core → square → forum → live → calendar → diary 顺序引入。
+- 核心样式先于场景样式加载；具体顺序以[样式入口](../../styles/phone-theater/index.css)为准。
 - `editableTables` role 必须属于 scene `tables`，且编辑入口统一走 `table-generic:<sheetKey>`。
 - 公共标题栏表级控件统一走 `table:<sheetKey>` 与 `replaceCurrentRoute()`，不得压入 route history。
 - 显式 scene 入口默认锚定 `primaryTableRole`，物理表入口保留传入 `sheetKey`。

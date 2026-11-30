@@ -36,12 +36,13 @@ export async function resolveFirstAvailableTableCandidate({
     tableNames,
     columns,
     columnAliases = {},
+    availabilityReadContext = {},
     runtime = {},
 }) {
     const failures = [];
 
     for (const tableName of tableNames) {
-        const availability = await deps.getTableAvailability?.(tableName);
+        const availability = await deps.getTableAvailability?.(tableName, availabilityReadContext);
         if (runtime.shouldPause?.()) return { status: 'fill-active' };
         if (availability?.status === 'absent') continue;
         if (availability?.status === 'unavailable') return { status: 'runtime-not-ready' };

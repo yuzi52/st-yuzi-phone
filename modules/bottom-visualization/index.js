@@ -13,8 +13,8 @@ function refresh({ key } = {}) {
     const settings = getPhoneSettings();
     if (suspended || settings.enabled === false || !settings.bottomVisualization.enabled) {
         instance?.dispose(); instance = null;
-    } else if (!instance) instance = createBottomVisualization();
-    else instance.refresh();
+    } else if (!instance) instance = createBottomVisualization(settings);
+    else instance.applySettings(settings, key);
 }
 export function startBottomVisualization() {
     if (typeof document === 'undefined') return;

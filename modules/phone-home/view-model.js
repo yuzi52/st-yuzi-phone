@@ -30,7 +30,6 @@ export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
     const navigationContext = options.navigationContext
         || (rawData ? buildTableNavigationContext(rawData) : null);
     const tableCatalog = navigationContext?.catalog || [];
-    const tableTargetBySheetKey = new Map(tableCatalog.map(target => [target.sheetKey, target]));
 
     const apps = [];
 
@@ -89,6 +88,8 @@ export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
     const groupedTheaterSheetKeys = navigationContext?.groupedTheaterSheetKeys || new Set();
 
     if (rawData) {
+        const tableTargetBySheetKey = navigationContext.targetBySheetKey
+            ?? new Map(tableCatalog.map(target => [target.sheetKey, target]));
         (navigationContext?.theaterScenes || []).forEach((scene) => {
             if (hiddenTableApps[scene.appKey]) return;
 

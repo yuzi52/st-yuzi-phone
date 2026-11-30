@@ -16,9 +16,10 @@ import {
     deleteSheetRows,
 } from '../phone-core/table-support.js';
 import { createTableViewerState } from './state.js';
+import { subscribeTableSort } from '../settings/table-sort.js';
 import { createTableViewerScrollPreserver } from './list-scroll-binding.js';
 import { createRowDeleteController } from './row-delete-controller.js';
-import { renderGenericListPage } from './list-page-renderer.js';
+import { createGenericListProjection, renderGenericListPage } from './list-page-renderer.js';
 import { renderGenericDetailPage } from './detail-page-renderer.js';
 import { createDdlFieldMetadata } from './ddl-field-metadata.js';
 import { showInlineToast } from './shared-ui.js';
@@ -117,7 +118,12 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         rawHeaders,
     });
     const state = createTableViewerState(sheetKey);
+    viewerRuntime?.registerCleanup?.(subscribeTableSort(sheetKey, descending => state.set('listSortDescending', descending)));
     const listRowProjectionCache = new WeakMap();
+    const listProjection = createGenericListProjection({
+        state, rows, headers, rawHeaders, sheetKey, navigationSheetKey, navigationContext, genericMatch,
+        rowProjectionCache: listRowProjectionCache,
+    });
     let enteredReviewDetail = false;
     const reviewNavigationIntent = consumePendingTableReviewNavigationIntent(sheetKey, hooks.reviewNavigationAttemptId);
     if (reviewNavigationIntent) {
@@ -156,7 +162,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
     };
 
     const runSubscribedListRefresh = (changedKeys = []) => {
-        if (isDispatchingListStateRefresh) return;
+        if (state.mode !== 'list' || isDispatchingListStateRefresh) return;
         if (typeof activeListRefreshHandler !== 'function') return;
 
         isDispatchingListStateRefresh = true;
@@ -217,6 +223,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
 
         rows.length = 0;
         rows.push(...latestSheet.rows.map((row) => (Array.isArray(row) ? [...row] : row)));
+        listProjection.invalidate();
         return true;
     };
 
@@ -241,7 +248,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         getTableData(),
         sheet,
         sheetKey,
-        getLiveTableName() || tableName,
+        tableName,
         payload,
         extra,
     );
@@ -252,7 +259,6 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         state,
         container,
         getSheetDataByKey,
-        getLiveTableName,
         syncRowsFromSheet,
         deleteSheetRows,
         showInlineToast,
@@ -289,6 +295,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
                 rawHeaders,
                 rows,
                 genericMatch,
+                rowOrder: listProjection.getRowOrder(),
                 ddlFieldMetadata,
                 render,
                 restoreListScroll,
@@ -317,9 +324,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
             headers,
             rawHeaders,
             rows,
-            genericMatch,
-            navigationContext,
-            rowProjectionCache: listRowProjectionCache,
+            listProjection,
             ddlFieldMetadata,
             addRowModalId,
             render,

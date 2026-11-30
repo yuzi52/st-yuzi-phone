@@ -14,6 +14,7 @@ function normalizeHeader(header, index) {
 
 export function buildTheaterTableIndex(rawData, options = {}) {
     const includeRows = options.includeRows !== false;
+    const rowTableNames = options.rowTableNames;
     const tableByName = new Map();
     const tableBySheetKey = new Map();
     const sheetKeys = getSheetKeys(rawData);
@@ -27,7 +28,9 @@ export function buildTheaterTableIndex(rawData, options = {}) {
         const headers = Array.isArray(content[0])
             ? content[0].map(normalizeHeader)
             : [];
-        const rows = includeRows ? content.slice(1).map(cloneRow) : [];
+        const rows = includeRows && (!rowTableNames || rowTableNames.has(tableName))
+            ? content.slice(1).map(cloneRow)
+            : [];
         const table = {
             sheetKey,
             tableName,

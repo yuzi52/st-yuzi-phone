@@ -27,7 +27,7 @@ import {
     readCurrentTableSnapshot,
     selectChangedRawTableSnapshot,
 } from './snapshot.js';
-import { getReviewState, resetReviewState, setReviewState } from './store.js';
+import { resetReviewState, setReviewState, setUnupdatedFloorCount } from './store.js';
 import { createTableUpdateReviewSession } from './session.js';
 import { publishTableUpdateReviewResult } from './result-channel.js';
 
@@ -312,7 +312,7 @@ function handleTableUpdate(event) {
     // 回调抵达时就记录所属楼，不能等审核防抖后再误记到下一条 AI 回复。
     if (session?.receivingOpen && deps.isCompleteRawSnapshot(pendingRawSnapshot)
         && recordTableUpdateFloor(context, session.activeFloor?.floorId)) {
-        setReviewState({ ...getReviewState(), unupdatedFloorCount: readUnupdatedFloorCount(context) });
+        setUnupdatedFloorCount(readUnupdatedFloorCount(context));
     }
 
     scheduleRefresh(String(event?.type || 'table-update'));
@@ -435,11 +435,12 @@ function handleGenerationStarted() {
 
 function handleAiFloor(payload, reason) {
     try {
-        reviewSession?.openAiFloor(
-            resolveEventFloorPayload(payload),
-            reason,
-            readNormalizedSnapshot(),
-        );
+        if (reviewSession) {
+            const floor = resolveEventFloorPayload(payload);
+            // 单表通知仍需最近的完整原始快照；只有缺少楼层基准时才整理这份数据。
+            const rawSnapshot = readRawSnapshot();
+            reviewSession.openAiFloor(floor, reason, () => deps.normalizeSnapshot(rawSnapshot));
+        }
         resetReviewState(t("已建立最近 AI 楼审核会话，等待表格更新"), {
             chatKey: currentChatKey,
             unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
@@ -451,7 +452,7 @@ function handleAiFloor(payload, reason) {
 }
 
 function handleMessageHistoryChanged() {
-    setReviewState({ ...getReviewState(), unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()) });
+    setUnupdatedFloorCount(readUnupdatedFloorCount(deps.getContext()));
 }
 
 function handleMessageSent() {

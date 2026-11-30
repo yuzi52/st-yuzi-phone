@@ -77,7 +77,7 @@ function clampLayoutValue(raw, item) {
         : item.fallback;
 }
 
-export function getLayoutValue(key, fallback) {
-    const n = Number(getPhoneSettings()?.[key]);
+export function getLayoutValue(key, fallback, settings = getPhoneSettings()) {
+    const n = Number(settings?.[key]);
     return Number.isFinite(n) ? String(n) : String(fallback);
 }

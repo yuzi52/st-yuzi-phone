@@ -2,6 +2,7 @@ import { t } from '../i18n/index.js';
 import { Logger } from '../error-handler.js';
 import { findFirstEnumValidationError } from './ddl-field-metadata.js';
 import { resizeDetailTextarea as resizeTextarea } from './detail-edit-field.js';
+import { showConfirmDialog } from '../settings-app/ui/confirm-dialog.js';
 import { showSettingsActionSheet } from '../settings-app/ui/settings-layer.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/detail-edit', feature: 'table-viewer' });
@@ -108,14 +109,7 @@ export function bindGenericDetailEditController(options = {}) {
 
         const detailBackEl = target.closest('[data-action="detail-back"]');
         if (detailBackEl instanceof HTMLElement && container.contains(detailBackEl)) {
-            if (state.saving) return;
-            state.returnToListMode();
-            if (typeof render === 'function') {
-                render();
-            }
-            if (typeof restoreListScroll === 'function') {
-                restoreListScroll();
-            }
+            requestNavigation(returnToList);
             return;
         }
 
@@ -169,26 +163,50 @@ export function bindGenericDetailEditController(options = {}) {
         const inputEl = event.target instanceof HTMLTextAreaElement ? event.target : null;
         if (!(inputEl instanceof HTMLTextAreaElement)) return;
         if (!inputEl.matches('[data-input-col]')) return;
-
-        const colIndex = Number(inputEl.getAttribute('data-input-col'));
-        if (Number.isNaN(colIndex)) return;
-        state.updateDraftValue(colIndex, inputEl.value);
+        recordFieldEdit(inputEl);
         resizeTextarea(inputEl);
     });
 
     controllerRuntime.addEventListener(container, 'change', (event) => {
         const inputEl = event.target instanceof HTMLSelectElement ? event.target : null;
         if (!(inputEl instanceof HTMLSelectElement)) return;
-        if (!inputEl.matches('[data-input-col]')) return;
-
-        const colIndex = Number(inputEl.getAttribute('data-input-col'));
-        if (Number.isNaN(colIndex)) return;
-        state.updateDraftValue(colIndex, inputEl.value);
+        if (inputEl.matches('[data-input-col]')) recordFieldEdit(inputEl);
     });
 
-    controllerRuntime.registerCleanup?.(() => {
-        controllerRuntime.disposeFallback?.();
-    });
+    const unregister = runtime?.registerCleanup?.(cleanupController);
+    if (unregister) controllerRuntime.registerCleanup(unregister);
+
+    function recordFieldEdit(inputEl) {
+        if (!state.editMode || state.saving) return;
+        const col = Number(inputEl.getAttribute('data-input-col'));
+        const raw = String(rows[state.rowIndex]?.[col] ?? '');
+        const original = inputEl instanceof HTMLTextAreaElement ? raw.replace(/\r\n?/g, '\n') : raw;
+        if (inputEl.value === original) state.removeDraftValue(col);
+        else state.updateDraftValue(col, inputEl.value);
+    }
+
+    function returnToList() {
+        state.returnToListMode();
+        render?.();
+        restoreListScroll?.();
+    }
+
+    function requestNavigation(navigate) {
+        if (state.saving || state.mode !== 'detail') return;
+        const rowIndex = state.rowIndex;
+        const leave = () => {
+            if (disposed || !isViewerActive() || state.saving || state.mode !== 'detail' || state.rowIndex !== rowIndex) return;
+            if (!hasPendingExternalTableUpdate()) return navigate();
+
+            // 编辑期间表可能已重排：放弃草稿后刷新列表，不使用旧的目标行号。
+            const synced = syncRowsFromSheet?.();
+            returnToList();
+            showInlineToast(container, synced ? t("表格已更新，已返回最新列表") : t("外部表更新同步失败，已返回列表"), !synced);
+        };
+        if (!state.editMode || !Object.keys(state.draftValues).length) return leave();
+        showConfirmDialog(container, t("放弃未保存的修改？"), t("离开这条记录会丢失刚才的修改。"),
+            leave, t("放弃修改"), t("继续编辑"), controllerRuntime);
+    }
 
     function hasPendingExternalTableUpdate() {
         const pendingUpdate = state.pendingExternalTableUpdate;
@@ -276,23 +294,14 @@ export function bindGenericDetailEditController(options = {}) {
             return;
         }
 
-        if (state.cellLockManageMode) {
-            state.setCellLockManageMode(false);
-        }
-        if (state.editMode) {
-            state.setEditMode(false);
-        }
-
-        if (typeof captureDetailScroll === 'function') {
-            captureDetailScroll();
-        }
-        state.set('rowIndex', targetRowIndex);
-        if (typeof render === 'function') {
-            render();
-        }
-        if (typeof restoreDetailScroll === 'function') {
-            restoreDetailScroll();
-        }
+        requestNavigation(() => {
+            if (state.cellLockManageMode) state.setCellLockManageMode(false);
+            if (state.editMode) state.setEditMode(false);
+            captureDetailScroll?.();
+            state.set('rowIndex', targetRowIndex);
+            render?.();
+            restoreDetailScroll?.();
+        });
     }
 
     async function handleSaveRow() {
@@ -313,7 +322,7 @@ export function bindGenericDetailEditController(options = {}) {
             const dataRowIndex = saveRowIndex + 1;
             const updateData = {};
             const changedDraftEntries = [];
-            let hasChanges = false;
+            let saveLockState;
 
             Object.entries(state.draftValues).forEach(([colKey, draft]) => {
                 const rawColIndex = Number(colKey);
@@ -324,17 +333,18 @@ export function bindGenericDetailEditController(options = {}) {
 
                 const lockColIndex = toLockColIndex(rawColIndex);
                 if (lockColIndex < 0) return;
-                if (isTableCellLocked(sheetKey, rowIndexForLock, lockColIndex)) return;
+                // 保存时才取最新锁；同一批草稿字段共用，不沿用渲染时的锁。
+                saveLockState ??= getTableLockState(sheetKey);
+                if (isTableCellLocked(sheetKey, rowIndexForLock, lockColIndex, saveLockState)) return;
 
                 const header = rawHeaders[rawColIndex];
                 if (header !== undefined && header !== null) {
                     updateData[String(header)] = draft;
                     changedDraftEntries.push([rawColIndex, draft]);
-                    hasChanges = true;
                 }
             });
 
-            if (!hasChanges) {
+            if (changedDraftEntries.length === 0) {
                 showInlineToast(container, t("没有需要保存的修改"));
                 return;
             }

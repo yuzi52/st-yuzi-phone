@@ -167,7 +167,10 @@ function buildEditableTableEntries(scene, tables = {}) {
 
 export function buildTheaterSceneViewModel(rawData, sceneId) {
     const scene = getTheaterSceneDefinition(sceneId);
-    const resolved = resolveTheaterSceneTables(rawData, scene);
+    const index = buildTheaterTableIndex(rawData, {
+        rowTableNames: new Set(Object.values(scene?.tableNames || scene?.tables || {}).map(normalizeText)),
+    });
+    const resolved = resolveTheaterSceneTables(rawData, scene, { index });
     if (!scene || !resolved.available) {
         return {
             available: false,

@@ -2452,10 +2452,8 @@ export function createQQV2ProductionRuntime(options = {}) {
             if (Object.keys(scalarPatch).length > 0) {
                 await updateRuntimeSettings(normalizedScopeId, scalarPatch, { scopeSession });
             }
-            const [saved, runtimeSettings] = await Promise.all([
-                repository.getScope(normalizedScopeId),
-                resolveRuntimeSettings(normalizedScopeId, null, { scopeSession }),
-            ]);
+            const saved = await repository.getScope(normalizedScopeId);
+            const runtimeSettings = await resolveRuntimeSettings(normalizedScopeId, saved, { scopeSession });
             assertReadyScopeSession(scopeSession);
             const voiceApiKeySaved = Boolean(asText(await safeReadAsync(readVoiceApiKey, '')));
             const settingsResult = cloneGlobalSettings({

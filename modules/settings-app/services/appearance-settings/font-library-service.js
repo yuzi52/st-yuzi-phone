@@ -476,10 +476,11 @@ export function deleteAppearanceFont(fontId) {
         : createResult(false, t("删除失败：设置保存失败"));
 }
 
-export function applyAppearanceFontLibrary(root = null) {
+// 可复用本轮已校验的字体库；独立调用仍读取当前设置。
+export function applyAppearanceFontLibrary(root = null, fontLibrary = null) {
     if (typeof document === 'undefined') return false;
 
-    const library = getNormalizedFontLibrary();
+    const library = fontLibrary ?? getNormalizedFontLibrary();
     const activeFont = resolveActiveFont(library);
     const style = getStyleElement();
     if (style) {

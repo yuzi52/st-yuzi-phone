@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { DEFAULT_GENERIC_TEMPLATE_ID } from '../phone-beautify-templates/constants.js';
 import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
 import {
     buildPhoneBackButton,
@@ -14,9 +15,11 @@ export function buildGenericListToolbarSearchHtml(options = {}) {
         showSearch = true,
     } = options;
 
+    const singleLine = options.genericStylePayload?.templateId === DEFAULT_GENERIC_TEMPLATE_ID;
+    const searchLabel = t`搜索条目`;
     return showSearch ? `
         <label class="phone-generic-search-control" for="phone-generic-list-search">
-            <span class="phone-generic-search-label">${t`搜索条目`}</span>
+            ${singleLine ? '' : `<span class="phone-generic-search-label">${searchLabel}</span>`}
             <input
                 type="text"
                 inputmode="search"
@@ -26,7 +29,8 @@ export function buildGenericListToolbarSearchHtml(options = {}) {
                 spellcheck="false"
                 class="phone-generic-search-input"
                 id="phone-generic-list-search"
-                placeholder="${t`搜索标题、字段内容或关键词`}"
+                aria-label="${searchLabel}"
+                placeholder="${singleLine ? t`搜索这张表` : t`搜索标题、字段内容或关键词`}"
                 value="${escapeHtmlAttr(searchQuery)}"
                 ${totalRowCount === 0 ? 'disabled' : ''}
             >
@@ -141,8 +145,8 @@ export function buildGenericListNavHtml(options = {}) {
     const actionsHtml = managementHtml + (deleteManageMode ? `
                 <div class="phone-nav-secondary-actions phone-generic-nav-delete-actions" aria-label="${t`批量删除操作`}">
                     <button type="button" class="phone-generic-nav-delete-btn ${allVisibleDeleteRowsSelected ? 'is-active' : ''}" data-action="select-all-delete-rows" aria-pressed="${allVisibleDeleteRowsSelected ? 'true' : 'false'}" ${selectAllDisabled ? 'disabled' : ''}>${t`全选`}</button>
-                    <button type="button" class="phone-generic-nav-delete-btn" data-action="clear-delete-selection" ${clearDisabled ? 'disabled' : ''}>${t`清空`}</button>
-                    <button type="button" class="phone-generic-nav-delete-btn is-danger" data-action="delete-selected-rows" ${deleteDisabled ? 'disabled' : ''}>${deletingSelection ? t("删除中...") : t`删 ${selectedCount}`}</button>
+                    <button type="button" class="phone-generic-nav-delete-btn" data-action="clear-delete-selection" ${clearDisabled ? 'disabled' : ''}>${t`取消选择`}</button>
+                    <button type="button" class="phone-generic-nav-delete-btn is-danger" data-action="delete-selected-rows" ${deleteDisabled ? 'disabled' : ''}>${deletingSelection ? t("删除中...") : t`删除 ${selectedCount} 条`}</button>
                 </div>
             ` : '');
 
@@ -171,7 +175,8 @@ export function buildGenericListRowHtml(viewModel, options = {}) {
     const deleteSelected = !!viewModel.deleteSelected;
     const deleteDisabled = viewModel.rowLocked || deletingAny;
     const rowKey = viewModel.rowKey || `row:${viewModel.rowIndex}`;
-    const rowVersion = viewModel.rowVersion || '';
+    // 保留版本字符串中的双引号与回车，使 dataset 读回的值能直接比较。
+    const rowVersionAttr = escapeHtmlAttr(viewModel.rowVersion || '').replace(/["\r]/g, char => char === '"' ? '&quot;' : '&#13;');
     const rowAction = lockManageMode ? 'toggle-row-lock' : deleteManageMode ? 'toggle-delete-selection' : 'open-row';
     const manageAttrs = lockManageMode
         ? `data-row-lock="${viewModel.rowIndex}" aria-pressed="${viewModel.rowLocked ? 'true' : 'false'}"`
@@ -180,7 +185,7 @@ export function buildGenericListRowHtml(viewModel, options = {}) {
             : '';
 
     return `
-        <button type="button" class="phone-nav-list-item phone-generic-slot-list-item ${viewModel.rowLocked ? 'is-row-locked' : ''} ${deleteSelected ? 'is-delete-selected' : ''}" data-action="${rowAction}" ${manageAttrs} data-row-index="${viewModel.rowIndex}" data-row-key="${escapeHtmlAttr(rowKey)}" data-row-version="${escapeHtmlAttr(rowVersion)}">
+        <button type="button" class="phone-nav-list-item phone-generic-slot-list-item ${viewModel.rowLocked ? 'is-row-locked' : ''} ${deleteSelected ? 'is-delete-selected' : ''}" data-action="${rowAction}" ${manageAttrs} data-row-index="${viewModel.rowIndex}" data-row-key="${escapeHtmlAttr(rowKey)}" data-row-version="${rowVersionAttr}">
             <span class="phone-generic-list-item-content">
                 <span class="phone-generic-list-item-head">
                     ${showListIndex ? `<span class="phone-generic-list-index">#${viewModel.rowIndex + 1}</span>` : ''}
@@ -395,6 +400,7 @@ export function buildGenericListPageHtml(options = {}) {
                 <div class="phone-generic-page-shell">
                     <div data-generic-list-region="toolbar">
                         ${buildGenericListToolbarHtml({
+                            genericStylePayload,
                             searchQuery,
                             totalRowCount,
                             visibleCount,

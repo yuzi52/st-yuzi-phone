@@ -105,10 +105,10 @@ function buildChangeItemHtml(change = {}, readOnly = false) {
     `;
 }
 
-function buildTableGroupHtml(table = {}, readOnly = false) {
+function buildTableGroupHtml(table, { readOnly, open }) {
     const changes = Array.isArray(table.changes) ? table.changes : [];
     return `
-        <details class="tur-table-card" data-sheet-key="${escapeHtmlAttr(table.sheetKey || '')}">
+        <details class="tur-table-card" data-sheet-key="${escapeHtmlAttr(table.sheetKey || '')}"${open ? ' open' : ''}>
             <summary class="tur-table-summary tur-table-header">
                 <div>
                     <h3>${escapeHtml(table.tableName || table.sheetKey || t("未命名表格"))}</h3>
@@ -142,6 +142,7 @@ export function buildTableUpdateReviewPageHtml(state = {}) {
 
 export function buildTableUpdateReviewContentHtml(state = {}, { readOnly = false } = {}) {
     const tables = Array.isArray(state.tables) ? state.tables : [];
+    const open = !readOnly && tables.length === 1 && tables[0]?.changes?.length === 1;
     const statusClass = state.status === 'error' ? 'is-error' : state.changeCount > 0 ? 'is-ready' : 'is-empty';
     const floorText = formatAiReplyFloorText(state.floorId);
     const gapText = Number.isInteger(state.unupdatedFloorCount) && state.unupdatedFloorCount >= 0
@@ -152,6 +153,6 @@ export function buildTableUpdateReviewContentHtml(state = {}, { readOnly = false
             <div class="tur-summary-main"><div class="tur-summary-heading"><span class="tur-kicker">${escapeHtml(floorText)}</span><span class="tur-update-gap">${escapeHtml(gapText)}</span></div><h2>${escapeHtml(message)}</h2></div>
             <div class="tur-metrics"><span>${t`${formatCount(state.tableCount)} 表`}</span><span>${t`${formatCount(state.changeCount)} 更新`}</span></div>
         </section>
-        ${tables.length > 0 ? `<div class="tur-table-list">${tables.map(table => buildTableGroupHtml(table, readOnly)).join('')}</div>` : `<div class="tur-empty">${t("当前还没有可审核的本楼表格更新。")}</div>`}
+        ${tables.length > 0 ? `<div class="tur-table-list">${tables.map(table => buildTableGroupHtml(table, { readOnly, open })).join('')}</div>` : `<div class="tur-empty">${t("当前还没有可审核的本楼表格更新。")}</div>`}
     `;
 }

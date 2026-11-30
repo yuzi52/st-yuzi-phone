@@ -3,6 +3,7 @@ import { Logger } from '../error-handler.js';
 import { showConfirmDialog } from '../settings-app/ui/confirm-dialog.js';
 import { showSettingsActionSheet } from '../settings-app/ui/settings-layer.js';
 import { requestTableNavigationSwitch } from '../table-navigation/controls.js';
+import { setTableSortDescending } from '../settings/table-sort.js';
 import { setSharedOnlyShowReviewUpdates } from './state.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/list-controller', feature: 'table-viewer' });
@@ -93,17 +94,14 @@ function bindSearchInput(container) {
         if (!nextContext?.state) return;
 
         const searchWasActive = document.activeElement === searchInput;
-        const currentSelection = normalizeRowIndexes(nextContext.state.selectedDeleteRowIndexes || []);
-        let nextSelection = currentSelection;
-        if (nextContext.state.deleteManageMode && currentSelection.length > 0) {
+        const patch = { listSearchQuery: nextValue };
+        if (nextContext.state.deleteManageMode && nextContext.state.selectedDeleteRowIndexes?.length) {
+            const currentSelection = normalizeRowIndexes(nextContext.state.selectedDeleteRowIndexes);
             const visibleRows = new Set(getVisibleDeleteRowIndexesFromContext(nextContext, nextValue));
-            nextSelection = currentSelection.filter((rowIndex) => visibleRows.has(rowIndex));
+            const nextSelection = currentSelection.filter((rowIndex) => visibleRows.has(rowIndex));
+            if (nextSelection.length !== currentSelection.length) patch.selectedDeleteRowIndexes = nextSelection;
         }
-        const selectionChanged = nextSelection.length !== currentSelection.length
-            || nextSelection.some((value, index) => value !== currentSelection[index]);
-        nextContext.state.set(selectionChanged
-            ? { listSearchQuery: nextValue, selectedDeleteRowIndexes: nextSelection }
-            : { listSearchQuery: nextValue });
+        nextContext.state.set(patch);
 
         if (!searchWasActive) return;
 
@@ -268,22 +266,16 @@ function getVisibleDeleteRowIndexesFromContext(context, searchQueryOverride) {
     return [];
 }
 
-function getVisibleSelectedDeleteRowIndexes(context) {
+function syncDeleteSelectionToVisibleRows(context) {
+    if (!context?.state?.deleteManageMode) return [];
+    const currentSelection = normalizeRowIndexes(context.state.selectedDeleteRowIndexes);
+    if (!currentSelection.length) return [];
     const visibleRows = new Set(getVisibleDeleteRowIndexesFromContext(context));
-    return normalizeRowIndexes(context?.state?.selectedDeleteRowIndexes || [])
-        .filter((rowIndex) => visibleRows.has(rowIndex));
-}
-
-function syncDeleteSelectionToVisibleRows(context, searchQueryOverride) {
-    if (!context?.state?.deleteManageMode) return;
-    const visibleRows = new Set(getVisibleDeleteRowIndexesFromContext(context, searchQueryOverride));
-    const currentSelection = normalizeRowIndexes(context.state.selectedDeleteRowIndexes || []);
     const nextSelection = currentSelection.filter((rowIndex) => visibleRows.has(rowIndex));
-    const unchanged = nextSelection.length === currentSelection.length
-        && nextSelection.every((value, index) => value === currentSelection[index]);
-    if (!unchanged) {
+    if (nextSelection.length !== currentSelection.length) {
         context.state.setSelectedDeleteRowIndexes(nextSelection);
     }
+    return nextSelection;
 }
 
 function handleToggleDeleteSelection(container, el) {
@@ -420,8 +412,7 @@ function confirmDeleteSelectedRows(container) {
     if (!context?.state?.deleteManageMode) return;
     if (context.state.deletingSelection || context.state.deletingRowIndex >= 0) return;
 
-    syncDeleteSelectionToVisibleRows(context);
-    const selectedRows = getVisibleSelectedDeleteRowIndexes(context);
+    const selectedRows = syncDeleteSelectionToVisibleRows(context);
     if (selectedRows.length === 0) {
         context.showInlineToast(container, t("未选择可删除的条目"), true);
         return;
@@ -506,9 +497,12 @@ async function handleActionClick(container, actionEl) {
         case 'toggle-delete-mode':
             context.state.setDeleteManageMode(!context.state.deleteManageMode);
             return;
-        case 'toggle-sort':
-            context.state.set('listSortDescending', !context.state.listSortDescending);
+        case 'toggle-sort': {
+            const descending = !context.state.listSortDescending;
+            context.state.set('listSortDescending', descending);
+            setTableSortDescending(context.sheetKey, descending);
             return;
+        }
         case 'toggle-review-updates-only':
             const nextOnlyShowReviewUpdates = !context.state.onlyShowReviewUpdates;
             setSharedOnlyShowReviewUpdates(nextOnlyShowReviewUpdates);

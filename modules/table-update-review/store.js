@@ -38,11 +38,15 @@ function cloneChange(change = {}) {
     };
 }
 
+function cloneError(error) {
+    return error && typeof error === 'object' ? { ...error } : error;
+}
+
 function cloneState(state = currentState) {
     return {
         ...state,
         tables: Array.isArray(state.tables) ? state.tables.map(cloneTable) : [],
-        error: state.error && typeof state.error === 'object' ? { ...state.error } : state.error,
+        error: cloneError(state.error),
     };
 }
 
@@ -74,6 +78,17 @@ export function setReviewState(nextState = {}) {
     };
     notifySubscribers();
     return getReviewState();
+}
+
+export function setUnupdatedFloorCount(unupdatedFloorCount) {
+    // 表与字段在写入时已复制；错误对象沿用原有的快照隔离。
+    currentState = {
+        ...currentState,
+        error: cloneError(currentState.error),
+        unupdatedFloorCount,
+        updatedAt: Date.now(),
+    };
+    notifySubscribers();
 }
 
 export function resetReviewState(message = t("暂无本楼更新"), overrides = {}) {

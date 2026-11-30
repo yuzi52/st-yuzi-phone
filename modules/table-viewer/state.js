@@ -1,6 +1,7 @@
 import { t } from '../i18n/index.js';
 import { Logger } from '../error-handler.js';
 import { getTableLockState } from '../phone-core/data-api.js';
+import { isTableSortDescending } from '../settings/table-sort.js';
 
 const stateLogger = Logger.withScope({ scope: 'table-viewer/state', feature: 'table-viewer' });
 const DIAGNOSTIC_STATE_KEYS = new Set([
@@ -574,7 +575,7 @@ export function createTableViewerState(sheetKey) {
         listScrollTop: 0,
         detailScrollTop: 0,
         listSearchQuery: '',
-        listSortDescending: false,
+        listSortDescending: isTableSortDescending(sheetKey),
         onlyShowReviewUpdates: getSharedOnlyShowReviewUpdates(),
         pendingExternalTableUpdate: null,
     });
