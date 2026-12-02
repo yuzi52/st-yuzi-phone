@@ -200,8 +200,7 @@ function buildAreaSwitchHtml({ id, enabled, scope, mappingId = '', disabled = fa
     `;
 }
 
-function buildTableOptionsHtml(tables, selectedSheetKey = '') {
-    const safeSelected = asId(selectedSheetKey);
+function buildTableOptionsHtml(tables) {
     return asArray(tables)
         .filter(table => asId(table?.sheetKey))
         .map((table) => {
@@ -209,7 +208,7 @@ function buildTableOptionsHtml(tables, selectedSheetKey = '') {
             const tableName = asText(table.tableName || table.name || sheetKey).trim() || sheetKey;
             const status = asId(table.status, 'available');
             const available = status === 'available';
-            return `<option value="${escapeHtmlAttr(sheetKey)}"${sheetKey === safeSelected ? ' selected' : ''}${available ? '' : ' disabled'}>${escapeHtml(tableName)}${available ? '' : t("（当前不可用）")}</option>`;
+            return `<option value="${escapeHtmlAttr(sheetKey)}"${available ? '' : ' disabled'}>${escapeHtml(tableName)}${available ? '' : t("（当前不可用）")}</option>`;
         })
         .join('');
 }
@@ -233,7 +232,7 @@ function buildTableAreaHtml({ area = {}, table = null, errors = {}, busy = false
                 disabled: busy,
             })}
             ${buildRulesEditorHtml({ rules: area.rules, scope: 'table', mappingId, errors: errorList, disabled: busy })}
-            <button type="button" class="phone-ios-row is-action" data-action="save-table" data-mapping-id="${escapeHtmlAttr(mappingId)}"${isDisabled(busy)}>${t`保存并应用`}</button>
+            <button type="button" class="phone-ios-row is-action" data-action="save-table" aria-describedby="phone-table-content-write-note" data-mapping-id="${escapeHtmlAttr(mappingId)}"${isDisabled(busy)}>${t`保存并应用`}</button>
             <button type="button" class="phone-ios-row is-action is-danger" data-action="delete-table" data-mapping-id="${escapeHtmlAttr(mappingId)}"${isDisabled(busy)}>${t`移除配置`}</button>
         </section>
         ${unavailable ? `<p class="phone-ios-group-footer">${t("表格暂不可用，规则保留，恢复后继续生效。")}</p>` : ''}
@@ -279,7 +278,7 @@ export function buildTableContentReplacementPageHtml(viewModel = {}) {
         : status === 'error'
             ? `<p class="phone-ios-group-footer phone-table-content-replacement-error" role="alert">${t("当前无法读取表格目录；已保存的规则仍会保留。")}</p>`
             : '';
-    const selectDisabled = availableTables.length === 0;
+    const selectDisabled = !availableTables.some(table => asId(table?.status, 'available') === 'available');
     const globalErrors = Array.isArray(errors.global) ? errors.global : [];
     const globalErrorHtml = buildRuleErrorHtml(
         globalErrors.filter(error => !Number.isInteger(Number(error?.index))),
@@ -296,20 +295,18 @@ export function buildTableContentReplacementPageHtml(viewModel = {}) {
             })}
             ${globalErrorHtml}
             ${buildRulesEditorHtml({ rules: global.rules, scope: 'global', errors: globalErrors, disabled: busy })}
-            <button type="button" class="phone-ios-row is-action" data-action="save-global"${isDisabled(busy)}>${t`保存并应用`}</button>
+            <button type="button" class="phone-ios-row is-action" data-action="save-global" aria-describedby="phone-table-content-write-note"${isDisabled(busy)}>${t`保存并应用`}</button>
         </section>
-        <p class="phone-ios-group-footer">${t`按普通文字匹配；修改后需点击「保存并应用」。`}</p>
+        <p class="phone-ios-group-footer" id="phone-table-content-write-note">${t`启用后，保存会直接替换原表中的文字。关闭或移除规则不会还原原文。`}</p>
     `;
     const addTableHtml = `
         <h2 class="phone-ios-group-header">${t("单表替换")}</h2>
         <section class="phone-ios-group" id="phone-table-content-replacement-table-section">
-            <button type="button" class="phone-ios-row is-tappable" data-settings-select="phone-table-content-replacement-table-select" aria-haspopup="dialog"${isDisabled(selectDisabled || busy)}>
-                <span class="phone-ios-row-label">${t`选择表格`}</span>
-                <span class="phone-ios-row-value"><span class="phone-ios-row-value-text">${selectDisabled ? t("没有可添加的表格") : t("请选择一张表")}</span><span class="phone-ios-row-chevron" aria-hidden="true">›</span></span>
+            <button type="button" class="phone-ios-row is-tappable" data-settings-select="phone-table-content-replacement-table-select" data-sheet-title="${t("选择表格")}" aria-haspopup="dialog"${isDisabled(selectDisabled || busy)}>
+                <span class="phone-ios-row-label">${t`添加表格`}</span>
+                <span class="phone-ios-row-value">${selectDisabled ? t("没有可添加的表格") : '<span class="phone-ios-row-chevron" aria-hidden="true">›</span>'}</span>
             </button>
-            <button type="button" class="phone-ios-row is-action" data-action="add-table" disabled>${t`添加表格`}</button>
             <select id="phone-table-content-replacement-table-select" class="phone-settings-select"${isDisabled(selectDisabled || busy)} hidden>
-                <option value="">${selectDisabled ? t("没有可添加的表格") : t("请选择一张表")}</option>
                 ${buildTableOptionsHtml(availableTables)}
             </select>
         </section>

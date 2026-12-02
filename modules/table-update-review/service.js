@@ -201,7 +201,7 @@ function publishReviewState(reviewState, rawSnapshot = null) {
         chatKey: currentChatKey,
         unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
         status: reviewState.changeCount > 0 ? 'ready' : 'empty',
-        message: reviewState.changeCount > 0 ? reviewState.message : t("本楼暂无表格更新"),
+        message: reviewState.changeCount > 0 ? reviewState.message : t("这一楼没有表格更新"),
     });
     if (!committedState.sessionKey
         || (committedState.status !== 'ready' && committedState.status !== 'empty')) {
@@ -257,8 +257,8 @@ function computeAndPublish(reason = 'manual') {
         const rawSnapshot = pendingRawSnapshot === null
             ? readRawSnapshot()
             : pendingRawSnapshot;
-        const snapshotOverride = deps.normalizeSnapshot(rawSnapshot);
-        const reviewState = reviewSession.applyTableUpdate(reason, snapshotOverride);
+        // 差异计算与发布共用这份原始快照；会话需要时才逐行整理。
+        const reviewState = reviewSession.applyTableUpdate(reason, () => deps.normalizeSnapshot(rawSnapshot));
         const publication = publishReviewState(reviewState, rawSnapshot);
         if (publication?.published) {
             clearPendingPayloads();
@@ -420,13 +420,17 @@ function registerAsyncCleanup(promise) {
         .catch((error) => logger.warn({ action: 'event.subscribe', message: '审核服务事件订阅失败', error }));
 }
 
+function resetPendingReview() {
+    resetReviewState(t("正在等待本楼的表格更新"), {
+        chatKey: currentChatKey,
+        unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
+    });
+}
+
 function handleGenerationStarted() {
     try {
         reviewSession?.beginPreSnapshot('generation-started', readNormalizedSnapshot());
-        resetReviewState(t("已捕获 AI 回复前表格基准，等待本楼更新"), {
-            chatKey: currentChatKey,
-            unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
-        });
+        resetPendingReview();
     } catch (error) {
         logger.warn({ action: 'generation-started.failed', message: '捕获 AI 回复前快照失败', error });
         setReviewState(buildErrorPayload(error));
@@ -441,10 +445,7 @@ function handleAiFloor(payload, reason) {
             const rawSnapshot = readRawSnapshot();
             reviewSession.openAiFloor(floor, reason, () => deps.normalizeSnapshot(rawSnapshot));
         }
-        resetReviewState(t("已建立最近 AI 楼审核会话，等待表格更新"), {
-            chatKey: currentChatKey,
-            unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
-        });
+        resetPendingReview();
     } catch (error) {
         logger.warn({ action: 'ai-floor.failed', message: '建立 AI 楼审核会话失败', error, context: { reason } });
         setReviewState(buildErrorPayload(error));
@@ -468,10 +469,7 @@ function handleChatChanged(chatId) {
     currentChatKey = normalizeChatKey(chatId)
         || normalizeChatKey(deps.readCurrentChatKey?.());
     reviewSession?.resetReviewSession('chat-changed');
-    resetReviewState(t("聊天已切换，审核会话已重置"), {
-        chatKey: currentChatKey,
-        unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
-    });
+    resetPendingReview();
     if (typeof unsubscribeTableUpdate === 'function') {
         runSubscriptionHealthCheck('chat-changed');
     } else {
@@ -513,10 +511,7 @@ export function startTableUpdateReviewService(options = {}) {
 
     const subscribed = ensureTableUpdateSubscription();
 
-    resetReviewState(t("等待最近 AI 回复触发表格更新"), {
-        chatKey: currentChatKey,
-        unupdatedFloorCount: readUnupdatedFloorCount(deps.getContext()),
-    });
+    resetPendingReview();
     logger.debug({
         action: 'service.start',
         message: subscribed ? '表格更新审核服务已启动' : '表格更新审核服务等待数据库回调可用',

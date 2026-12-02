@@ -166,7 +166,7 @@ export function diffSnapshots(before, after, options = {}) {
         createdAt: capturedAt,
         tableCount: tables.length,
         changeCount,
-        message: changeCount > 0 ? t`本楼检测到 ${changeCount} 处表格更新` : t("暂无本楼更新"),
+        message: changeCount > 0 ? t`${tables.length} 张表 · ${changeCount} 条记录有变动` : t("暂无本楼更新"),
         tables,
         error: null,
     };

@@ -1,55 +1,11 @@
 import { t } from '../i18n/index.js';
 import { getTableData } from '../phone-core/data-api.js';
-import { createDdlFieldMetadata } from './ddl-field-metadata.js';
+import { resolveDdlFieldMetadata } from './ddl-field-metadata.js';
 import { createGenericTemplateStylePayload } from './generic-style-payload.js';
 import { buildGenericDetailPageHtml } from './detail-page-template.js';
 import { bindGenericDetailEditController } from './detail-edit-controller.js';
 import { buildGenericDetailRowPayload } from './detail-row-payload.js';
 import { showInlineToast, bindWheelBridge } from './shared-ui.js';
-
-function hasMappedDdlFields(ddlFieldMetadata) {
-    return !!(
-        ddlFieldMetadata?.byRawIndex
-        && typeof ddlFieldMetadata.byRawIndex === 'object'
-        && Object.keys(ddlFieldMetadata.byRawIndex).length > 0
-    );
-}
-
-function resolveDetailDdlFieldMetadata(options = {}) {
-    const {
-        ddlFieldMetadata,
-        sheetKey = '',
-        headers = [],
-        rawHeaders = [],
-    } = options;
-
-    if (hasMappedDdlFields(ddlFieldMetadata)) {
-        return ddlFieldMetadata;
-    }
-
-    let rawData = null;
-    try {
-        rawData = getTableData();
-    } catch {
-        return ddlFieldMetadata || createDdlFieldMetadata({ headers, rawHeaders });
-    }
-
-    const safeSheetKey = String(sheetKey || '').trim();
-    const sheet = rawData && typeof rawData === 'object' && safeSheetKey
-        ? rawData[safeSheetKey]
-        : null;
-    const ddl = String(sheet?.sourceData?.ddl || '');
-
-    if (!ddl.trim()) {
-        return ddlFieldMetadata || createDdlFieldMetadata({ headers, rawHeaders });
-    }
-
-    return createDdlFieldMetadata({
-        ddl,
-        headers,
-        rawHeaders,
-    });
-}
 
 export function renderGenericDetailPage(options = {}) {
     const {
@@ -96,13 +52,10 @@ export function renderGenericDetailPage(options = {}) {
     const lockedCols = new Set(lockState.cols);
     const lockedCells = new Set(lockState.cells);
 
-    const genericStylePayload = createGenericTemplateStylePayload(genericMatch, 'detail');
-    const effectiveDdlFieldMetadata = resolveDetailDdlFieldMetadata({
-        ddlFieldMetadata,
-        sheetKey,
-        headers,
-        rawHeaders,
-    });
+    const genericStylePayload = options.genericStylePayload ?? createGenericTemplateStylePayload(genericMatch, 'detail');
+    const effectiveDdlFieldMetadata = state.editMode
+        ? resolveDdlFieldMetadata({ ddlFieldMetadata, sheetKey, headers, rawHeaders, getTableData })
+        : ddlFieldMetadata;
     const {
         title,
         rowIndexForLock,

@@ -21,6 +21,7 @@ import { createTableViewerScrollPreserver } from './list-scroll-binding.js';
 import { createRowDeleteController } from './row-delete-controller.js';
 import { createGenericListProjection, renderGenericListPage } from './list-page-renderer.js';
 import { renderGenericDetailPage } from './detail-page-renderer.js';
+import { createGenericTemplateStylePayload } from './generic-style-payload.js';
 import { createDdlFieldMetadata } from './ddl-field-metadata.js';
 import { showInlineToast } from './shared-ui.js';
 import { consumePendingTableReviewNavigationIntent } from '../table-update-review/navigation-intent.js';
@@ -124,6 +125,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         state, rows, headers, rawHeaders, sheetKey, navigationSheetKey, navigationContext, genericMatch,
         rowProjectionCache: listRowProjectionCache,
     });
+    let detailStylePayload; // 模板草稿变化会重建查看器。
     let enteredReviewDetail = false;
     const reviewNavigationIntent = consumePendingTableReviewNavigationIntent(sheetKey, hooks.reviewNavigationAttemptId);
     if (reviewNavigationIntent) {
@@ -286,7 +288,10 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
     };
 
     const render = () => {
+        // 新页面自己绘制；同步锁状态时不要再刷新旧列表。
+        setListRefreshHandler(null);
         if (state.mode === 'detail' && state.rowIndex >= 0) {
+            detailStylePayload ??= createGenericTemplateStylePayload(genericMatch, 'detail');
             renderDetailPage({
                 container,
                 state,
@@ -295,6 +300,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
                 rawHeaders,
                 rows,
                 genericMatch,
+                genericStylePayload: detailStylePayload,
                 rowOrder: listProjection.getRowOrder(),
                 ddlFieldMetadata,
                 render,

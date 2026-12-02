@@ -1,64 +1,23 @@
+import { stripAnnotationStructure, unwrapAnnotatedValue } from '../phone-beautify-templates/core.js';
 import { sanitizeCSS } from '../utils/sanitize.js';
 import { EventManager } from '../utils/event-manager.js';
-
-export const VIEWER_ANNOTATION_META_KEYS = new Set([
-    '_comment',
-    '_type',
-    '_enum',
-    '_range',
-    '_example',
-    '_risk',
-    '_default',
-]);
-
-export function isAnnotatedValueWrapperForViewer(raw) {
-    return !!raw
-        && typeof raw === 'object'
-        && !Array.isArray(raw)
-        && Object.prototype.hasOwnProperty.call(raw, 'value');
-}
-
-export function unwrapAnnotatedValueForViewer(raw) {
-    return isAnnotatedValueWrapperForViewer(raw) ? raw.value : raw;
-}
-
-export function stripAnnotationStructureForViewer(raw) {
-    const value = unwrapAnnotatedValueForViewer(raw);
-
-    if (Array.isArray(value)) {
-        return value.map(item => stripAnnotationStructureForViewer(item));
-    }
-
-    if (!value || typeof value !== 'object') {
-        return value;
-    }
-
-    const result = {};
-    Object.entries(value).forEach(([key, item]) => {
-        const safeKey = String(key || '');
-        if (safeKey.startsWith('_') && VIEWER_ANNOTATION_META_KEYS.has(safeKey)) return;
-        result[key] = stripAnnotationStructureForViewer(item);
-    });
-
-    return result;
-}
 
 export function isPlainObjectForViewer(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function resolveTemplateWithDraftForViewer(template) {
-    const src = stripAnnotationStructureForViewer(template);
-    if (!src || typeof src !== 'object') return src;
+    // 去注释时已重建对象和数组，可以直接修改这份副本。
+    const next = stripAnnotationStructure(template);
+    if (!next || typeof next !== 'object') return next;
 
-    const next = JSON.parse(JSON.stringify(src));
-    const advanced = stripAnnotationStructureForViewer(next.render?.advanced || {});
+    const advanced = stripAnnotationStructure(next.render?.advanced);
     const hasLegacyCss = typeof next.render?.customCss === 'string' && next.render.customCss.trim();
     const enabled = typeof advanced?.customCssEnabled === 'boolean'
         ? advanced.customCssEnabled
         : !!hasLegacyCss;
 
-    const candidateCss = String(unwrapAnnotatedValueForViewer(advanced?.customCss ?? next.render?.customCss) || '').trim();
+    const candidateCss = String(unwrapAnnotatedValue(advanced?.customCss ?? next.render?.customCss) || '').trim();
     next.render = isPlainObjectForViewer(next.render) ? next.render : {};
     next.render.advanced = {
         customCssEnabled: enabled,
@@ -248,8 +207,7 @@ export function buildScopedCustomCss(customCssText, scopeSelector) {
             }
 
             if (prelude.startsWith('@')) {
-                const atRule = prelude.toLowerCase();
-                if (atRule.startsWith('@media') || atRule.startsWith('@supports') || atRule.startsWith('@document') || atRule.startsWith('@layer')) {
+                if (/^@(media|container|supports|document|layer)\b/i.test(prelude)) {
                     const nested = transformRules(blockBody);
                     result += `${prelude} { ${nested} }\n`;
                 } else {

@@ -106,23 +106,20 @@ export function buildProactiveQQV2Request({ preset, variables = {} } = {}) {
 }
 
 /**
- * 读取最近 N 条成功完成的正文 AI 回复。0 表示全部正文 AI 回复；用户消息不进入。
+ * 只拼接最近 N 条成功完成的正文 AI 回复；设为 0 时返回“正文空”。
  */
 export function buildQQV2StoryContext(messages, turns = 0, tagSettings = {}) {
-    const history = Array.isArray(messages) ? messages : [];
     const limit = positiveInteger(turns);
-    let selectedReplies;
-    if (limit) {
-        selectedReplies = [];
-        for (let index = history.length - 1; index >= 0 && selectedReplies.length < limit; index -= 1) {
-            const message = history[index];
-            if (isSuccessfulStoryReply(message)) selectedReplies.push(message);
-        }
-        selectedReplies.reverse();
-    } else {
-        selectedReplies = history.filter(isSuccessfulStoryReply);
+    if (limit === 0) return '正文空';
+
+    const history = Array.isArray(messages) ? messages : [];
+    const selectedReplies = [];
+    for (let index = history.length - 1; index >= 0 && selectedReplies.length < limit; index -= 1) {
+        const message = history[index];
+        if (isSuccessfulStoryReply(message)) selectedReplies.push(message);
     }
     const text = selectedReplies
+        .reverse()
         .map((message) => filterQQV2StoryContent(message?.content, tagSettings))
         .filter(Boolean)
         .join('\n\n');

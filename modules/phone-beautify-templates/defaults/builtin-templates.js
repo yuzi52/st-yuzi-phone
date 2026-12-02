@@ -11,6 +11,13 @@ import {
 } from '../constants.js';
 import { DEFAULT_GENERIC_FIELD_BINDINGS } from './generic-field-bindings.js';
 
+// 底部编辑卡复用相同字段样式，但它在手机屏幕以外，断点仍取宿主窗口。
+const compactDetailRules = [
+    '.phone-generic-slot-detail-field { padding: 10px 0 !important; }',
+    '.phone-row-detail-key { font-size: calc(10px * var(--yuzi-phone-readable-text-scale, 1)) !important; }',
+    '.phone-row-detail-value { font-size: calc(13px * var(--yuzi-phone-readable-text-scale, 1)) !important; }',
+];
+
 export const BUILTIN_TEMPLATES = Object.freeze([
     {
         id: DEFAULT_GENERIC_TEMPLATE_ID,
@@ -178,18 +185,19 @@ export const BUILTIN_TEMPLATES = Object.freeze([
                 /* === 单元格锁定按钮 === */
                 '.phone-cell-lock-btn { border-color: var(--yuzi-generic-template-resolved-action-btn-border) !important; background: transparent !important; color: var(--yuzi-generic-template-resolved-muted-text) !important; font-size: 10px !important; border-radius: 3px !important; }',
                 '.phone-cell-lock-btn.locked { border-color: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 32%, transparent) !important; color: var(--yuzi-generic-template-resolved-warning) !important; background: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 12%, transparent) !important; }',
-                /* === 手机端 <640px 特化 === */
-                '@media screen and (max-width: 640px) {',
-                '  .phone-generic-slot-list-item { padding: 8px 0 !important; }',
+                /* === 手机屏幕宽度 ≤640px === */
+                '@container yuzi-phone-screen (max-width: 640px) {',
+                '  .phone-generic-slot-list-item { min-height: var(--yuzi-settings-alert-button-min-height) !important; padding: 8px 0 !important; }',
                 '  .phone-generic-list-preview { -webkit-line-clamp: 1 !important; }',
                 '  .phone-generic-slot-list-side { display: flex !important; flex-direction: row !important; align-items: center !important; gap: 8px !important; }',
                 '  .phone-generic-list-side-meta { flex-direction: row !important; gap: 6px !important; }',
-                '  .phone-generic-slot-detail-field { padding: 10px 0 !important; }',
-                '  .phone-row-detail-key { font-size: calc(10px * var(--yuzi-phone-readable-text-scale, 1)) !important; }',
-                '  .phone-row-detail-value { font-size: calc(13px * var(--yuzi-phone-readable-text-scale, 1)) !important; }',
+                ...compactDetailRules,
                 '}',
-                /* === 手机端 <420px 极端压缩 === */
-                '@media screen and (max-width: 420px) {',
+                '@media screen and (max-width: 640px) {',
+                ...compactDetailRules.map(rule => `:root.yuzi-bottom-edit-card ${rule}`),
+                '}',
+                /* === 手机屏幕宽度 ≤420px === */
+                '@container yuzi-phone-screen (max-width: 420px) {',
                 '  .phone-generic-slot-list-item { padding: 6px 0 !important; }',
                 '  .phone-generic-list-index { display: none !important; }',
                 '  .phone-generic-slot-list-main { font-size: calc(13px * var(--yuzi-phone-readable-text-scale, 1)) !important; }',

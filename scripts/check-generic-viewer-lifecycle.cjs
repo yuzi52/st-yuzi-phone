@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
@@ -44,7 +45,27 @@ function countOccurrences(source, snippet) {
     return String(source || '').split(snippet).length - 1;
 }
 
-function main() {
+async function checkPartialDeleteSelection() {
+    global.window = {}; // 不连接酒馆数据库。
+    const { createRowDeleteController } = await import('../modules/table-viewer/row-delete-controller.js');
+    const rows = [['甲'], ['乙'], ['丙']];
+    let selected;
+    const { deleteRowsFromList } = createRowDeleteController({
+        sheetKey: 'sheet_test', rows,
+        getSheetDataByKey: () => ({ tableName: '示例表', rows }),
+        deleteSheetRows: async () => ({ ok: false, deletedRowIndexes: [0], failedRowIndexes: [1] }),
+        syncRowsFromSheet: () => { rows.shift(); return true; },
+        state: { setSelectedDeleteRowIndexes: indexes => { selected = indexes; } },
+    });
+    const result = await deleteRowsFromList([0, 1, 2]);
+    assert.deepEqual(result.failedRowIndexes, [1], '乙删除失败');
+    assert.deepEqual(result.unattemptedRowIndexes, [2], '丙未尝试，不计入失败');
+    assert.deepEqual(result.failedViewRowIndexes, [0], '删除甲后乙位于首行');
+    assert.deepEqual(result.unattemptedViewRowIndexes, [1], '删除甲后丙位于第二行');
+    assert.deepEqual(selected, [0, 1], '同步后乙和丙仍被勾选');
+}
+
+async function main() {
     const failures = [];
     const addRowModal = read('modules/table-viewer/add-row-modal.js');
     const listRenderer = read('modules/table-viewer/list-page-renderer.js');
@@ -85,7 +106,7 @@ function main() {
 
     assertIncludes(rowDelete, 'function isRuntimeDisposed(runtime) {\n    return !!(runtime && typeof runtime.isDisposed === \'function\' && runtime.isDisposed());\n}', 'row-delete-controller 暴露 runtime disposed helper', failures);
     assertIncludes(rowDelete, 'viewerRuntime,\n    } = options;\n\n    const isViewerActive = () => isRuntimeActive(viewerRuntime);', 'row-delete-controller 接收 viewerRuntime 并建立 active helper', failures);
-    assertIncludes(rowDelete, 'const result = await deleteSheetRows(sheetKey, requestedRowIndexes, {\n            tableName: liveTableName,\n        });\n        const deletedRowIndexes = normalizeRowIndexes(result.deletedRowIndexes || []);\n        const failedRowIndexes = normalizeRowIndexes(result.failedRowIndexes || []);\n        const fallbackNotDeletedRowIndexes = requestedRowIndexes.filter((rowIndex) => !deletedRowIndexes.includes(rowIndex));\n        const notDeletedRowIndexes = normalizeRowIndexes(result.notDeletedRowIndexes || fallbackNotDeletedRowIndexes);\n        const attemptedRowIndexes = normalizeRowIndexes(result.attemptedRowIndexes || [...deletedRowIndexes, ...failedRowIndexes]);\n        const unattemptedRowIndexes = normalizeRowIndexes(result.unattemptedRowIndexes || notDeletedRowIndexes.filter((rowIndex) => !failedRowIndexes.includes(rowIndex)));\n        const hasDeletion = deletedRowIndexes.length > 0;\n        const failedViewRowIndexes = remapRemainingRowIndexes(failedRowIndexes, deletedRowIndexes);\n        const unattemptedViewRowIndexes = remapRemainingRowIndexes(unattemptedRowIndexes, deletedRowIndexes);\n        const notDeletedViewRowIndexes = remapRemainingRowIndexes(notDeletedRowIndexes, deletedRowIndexes);', 'row-delete-controller 批量删除 await 后解析部分成功结果', failures);
+    await checkPartialDeleteSelection();
     assertIncludes(rowDelete, "if (!result.ok && !hasDeletion) {\n            const message = result.message || t(\"删除失败\");\n            if (isViewerActive()) {\n                syncRowsFromSheet();\n                showInlineToast(container, message, true);\n            }\n            return createDeleteOutcome({", 'row-delete-controller 删除失败 await 后只在 active 时同步旧 UI', failures);
     assertIncludes(rowDelete, 'if (hasDeletion && isViewerActive()) {\n            remapTableLockStateAfterRowsDelete(sheetKey, deletedRowIndexes, { beforeState: lockStateBeforeDelete });\n        }\n        if (!isViewerActive()) {\n            return createDeleteOutcome({\n                ok: !!result.ok,\n                deleted: hasDeletion,', 'row-delete-controller 依据删除前快照重排锁，inactive 后不写锁或旧 UI', failures);
     assertIncludes(rowDelete, "const synced = syncRowsFromSheet();\n        const message = result.message || (deletedRowIndexes.length > 1 ? t`已删除 ${deletedRowIndexes.length} 条记录` : t(\"删除成功\"));", 'row-delete-controller active 成功路径才同步当前视图', failures);
@@ -116,4 +137,4 @@ function main() {
     console.log('- OK | 保存链路 save await 与 catch/finally 接入 viewer lifecycle guard');
 }
 
-main();
+main().catch(error => { console.error(error); process.exitCode = 1; });

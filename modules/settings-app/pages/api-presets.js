@@ -3,7 +3,7 @@ import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
 import { buildSettingsPageFrame } from '../layout/primitives.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
-import { showSettingsSheet } from '../ui/settings-layer.js';
+import { showSettingsOptionSheet, showSettingsSheet } from '../ui/settings-layer.js';
 
 function asText(value) {
     return String(value || '').trim();
@@ -55,16 +55,6 @@ function buildPresetOptions(presets, selectedPresetId) {
     ].join('');
 }
 
-function buildModelOptions(models, selectedModel) {
-    const availableModels = (Array.isArray(models) ? models : []).map(asText).filter(Boolean);
-    const selected = asText(selectedModel);
-    const hasSelectedModel = availableModels.includes(selected);
-    return [
-        `<option value="" ${hasSelectedModel ? '' : 'selected'}>${t`请选择模型`}</option>`,
-        ...availableModels.map(model => `<option value="${escapeHtmlAttr(model)}" ${model === selected ? 'selected' : ''}>${escapeHtml(model)}</option>`),
-    ].join('');
-}
-
 function buildApiPresetsPageHtml(pageState) {
     const draft = pageState.draft || createNewDraft();
     const models = Array.isArray(pageState.models) ? pageState.models : [];
@@ -108,8 +98,9 @@ function buildApiPresetsPageHtml(pageState) {
             <label class="phone-ios-row"><span class="phone-ios-row-field-label">${t`API 地址`}</span><input id="phone-api-preset-endpoint" class="phone-ios-inline-input" maxlength="2048" value="${escapeHtmlAttr(draft.endpoint)}" placeholder="https://api.example.com/v1" autocomplete="off" ${editorDisabled}></label>
             <label class="phone-ios-row"><span class="phone-ios-row-field-label">${t`API 密钥`}</span><input id="phone-api-preset-key" type="password" class="phone-ios-inline-input" placeholder="${draft.hasApiKey ? t("留空保持已有密钥") : ''}" autocomplete="off" ${editorDisabled}></label>
             <label class="phone-ios-row"><span class="phone-ios-row-field-label">${t`手写模型`}</span><input id="phone-api-preset-model" class="phone-ios-inline-input" maxlength="256" value="${escapeHtmlAttr(draft.model)}" autocomplete="off" ${editorDisabled}></label>
-            ${models.length ? selectRow('phone-api-preset-model-list', t("模型列表"), models.includes(draft.model) ? draft.model : t("请选择模型"), editorDisabled) : ''}
-            ${models.length ? `<select id="phone-api-preset-model-list" class="phone-settings-select" ${editorDisabled} hidden>${buildModelOptions(models, draft.model)}</select>` : ''}
+            ${models.length ? `<button type="button" id="phone-api-preset-model-list" class="phone-ios-row is-tappable" aria-haspopup="dialog" ${editorDisabled}>
+                <span class="phone-ios-row-label">${t("模型列表")}</span><span class="phone-ios-row-chevron" aria-hidden="true">›</span>
+            </button>` : ''}
         </section>
         <p class="phone-ios-group-footer">${draft.hasApiKey ? t("留空保持已有密钥。已保存的密钥不会回显。") : t("API 密钥以密码形式输入，已保存的密钥不会回显。")}</p>
         ${modelStatus}
@@ -312,12 +303,13 @@ function createApiPresetSession(ctx) {
 function bindApiPresetInteractions(ctx, session) {
     const { container, state, render, pageRuntime } = ctx;
     const addListener = (target, type, listener) => pageRuntime?.addEventListener?.(target, type, listener);
+    const modelInput = container.querySelector('#phone-api-preset-model');
     const readDraft = () => ({
         ...session.state.draft,
         name: asText(container.querySelector('#phone-api-preset-name')?.value),
         endpoint: asText(container.querySelector('#phone-api-preset-endpoint')?.value),
         apiKey: String(container.querySelector('#phone-api-preset-key')?.value || session.state.draft.apiKey || ''),
-        model: asText(container.querySelector('#phone-api-preset-model')?.value),
+        model: asText(modelInput?.value),
         temperature: Number(container.querySelector('#phone-api-preset-temperature')?.value),
         maxOutput: Number(container.querySelector('#phone-api-preset-max-output')?.value),
     });
@@ -367,12 +359,18 @@ function bindApiPresetInteractions(ctx, session) {
         }, true);
         requestAnimationFrame(() => { if (input.isConnected) input.focus(); });
     });
-    addListener(container.querySelector('#phone-api-preset-model-list'), 'change', (event) => {
-        const model = asText(event.currentTarget?.value);
-        if (!model) return;
-        const modelInput = container.querySelector('#phone-api-preset-model');
-        if (modelInput) modelInput.value = model;
-        session.state.draft.model = model;
+    addListener(modelInput, 'input', () => { session.state.draft.model = modelInput.value; });
+    addListener(container.querySelector('#phone-api-preset-model-list'), 'click', () => {
+        const current = asText(modelInput.value);
+        showSettingsOptionSheet({
+            title: t("模型列表"), runtime: pageRuntime,
+            groups: [{ options: session.state.models.map(model => ({ value: model, label: model, selected: model === current })) }],
+            onSelect: model => {
+                if (modelInput.disabled || !container.contains(modelInput)) return;
+                modelInput.value = model;
+                modelInput.dispatchEvent(new Event('input', { bubbles: true }));
+            },
+        });
     });
     addListener(container.querySelector('#phone-api-preset-delete-btn'), 'click', () => {
         const name = asText(session.state.draft.name) || t("当前 API 预设");

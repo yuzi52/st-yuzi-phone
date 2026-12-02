@@ -122,16 +122,11 @@ function findFirstFieldByPattern(row, headers = [], rawHeaders = [], pattern) {
 
     for (let idx = 0; idx < row.length; idx++) {
         const header = String(rawHeaders[idx] ?? headers[idx] ?? '').trim();
-        const text = normalizeCellDisplayValue(row[idx]);
-        if (!text) continue;
+        if (!pattern.test(header)) continue;
         if (shouldSkipRowModelColumn(headers, rawHeaders, idx, row)) continue;
-        if (pattern.test(header)) {
-            return {
-                idx,
-                header,
-                value: text,
-            };
-        }
+
+        const text = normalizeCellDisplayValue(row[idx]);
+        if (text) return { idx, header, value: text };
     }
 
     return null;
@@ -258,7 +253,7 @@ export function buildGenericRowViewModel(row, rowIndex, headers = [], rawHeaders
         statusText: rowLocked ? t("已锁定") : truncateText(boundStatus || statusField?.value || '', 14),
         statusTone: resolveStatusTone(boundStatus || statusField?.value || '', rowLocked),
         timeText: truncateText(boundTime || timeField?.value || '', 18),
-        previewText: previewText || t("点击查看完整字段与详情信息"),
+        previewText,
         searchText: buildSearchIndex(row, headers, rawHeaders),
     };
 }

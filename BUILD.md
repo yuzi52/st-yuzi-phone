@@ -19,9 +19,9 @@ npm install
 | `npm run build:dev` | 一次性开发构建（未压缩，调试用） |
 | `npm run build:watch` | 监听模式（未压缩，自动重建） |
 | `npm run lint` | 静态代码检查（ESLint） |
-| `npm run check` | 运行全部 contract checks，任何失败都会让命令失败 |
+| `npm run check` | 运行全部项目检查，包括比对正式表源重新生成的 JSON 和仓库中的 JSON；任一项失败即报错 |
 | `npm run check:ci` | 运行同一套 contract checks，并在未发现检查脚本时失败，防止空跑成功 |
-| `npm run tables:check` | 校验 `tables/sources/` 与 `tables/generated/` 的表源契约和新鲜度 |
+| `npm run tables:check` | 只校验两套正式 Markdown 表源，不比对生成的 JSON |
 | `npm run tables:build` | 从 `tables/sources/` 重新生成 `tables/generated/` 表格模板产物 |
 
 生产构建输出：
@@ -53,7 +53,7 @@ node build.mjs --outdir <候选目录>
 - `styles/`：样式分层源码。
 - `build.mjs`：esbuild 打包脚本。
 - `dist/`：构建产物。
-- `scripts/`：contract 静态检查。
+- `scripts/`：表格生成等开发工具，以及核对源码约定、模拟用户操作的回归检查。
 
 ## 为什么 `dist/` 必须提交
 
@@ -68,8 +68,8 @@ npm run build
 
 ## 发布新版本
 
-1. 修改 `manifest.json` 的 `version`。
-2. 同步修改 `index.js` 文件头 `@version` 和 `EXTENSION_VERSION`。
+1. 修改 `manifest.json` 的 `version`，并同步 `package.json` 的 `version`、`package-lock.json` 的顶层 `version` 和 `packages[""].version`。
+2. 同步 `index.js` 的 `EXTENSION_VERSION`，以及 `index.js` 和 `style.css` 文件头的 `@version`。
 3. 在 `CHANGELOG.md` 顶部新增对应版本条目（从 `[Unreleased]` 拷贝并加日期）。
 4. 若修改了表格模板，先运行 `npm run tables:build` 更新生成产物，再运行 `npm run tables:check` 校验。事实源位于 `tables/sources/` 下的 Markdown 文件，正式表源为 `小剧场2.1` 与 `纪要`；不要手改 `tables/generated/` 或把 `恋爱特化参考` 当作正式表源。
 5. 执行一次检查与生产构建：

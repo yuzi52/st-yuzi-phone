@@ -20,9 +20,12 @@ function nextLayerId(prefix) {
  * 把弹层挂到手机壳临时层宿主，统一处理遮罩点击、Esc、焦点进入与归还。
  * @returns {{ bind: Function, close: Function } | null} 宿主不存在时返回 null
  */
-export function mountSettingsLayer(overlay, runtime = null, onClose = null) {
-    if (!getPhoneTemporaryLayerHost()) return null;
-    clearPhoneTemporaryLayers();
+export function mountSettingsLayer(overlay, runtime = null, onClose = null, container = null) {
+    const shellHost = getPhoneTemporaryLayerHost();
+    // A bottom-panel scene must not open (or clear) a sheet on a separate phone.
+    const localHost = container && !shellHost?.parentElement?.contains(container) ? container : null;
+    if (!localHost && !shellHost) return null;
+    if (!localHost) clearPhoneTemporaryLayers();
 
     const opener = document.activeElement;
     const cleanups = [];
@@ -51,11 +54,16 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null) {
         disposeLayer();
     };
 
-    disposeLayer = mountPhoneTemporaryLayer(overlay, () => {
-        if (closed) return;
-        closed = true;
-        finish();
-    });
+    if (localHost) {
+        localHost.append(overlay);
+        disposeLayer = () => overlay.remove();
+    } else {
+        disposeLayer = mountPhoneTemporaryLayer(overlay, () => {
+            if (closed) return;
+            closed = true;
+            finish();
+        });
+    }
     bind(overlay, 'click', (event) => {
         if (event.target === overlay) close();
     });
@@ -72,9 +80,10 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null) {
             first?.focus();
         }
     });
-    bind(document, 'keydown', (event) => {
+    bind(localHost ? overlay : document, 'keydown', (event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
+        if (localHost) event.stopPropagation();
         close();
     });
     unregister = runtime?.registerCleanup?.(close) || (() => {});
@@ -91,7 +100,7 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null) {
 
 /**
  * 底部面板骨架：抓手条 + 标题（可选副标题）+「完成」+ 可滚动内容。
- * bodyHtml 由调用方负责转义。
+ * bodyHtml 由调用方负责转义。传入 container 时，手机内仍走壳临时层，手机外在原容器内阅读。
  */
 export function showSettingsSheet({
     title = '',
@@ -102,6 +111,7 @@ export function showSettingsSheet({
     doneText = t`完成`,
     onDone = null,
     onClose = null,
+    container = null,
     runtime = null,
 } = {}) {
     const titleId = nextLayerId('phone-ios-sheet-title');
@@ -122,7 +132,7 @@ export function showSettingsSheet({
         </section>
     `;
 
-    const layer = mountSettingsLayer(overlay, runtime, onClose);
+    const layer = mountSettingsLayer(overlay, runtime, onClose, container);
     if (!layer) return null;
     layer.bind(overlay.querySelector('.phone-ios-sheet-done'), 'click', () => {
         if (onDone?.(overlay) === false) return;

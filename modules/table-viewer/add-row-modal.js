@@ -6,7 +6,7 @@ import { sleep } from '../phone-core/db-bridge.js';
 import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
 import { EventManager } from '../utils/event-manager.js';
 import { shouldSkipAutoManagedColumn } from '../utils/table-column-metadata.js';
-import { createDdlFieldMetadata, findFirstEnumValidationError, getDdlFieldMetadataForIndex } from './ddl-field-metadata.js';
+import { findFirstEnumValidationError, getDdlFieldMetadataForIndex, resolveDdlFieldMetadata } from './ddl-field-metadata.js';
 import { resolveViewerRuntime } from './runtime.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/add-row-modal', feature: 'table-viewer' });
@@ -68,68 +68,13 @@ function buildAddRowFieldControlHtml(field) {
     if (fieldMetadata?.type === 'enum' && Array.isArray(fieldMetadata.options) && fieldMetadata.options.length > 0) {
         return `
             <select class="phone-modal-field-input" data-field-idx="${escapeHtmlAttr(String(field.rawIdx))}" data-field-control="select">
-                <option value="">${t`请选择${escapeHtml(field.header)}`}</option>
+                <option value="">${t("请选择")}</option>
                 ${fieldMetadata.options.map((option) => `<option value="${escapeHtmlAttr(option)}">${escapeHtml(option)}</option>`).join('')}
             </select>
         `;
     }
 
-    return `<textarea class="phone-modal-field-input" data-field-idx="${escapeHtmlAttr(String(field.rawIdx))}" data-field-control="textarea" placeholder="${t`请输入${escapeHtml(field.header)}`}" rows="1"></textarea>`;
-}
-
-function hasMappedDdlFields(ddlFieldMetadata) {
-    return !!(
-        ddlFieldMetadata?.byRawIndex
-        && typeof ddlFieldMetadata.byRawIndex === 'object'
-        && Object.keys(ddlFieldMetadata.byRawIndex).length > 0
-    );
-}
-
-function resolveAddRowDdlFieldMetadata(options = {}) {
-    const {
-        ddlFieldMetadata,
-        getTableData,
-        sheetKey = '',
-        headers = [],
-        rawHeaders = [],
-    } = options;
-
-    if (hasMappedDdlFields(ddlFieldMetadata)) {
-        return ddlFieldMetadata;
-    }
-
-    if (typeof getTableData !== 'function') {
-        return ddlFieldMetadata || createDdlFieldMetadata({ headers, rawHeaders });
-    }
-
-    let rawData = null;
-    try {
-        rawData = getTableData();
-    } catch (error) {
-        logger.warn({
-            action: 'add-row.ddl-metadata-fallback.failed',
-            message: '新增弹窗读取表格快照以解析 DDL 元数据失败',
-            context: { sheetKey: String(sheetKey || '') },
-            error,
-        });
-        return ddlFieldMetadata || createDdlFieldMetadata({ headers, rawHeaders });
-    }
-
-    const safeSheetKey = String(sheetKey || '').trim();
-    const sheet = rawData && typeof rawData === 'object' && safeSheetKey
-        ? rawData[safeSheetKey]
-        : null;
-    const ddl = String(sheet?.sourceData?.ddl || '');
-
-    if (!ddl.trim()) {
-        return ddlFieldMetadata || createDdlFieldMetadata({ headers, rawHeaders });
-    }
-
-    return createDdlFieldMetadata({
-        ddl,
-        headers,
-        rawHeaders,
-    });
+    return `<textarea class="phone-modal-field-input" data-field-idx="${escapeHtmlAttr(String(field.rawIdx))}" data-field-control="textarea" rows="1"></textarea>`;
 }
 
 async function reconcileInsertedRow(options = {}) {
@@ -137,10 +82,8 @@ async function reconcileInsertedRow(options = {}) {
         sheetKey = '',
         initialSummary,
         rows = [],
-        state,
         getTableData,
-        getTableLockState,
-        renderKeepScroll,
+        refreshAfterDataMutation,
         expectedMinRowCount = 0,
         viewerRuntime,
     } = options;
@@ -153,10 +96,7 @@ async function reconcileInsertedRow(options = {}) {
     const syncLatestRows = () => {
         latestSummary = syncRowsFromSheetSnapshot(rows, getTableData(), sheetKey);
         if (latestSummary.rowCount === null) return false;
-        if (state) {
-            state.syncLockState(getTableLockState(sheetKey));
-            renderKeepScroll();
-        }
+        refreshAfterDataMutation();
         return latestSummary.rowCount >= expectedMinRowCount;
     };
 
@@ -214,19 +154,19 @@ export function showGenericAddRowModal(options = {}) {
         insertTableRow,
         getTableData,
         buildMutationDiagnostics,
-        getTableLockState,
         showInlineToast,
         renderKeepScroll,
         refreshListAfterDataMutation,
         viewerRuntime: providedViewerRuntime,
     } = options;
 
+    // 列表刷新时会同步锁状态，弹窗和对账不再单独触发状态订阅。
     const refreshAfterDataMutation = typeof refreshListAfterDataMutation === 'function'
         ? refreshListAfterDataMutation
         : renderKeepScroll;
 
     if (!(container instanceof HTMLElement) || !state) return;
-    if (typeof insertTableRow !== 'function' || typeof getTableData !== 'function' || typeof getTableLockState !== 'function') return;
+    if (typeof insertTableRow !== 'function' || typeof getTableData !== 'function') return;
     if (typeof showInlineToast !== 'function' || typeof refreshAfterDataMutation !== 'function') return;
 
     const viewerRuntime = providedViewerRuntime && typeof providedViewerRuntime === 'object'
@@ -265,7 +205,7 @@ export function showGenericAddRowModal(options = {}) {
     const modal = document.createElement('div');
     const modalAny = /** @type {any} */ (modal);
     modal.id = addRowModalId;
-    modal.className = `phone-modal-overlay ${overlayModeClass}`;
+    modal.className = `phone-modal-overlay yuzi-table-add-row-modal ${overlayModeClass}`;
     const modalEventManager = new EventManager();
     let focusTimerId = null;
     let closeTimerId = null;
@@ -273,12 +213,14 @@ export function showGenericAddRowModal(options = {}) {
 
     const firstRawHeader = String(rawHeaders[0] ?? '').trim();
     const shouldHideLeadingPlaceholder = firstRawHeader === '';
-    const effectiveDdlFieldMetadata = resolveAddRowDdlFieldMetadata({
-        ddlFieldMetadata,
-        getTableData,
-        sheetKey,
-        headers,
-        rawHeaders,
+    const effectiveDdlFieldMetadata = resolveDdlFieldMetadata({
+        ddlFieldMetadata, sheetKey, headers, rawHeaders, getTableData,
+        onReadError: error => logger.warn({
+            action: 'add-row.ddl-metadata-fallback.failed',
+            message: '新增弹窗读取表格快照以解析 DDL 元数据失败',
+            context: { sheetKey: String(sheetKey || '') },
+            error,
+        }),
     });
 
     const editableFields = [];
@@ -296,17 +238,17 @@ export function showGenericAddRowModal(options = {}) {
     const draftData = {};
 
     modal.innerHTML = `
-        <div class="phone-modal-content">
+        <div class="phone-modal-content phone-confirm-dialog">
             <div class="phone-modal-header">
                 <span class="phone-modal-title">${t`新增条目`}</span>
                 <button type="button" class="phone-modal-close" id="phone-modal-close-btn">${PHONE_ICONS.close || '×'}</button>
             </div>
             <div class="phone-modal-body">
                 ${editableFields.map((field) => `
-                    <div class="phone-modal-field">
-                        <label class="phone-modal-field-label">${escapeHtml(field.header)}</label>
+                    <label class="phone-modal-field">
+                        <span class="phone-modal-field-label">${escapeHtml(field.header)}</span>
                         ${buildAddRowFieldControlHtml(field)}
-                    </div>
+                    </label>
                 `).join('')}
             </div>
             <div class="phone-modal-footer">
@@ -464,7 +406,6 @@ export function showGenericAddRowModal(options = {}) {
                     rows.push(buildOptimisticRow(headers, rawHeaders, newData));
                 }
 
-                state.syncLockState(getTableLockState(sheetKey));
                 refreshAfterDataMutation();
                 const successMessage = result.persisted === false
                     ? t("新增成功，但持久化或刷新未确认，稍后会自动对账")
@@ -475,10 +416,8 @@ export function showGenericAddRowModal(options = {}) {
                     sheetKey,
                     initialSummary,
                     rows,
-                    state,
                     getTableData,
-                    getTableLockState,
-                    renderKeepScroll: refreshAfterDataMutation,
+                    refreshAfterDataMutation,
                     expectedMinRowCount,
                     viewerRuntime,
                 })).catch((reconcileError) => {

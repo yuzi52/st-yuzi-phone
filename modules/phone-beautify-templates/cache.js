@@ -1,4 +1,5 @@
 import { BUILTIN_TEMPLATES } from './defaults.js';
+import { PHONE_TEMPLATE_TYPE_GENERIC } from './constants.js';
 import {
     deepClone,
     sanitizeId,
@@ -20,7 +21,6 @@ const derivedCache = {
     templatesByType: new Map(),
     templateById: new Map(),
     sourceRuntime: new Map(),
-    generation: 0,
 };
 
 function resetDerivedCache() {
@@ -28,7 +28,6 @@ function resetDerivedCache() {
     derivedCache.templatesByType.clear();
     derivedCache.templateById.clear();
     derivedCache.sourceRuntime.clear();
-    derivedCache.generation += 1;
 }
 
 function getStoreVersion(store) {
@@ -47,8 +46,8 @@ function ensureBuiltinSource() {
     return builtinCache.value;
 }
 
-function ensureStoreSource() {
-    const store = readTemplateStore();
+function ensureStoreSource(settings) {
+    const store = readTemplateStore(settings);
     const nextKey = getStoreVersion(store);
 
     if (storeCache.key !== nextKey) {
@@ -64,12 +63,12 @@ function getAllTemplatesCacheKey(includeDisabled) {
     return includeDisabled ? 'all' : 'enabled';
 }
 
-function getCachedAllPhoneBeautifyTemplatesSource(options = {}) {
+function getCachedAllPhoneBeautifyTemplatesSource(options = {}, currentStore) {
     const includeDisabled = options.includeDisabled !== false;
     const cacheKey = getAllTemplatesCacheKey(includeDisabled);
 
     if (!derivedCache.allTemplates.has(cacheKey)) {
-        const store = ensureStoreSource();
+        const store = currentStore ?? ensureStoreSource();
         const merged = [
             ...ensureBuiltinSource(),
             ...(Array.isArray(store?.templates) ? store.templates : []),
@@ -83,7 +82,7 @@ function getCachedAllPhoneBeautifyTemplatesSource(options = {}) {
     return derivedCache.allTemplates.get(cacheKey) || [];
 }
 
-function getCachedPhoneBeautifyTemplatesByTypeSource(templateType, options = {}) {
+function getCachedPhoneBeautifyTemplatesByTypeSource(templateType, options = {}, currentStore) {
     const type = normalizeTemplateType(templateType, '');
     if (!type) return [];
 
@@ -93,9 +92,7 @@ function getCachedPhoneBeautifyTemplatesByTypeSource(templateType, options = {})
     const cacheKey = JSON.stringify([type, includeBuiltin, includeUser, enabledOnly]);
 
     if (!derivedCache.templatesByType.has(cacheKey)) {
-        const all = getCachedAllPhoneBeautifyTemplatesSource({
-            includeDisabled: !enabledOnly,
-        });
+        const all = getCachedAllPhoneBeautifyTemplatesSource({ includeDisabled: !enabledOnly }, currentStore);
 
         const filtered = all
             .filter((template) => {
@@ -145,7 +142,7 @@ export function getCachedPhoneBeautifyTemplatesByType(templateType, options = {}
     return deepClone(getCachedPhoneBeautifyTemplatesByTypeSource(templateType, options));
 }
 
-export function getCachedPhoneBeautifyTemplateById(templateId, options = {}) {
+export function getCachedPhoneBeautifyTemplateById(templateId, options = {}, currentStore) {
     const safeId = sanitizeId(templateId, '');
     if (!safeId) return null;
 
@@ -153,7 +150,7 @@ export function getCachedPhoneBeautifyTemplateById(templateId, options = {}) {
     const cacheKey = JSON.stringify([safeId, includeDisabled]);
 
     if (!derivedCache.templateById.has(cacheKey)) {
-        const templates = getCachedAllPhoneBeautifyTemplatesSource({ includeDisabled });
+        const templates = getCachedAllPhoneBeautifyTemplatesSource({ includeDisabled }, currentStore);
         const hit = templates.find((template) => template?.id === safeId) || null;
         derivedCache.templateById.set(cacheKey, hit);
     }
@@ -161,21 +158,16 @@ export function getCachedPhoneBeautifyTemplateById(templateId, options = {}) {
     return deepClone(derivedCache.templateById.get(cacheKey));
 }
 
-export function getCachedBeautifyTemplateSourceRuntime(cacheKey, producer) {
-    ensureStoreSource();
-
-    const safeKey = String(cacheKey || 'default');
-    if (!derivedCache.sourceRuntime.has(safeKey)) {
-        const generationBeforeProducer = derivedCache.generation;
-        const result = typeof producer === 'function' ? producer() : null;
-        const clonedResult = deepClone(result);
-
-        if (derivedCache.generation === generationBeforeProducer) {
-            derivedCache.sourceRuntime.set(safeKey, clonedResult);
-        } else {
-            return clonedResult;
-        }
+// 一次选模板只同步一次 store。表级绑定不进入候选缓存键，同一组候选可供多张表复用。
+export function getCachedGenericTemplateSelection(settings, { sheetKey, enabledOnly, cacheKey }, selectRuntime) {
+    const store = ensureStoreSource(settings);
+    if (!derivedCache.sourceRuntime.has(cacheKey)) {
+        const templates = getCachedPhoneBeautifyTemplatesByTypeSource(PHONE_TEMPLATE_TYPE_GENERIC, { enabledOnly }, store);
+        derivedCache.sourceRuntime.set(cacheKey, selectRuntime(templates));
     }
-
-    return deepClone(derivedCache.sourceRuntime.get(safeKey));
+    const boundId = store.bindings?.[sheetKey];
+    return {
+        sourceRuntime: deepClone(derivedCache.sourceRuntime.get(cacheKey)),
+        boundTemplate: boundId ? getCachedPhoneBeautifyTemplateById(boundId, { includeDisabled: true }, store) : null,
+    };
 }

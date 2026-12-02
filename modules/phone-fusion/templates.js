@@ -17,7 +17,7 @@ export function buildFusionPageHtml() {
             ${navigationHtml}
             <div class="phone-app-body phone-fusion-body">
                 <div class="phone-fusion-desc">
-                    ${t`从内置模板、本地 JSON 或当前数据库表格中选择区块，自动合并为新模板`}
+                    ${t`A、B 各选一个来源，再勾选要保留的表。`}
                 </div>
                 <div class="phone-fusion-import-row">
                     <div class="phone-fusion-import-card" id="phone-source-a">
@@ -66,33 +66,20 @@ export function buildFusionPageHtml() {
 
 export function buildFusionCompareRowHtml({ id, key, name, cols, source, sourceClass, conflict, selected = true, sourceOptions = [] }) {
     const rowAttrs = `data-id="${escapeHtmlAttr(id || key)}" data-key="${escapeHtmlAttr(key)}"`;
-    const checkedAttr = selected ? ' checked' : '';
-    if (conflict) {
-        const optionsHtml = sourceOptions.map((option) => `
-                            <option value="${escapeHtmlAttr(option.id)}"${option.selected ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('');
-        return `
-            <div class="phone-fusion-table-row phone-fusion-conflict" ${rowAttrs}>
+    const sourceHtml = conflict
+        ? `<select class="phone-fusion-source-select" data-key="${escapeHtmlAttr(key)}">
+                ${sourceOptions.map(option => `<option value="${escapeHtmlAttr(option.id)}"${option.selected ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
+            </select>`
+        : escapeHtml(source);
+    return `
+        <div class="phone-fusion-table-row${conflict ? ' phone-fusion-conflict' : ''}" ${rowAttrs}>
+            <label>
                 <span class="phone-fusion-col-check">
-                    <input type="checkbox" class="phone-fusion-check"${checkedAttr}>
+                    <input type="checkbox" class="phone-fusion-check"${selected ? ' checked' : ''}>
                 </span>
                 <span class="phone-fusion-col-name">${escapeHtml(name)}</span>
-                <span class="phone-fusion-col-source ${sourceClass}">
-                    <select class="phone-fusion-source-select" data-key="${escapeHtmlAttr(key)}">
-                        ${optionsHtml}
-                    </select>
-                </span>
-                <span class="phone-fusion-col-cols">${cols}</span>
-            </div>
-        `;
-    }
-
-    return `
-        <div class="phone-fusion-table-row" ${rowAttrs}>
-            <span class="phone-fusion-col-check">
-                <input type="checkbox" class="phone-fusion-check"${checkedAttr}>
-            </span>
-            <span class="phone-fusion-col-name">${escapeHtml(name)}</span>
-            <span class="phone-fusion-col-source ${sourceClass}">${source}</span>
+            </label>
+            <span class="phone-fusion-col-source ${sourceClass}">${sourceHtml}</span>
             <span class="phone-fusion-col-cols">${cols}</span>
         </div>
     `;

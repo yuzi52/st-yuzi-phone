@@ -11,7 +11,7 @@ const EMPTY_REVIEW_STATE = Object.freeze({
     updatedAt: 0,
     tableCount: 0,
     changeCount: 0,
-    message: '暂无本楼更新',
+    message: '',
     tables: [],
     error: null,
 });
@@ -81,6 +81,7 @@ export function setReviewState(nextState = {}) {
 }
 
 export function setUnupdatedFloorCount(unupdatedFloorCount) {
+    if (currentState.unupdatedFloorCount === unupdatedFloorCount) return;
     // 表与字段在写入时已复制；错误对象沿用原有的快照隔离。
     currentState = {
         ...currentState,
@@ -91,7 +92,7 @@ export function setUnupdatedFloorCount(unupdatedFloorCount) {
     notifySubscribers();
 }
 
-export function resetReviewState(message = t("暂无本楼更新"), overrides = {}) {
+export function resetReviewState(message = t("正在等待本楼的表格更新"), overrides = {}) {
     const source = overrides && typeof overrides === 'object' ? overrides : {};
     return setReviewState({
         ...EMPTY_REVIEW_STATE,

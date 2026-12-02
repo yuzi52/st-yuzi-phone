@@ -86,6 +86,11 @@
   inset: 0;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .62);
 }
+.yuzi-theater-live:not([data-has-generated-image=true]) #yuzi-theater-live-room {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
 .yuzi-theater-live-topbar {
   position: absolute;
   top: 50px;
@@ -200,25 +205,15 @@
   color: #fff;
 }
 .yuzi-theater-live-title-panel {
-  position: absolute;
-  top: 104px;
-  right: 14px;
-  left: 14px;
+  flex: none;
+  min-height: var(--yuzi-theater-live-story-start);
+  padding: var(--yuzi-theater-live-title-top) var(--yuzi-theater-live-story-inset) var(--yuzi-settings-group-header-gap);
   text-align: center;
 }
 .yuzi-theater-live-title-panel h1 {
   margin: 0;
   font-size: calc(16px * var(--yuzi-phone-readable-text-scale,1));
   line-height: 1.4;
-}
-.yuzi-theater-live-title-panel p {
-  margin: 4px auto 0;
-  max-width: 82%;
-  overflow: hidden;
-  color: rgba(255, 255, 255, .75);
-  font-size: calc(9px * var(--yuzi-phone-readable-text-scale,1));
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .yuzi-theater-live-badge {
   display: inline-flex;
@@ -231,12 +226,10 @@
   backdrop-filter: blur(5px);
 }
 .yuzi-theater-live-chat-wrap {
-  position: absolute;
-  right: 54px;
-  bottom: 67px;
-  left: 10px;
-  height: 31%;
-  min-height: 145px;
+  position: relative;
+  height: var(--yuzi-theater-live-chat-height);
+  min-height: 0;
+  margin: var(--yuzi-theater-live-chat-margin);
   overflow: hidden;
   mask-image:
     linear-gradient(
@@ -430,7 +423,7 @@
     height: 38px;
   }
   .yuzi-theater-live-chat-wrap {
-    right: 48px;
+    margin-right: var(--yuzi-theater-live-chat-compact-right);
   }
 }
 .yuzi-theater-live-host {
@@ -449,25 +442,66 @@
   place-items: center;
   text-align: center;
 }
-.yuzi-theater-live-title-panel > p {
-  display: none;
-}
 .yuzi-theater-live-stage-summary {
+  position: relative;
+  flex: none;
+  margin: 0 var(--yuzi-theater-live-story-inset) var(--yuzi-settings-group-header-gap);
+  padding: var(--yuzi-theater-live-story-padding);
+  border-radius: var(--yuzi-phone-radius-md);
+  background: var(--yuzi-phone-bg-surface-strong);
+  color: var(--yuzi-phone-color-white);
+  text-align: start;
+}
+.yuzi-theater-live-story-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--yuzi-settings-group-header-gap);
+  margin-bottom: var(--yuzi-settings-group-text-inset);
+  color: var(--yuzi-phone-color-text-secondary);
+  font-size: calc(var(--yuzi-settings-row-sub-size) * var(--yuzi-phone-readable-text-scale, 1));
+  line-height: var(--yuzi-settings-group-footer-line-height);
+}
+.yuzi-theater-live-story-head button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--yuzi-phone-color-white);
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+/* The entire preview is a hit target, but only when there is more to read. */
+.yuzi-theater-live-story-head button::after {
+  content: '';
   position: absolute;
-  top: 31%;
-  right: 18px;
-  left: 18px;
+  inset: 0;
+}
+.yuzi-theater-live-story-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, .22);
-  color: #fff;
-  font-size: calc(13px * var(--yuzi-phone-readable-text-scale,1));
-  font-weight: 600;
-  line-height: 1.65;
-  text-align: center;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
-  backdrop-filter: blur(3px);
+  font-weight: normal;
+  font-size: calc(var(--yuzi-settings-row-value-size) * var(--yuzi-phone-readable-text-scale, 1));
+  line-height: var(--yuzi-theater-live-story-line-height);
+}
+.yuzi-theater-live-story-reader .phone-ios-sheet-head {
+  align-items: flex-start;
+  padding-inline-start: var(--yuzi-settings-row-padding-inline);
+}
+.yuzi-theater-live-story-reader .phone-ios-sheet-body {
+  padding-inline: var(--yuzi-settings-row-padding-inline);
+  font-size: calc(var(--yuzi-settings-row-label-size) * var(--yuzi-phone-readable-text-scale, 1));
+  line-height: var(--yuzi-theater-live-reader-line-height);
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
 }
 .yuzi-theater-live-chat-wrap {
   overflow-x: hidden !important;
@@ -628,9 +662,6 @@
     transform: none;
   }
 }
-.yuzi-theater-live-chat-wrap {
-  bottom: 112px !important;
-}
 .yuzi-theater-live-pause {
   bottom: 122px !important;
 }
@@ -654,6 +685,10 @@
 .yuzi-theater-live[data-has-generated-image=true] .yuzi-theater-live-stage-summary,
 .yuzi-theater-live[data-has-generated-image=true] .yuzi-theater-live-stage-figure {
   display: none !important;
+}
+.yuzi-theater-live[data-has-generated-image=true] .yuzi-theater-live-chat-wrap {
+  position: absolute;
+  inset: auto 0 0;
 }
 .yuzi-theater-live-scene[data-has-image=true]:before {
   display: none;

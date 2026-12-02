@@ -8,7 +8,6 @@ import { setSharedOnlyShowReviewUpdates } from './state.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/list-controller', feature: 'table-viewer' });
 const GENERIC_LIST_CONTROLLER_KEY = '__stYuziGenericListController';
-const GENERIC_LIST_SEARCH_BOUND_ATTR = 'genericListSearchBound';
 const GENERIC_LIST_DELEGATED_BOUND_ATTR = 'genericListDelegatedBound';
 
 function getGenericListControllerContext(container) {
@@ -38,7 +37,9 @@ function restoreSearchSelection(container, selectionStart = 0, selectionEnd = se
     if (document.activeElement !== nextInput) {
         nextInput.focus();
     }
-    nextInput.setSelectionRange(selectionStart, selectionEnd);
+    if (nextInput.selectionStart !== selectionStart || nextInput.selectionEnd !== selectionEnd) {
+        nextInput.setSelectionRange(selectionStart, selectionEnd);
+    }
 }
 
 function refreshVisibleList(container) {
@@ -78,84 +79,39 @@ function isGenericListContextActive(context) {
     return !!context && !isRuntimeDisposed(context.runtime);
 }
 
-function bindSearchInput(container) {
+function handleListSearch(event) {
+    const searchInput = event.target;
+    if (!(searchInput instanceof HTMLInputElement) || searchInput.id !== 'phone-generic-list-search') return;
+
+    // 组合输入状态留在当前输入框上；切页换框不会影响下一次搜索。
+    if (event.type === 'compositionstart') {
+        searchInput.dataset.genericListComposing = '1';
+        return;
+    }
+    const compositionEnded = event.type === 'compositionend';
+    if (compositionEnded) {
+        delete searchInput.dataset.genericListComposing;
+    } else if (event.isComposing || searchInput.dataset.genericListComposing) {
+        return;
+    }
+
+    const container = event.currentTarget;
     const context = getGenericListControllerContext(container);
-    if (!(container instanceof HTMLElement) || !context?.state) return;
+    if (!context?.state) return;
 
-    const searchInput = /** @type {HTMLInputElement | null} */ (container.querySelector('#phone-generic-list-search'));
-    if (!(searchInput instanceof HTMLInputElement)) return;
-    if (searchInput.dataset[GENERIC_LIST_SEARCH_BOUND_ATTR] === '1') return;
-
-    searchInput.dataset[GENERIC_LIST_SEARCH_BOUND_ATTR] = '1';
-    let isSearchComposing = false;
-
-    const applySearchQuery = (nextValue, selectionStart = nextValue.length, selectionEnd = nextValue.length) => {
-        const nextContext = getGenericListControllerContext(container);
-        if (!nextContext?.state) return;
-
-        const searchWasActive = document.activeElement === searchInput;
-        const patch = { listSearchQuery: nextValue };
-        if (nextContext.state.deleteManageMode && nextContext.state.selectedDeleteRowIndexes?.length) {
-            const currentSelection = normalizeRowIndexes(nextContext.state.selectedDeleteRowIndexes);
-            const visibleRows = new Set(getVisibleDeleteRowIndexesFromContext(nextContext, nextValue));
-            const nextSelection = currentSelection.filter((rowIndex) => visibleRows.has(rowIndex));
-            if (nextSelection.length !== currentSelection.length) patch.selectedDeleteRowIndexes = nextSelection;
-        }
-        nextContext.state.set(patch);
-
-        if (!searchWasActive) return;
-
-        const nextInput = /** @type {HTMLInputElement | null} */ (container.querySelector('#phone-generic-list-search'));
-        if (!(nextInput instanceof HTMLInputElement)) return;
-        if (nextInput.disabled) return;
-
-        const nextSelectionStart = nextInput.selectionStart ?? nextValue.length;
-        const nextSelectionEnd = nextInput.selectionEnd ?? nextValue.length;
-        const selectionAlreadySynced = document.activeElement === nextInput
-            && nextSelectionStart === selectionStart
-            && nextSelectionEnd === selectionEnd;
-
-        if (!selectionAlreadySynced) {
-            restoreSearchSelection(container, selectionStart, selectionEnd);
-        }
-    };
-
-    const addListener = typeof context.runtime?.addEventListener === 'function'
-        ? (...args) => context.runtime.addEventListener(...args)
-        : (target, type, handler, options) => {
-            target.addEventListener(type, handler, options);
-            return () => target.removeEventListener(type, handler, options);
-        };
-
-    const cleanupFns = [];
-    cleanupFns.push(addListener(searchInput, 'compositionstart', () => {
-        isSearchComposing = true;
-    }));
-
-    cleanupFns.push(addListener(searchInput, 'compositionend', () => {
-        isSearchComposing = false;
-        const nextValue = searchInput.value;
-        applySearchQuery(nextValue, nextValue.length, nextValue.length);
-    }));
-
-    cleanupFns.push(addListener(searchInput, 'input', (ev) => {
-        const nextValue = searchInput.value;
-        const selectionStart = searchInput.selectionStart ?? nextValue.length;
-        const selectionEnd = searchInput.selectionEnd ?? nextValue.length;
-        const nativeEvent = /** @type {{ isComposing?: boolean } | undefined} */ (ev);
-        if (nativeEvent?.isComposing || isSearchComposing) {
-            return;
-        }
-        applySearchQuery(nextValue, selectionStart, selectionEnd);
-    }));
-
-    const cleanupSearch = () => {
-        cleanupFns.splice(0).forEach((cleanup) => {
-            try { cleanup?.(); } catch {}
-        });
-        delete searchInput.dataset[GENERIC_LIST_SEARCH_BOUND_ATTR];
-    };
-    context.runtime?.registerCleanup?.(cleanupSearch);
+    const value = searchInput.value;
+    const selectionStart = compositionEnded ? value.length : searchInput.selectionStart ?? value.length;
+    const selectionEnd = compositionEnded ? value.length : searchInput.selectionEnd ?? value.length;
+    const hadFocus = document.activeElement === searchInput;
+    const patch = { listSearchQuery: value };
+    if (context.state.deleteManageMode && context.state.selectedDeleteRowIndexes?.length) {
+        const selected = normalizeRowIndexes(context.state.selectedDeleteRowIndexes);
+        const visible = new Set(getVisibleDeleteRowIndexesFromContext(context, value));
+        const remaining = selected.filter(index => visible.has(index));
+        if (remaining.length !== selected.length) patch.selectedDeleteRowIndexes = remaining;
+    }
+    context.state.set(patch);
+    if (hadFocus) restoreSearchSelection(container, selectionStart, selectionEnd);
 }
 
 function openRowDetail(container, rowIndex) {
@@ -508,10 +464,13 @@ async function handleActionClick(container, actionEl) {
             setSharedOnlyShowReviewUpdates(nextOnlyShowReviewUpdates);
             context.state.set('onlyShowReviewUpdates', nextOnlyShowReviewUpdates);
             return;
-        case 'clear-search':
+        case 'clear-search': {
+            const input = container.querySelector('#phone-generic-list-search');
+            if (input instanceof HTMLInputElement) input.value = '';
             context.state.set('listSearchQuery', '');
             restoreSearchSelection(container, 0, 0);
             return;
+        }
         case 'toggle-row-lock':
             handleToggleRowLock(container, actionEl);
             return;
@@ -582,8 +541,6 @@ export function bindGenericListPageController(options = {}) {
     });
     if (!context) return;
 
-    bindSearchInput(container);
-
     if (context.delegatedBound) {
         return;
     }
@@ -595,7 +552,8 @@ export function bindGenericListPageController(options = {}) {
             return () => target.removeEventListener(type, handler, options);
         };
 
-    const delegatedCleanupFns = [];
+    const delegatedCleanupFns = ['compositionstart', 'compositionend', 'input'].map(type =>
+        addContainerListener(container, type, handleListSearch));
     delegatedCleanupFns.push(addContainerListener(container, 'click', async (event) => {
         const target = event.target instanceof Element ? event.target : null;
         if (!target) return;

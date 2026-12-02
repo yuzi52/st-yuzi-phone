@@ -201,10 +201,13 @@ async function testGenericRuntimeStartOrder(genericRuntimeModule) {
 
 async function testGenericRuntimeRefreshBoundaries(genericRuntimeModule) {
     installDomGlobals();
+    global.HTMLInputElement = class extends FakeHTMLElement {};
+    const { renderGenericListPage } = await import(toModuleUrl('modules/table-viewer/list-page-renderer.js'));
     let lockReads = 0;
+    let lockedRows = [];
     window.AutoCardUpdaterAPI = {
         exportTableAsJson: () => ({ sheet_refresh: { name: 'Refresh table', content: [['name'], ['fresh']] } }),
-        getTableLockState: () => { lockReads += 1; return { rows: [], cols: [], cells: [] }; },
+        getTableLockState: () => { lockReads += 1; return { rows: lockedRows, cols: [], cells: [] }; },
     };
     let listRenders = 0;
     let detailRenders = 0;
@@ -222,9 +225,12 @@ async function testGenericRuntimeRefreshBoundaries(genericRuntimeModule) {
         renderListPage(options) {
             listRenders += 1;
             setListRefreshHandler = options.setListRefreshHandler;
-            setListRefreshHandler(() => {
-                patches += 1;
-                options.state.syncLockState(options.getTableLockState(options.sheetKey));
+            renderGenericListPage({
+                ...options,
+                setListRefreshHandler: refresh => setListRefreshHandler(keys => {
+                    patches += 1;
+                    refresh(keys);
+                }),
             });
         },
         renderDetailPage() { detailRenders += 1; },
@@ -235,9 +241,11 @@ async function testGenericRuntimeRefreshBoundaries(genericRuntimeModule) {
     assert.equal(patches, 1, '本地刷新中的锁同步不得再次派发列表刷新');
     assert.equal(lockReads, 1);
     lockReads = 0;
+    lockedRows = [0];
     runtime.handleTableUpdate();
     assert.equal(patches, 2, '外部更新只经状态订阅刷新一次列表');
-    assert.equal(lockReads, 2);
+    assert.equal(lockReads, 1, '同一轮列表刷新仅读取一次锁状态');
+    assert.deepEqual(runtime.state.lockState.rows, [0]);
 
     runtime.state.set('listSearchQuery', 'a');
     runtime.state.set('listSearchQuery', 'ab');
@@ -259,7 +267,7 @@ async function testGenericRuntimeRefreshBoundaries(genericRuntimeModule) {
     assert.equal(patches, patchesBeforeFallback);
 }
 
-async function testDetailRenderLockSnapshot() {
+async function testDetailRenderSnapshots() {
     installDomGlobals();
     const { renderGenericDetailPage } = await import(toModuleUrl('modules/table-viewer/detail-page-renderer.js'));
     const locks = await import(toModuleUrl('modules/phone-core/data-api/lock-repository.js'));
@@ -284,6 +292,22 @@ async function testDetailRenderLockSnapshot() {
         assert.equal((container.innerHTML.match(/phone-generic-slot-detail-field is-locked/g) || []).length, expectedLockedFields,
             '行锁、列锁和精确单元格锁保持原显示语义');
     }
+
+    const sample = require('../docs/reference/merged-template-sample.json');
+    const [inventoryHeaders, ...inventoryRows] = sample.sheet_inventory.content;
+    let tableReads = 0;
+    window.AutoCardUpdaterAPI = { exportTableAsJson() { tableReads++; return sample; } };
+    const detail = {
+        container: new FakeHTMLElement(), state: { rowIndex: 0, editMode: false, draftValues: {}, syncLockState() {} },
+        sheetKey: 'sheet_inventory', headers: inventoryHeaders, rawHeaders: inventoryHeaders, rows: inventoryRows,
+        getTableLockState: locks.getTableLockState,
+    };
+    renderGenericDetailPage(detail);
+    assert.equal(tableReads, 0, '浏览详情不为编辑控件补读全表');
+    detail.state.editMode = true;
+    renderGenericDetailPage(detail);
+    assert.equal(tableReads, 1, '进入编辑且缺少字段定义时才补读');
+    assert.match(detail.container.innerHTML, /<option value="材料"/, '补读的物品类型进入下拉选项');
 }
 
 async function main() {
@@ -295,7 +319,7 @@ async function main() {
     await testViewerRuntimeSuppressDepth(runtimeModule);
     await testGenericRuntimeStartOrder(genericRuntimeModule);
     await testGenericRuntimeRefreshBoundaries(genericRuntimeModule);
-    await testDetailRenderLockSnapshot();
+    await testDetailRenderSnapshots();
 
     console.log('[viewer-runtime-behavior-check] passed');
     console.log('- viewer session startup and cleanup order');
@@ -303,7 +327,7 @@ async function main() {
     console.log('- external update suppression depth');
     console.log('- generic runtime bind then render order');
     console.log('- generic refresh coalescing, detail and missing-handler fallback');
-    console.log('- detail render uses one lock snapshot');
+    console.log('- detail lock snapshot and edit-only field lookup');
 }
 
 main().catch((error) => {

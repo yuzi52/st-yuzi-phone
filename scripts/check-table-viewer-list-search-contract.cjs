@@ -22,42 +22,73 @@ function check(results, fileKey, description, ok) {
     results.push({ file: FILES[fileKey], description, ok });
 }
 
-function main() {
+async function main() {
     const contents = Object.fromEntries(
         Object.entries(FILES).map(([key, relativePath]) => [key, read(relativePath)])
     );
 
     const assert = require('node:assert/strict');
-    const vm = require('node:vm');
-    const applySource = contents.controller.slice(
-        contents.controller.indexOf('    const applySearchQuery ='),
-        contents.controller.indexOf('    const addListener =', contents.controller.indexOf('    const applySearchQuery =')),
-    );
+    const { createGenericListProjection } = await import('../modules/table-viewer/list-page-renderer.js');
+    const { setReviewState, resetReviewState } = await import('../modules/table-update-review/store.js');
+    const sheetKey = 'sheet_search';
+    setReviewState({ tables: [{ sheetKey, updatedRowIds: ['a', 'c'], updatedRowIndexes: [1, 3] }] });
+    const projection = createGenericListProjection({
+        sheetKey, headers: ['row_id', '名称'],
+        rows: Object.freeze([['a', '命中'], ['b', '命中'], ['c', '其他'], ['', '命中']]),
+        state: { onlyShowReviewUpdates: true, listSearchQuery: '命中', listSortDescending: true },
+    });
+    const list = projection.read();
+    assert.equal(list.reviewUpdatedRowCount, 3, '本楼更新总数不受搜索影响');
+    assert.deepEqual(list.filteredRows.map(row => row.rowIndex), [3, 0], '只显示命中的更新行：有 ID 按 ID，无 ID 才按行号');
+    assert.deepEqual(projection.getRowOrder(), [3, 0], '详情翻页沿用列表显示的倒序');
+    resetReviewState();
+
+    const { getEventListeners } = require('node:events');
+    const { bindGenericListPageController } = await import('../modules/table-viewer/list-page-controller.js');
+    const { createRuntimeScope } = await import('../modules/runtime-manager.js');
+    global.HTMLElement = class extends EventTarget { dataset = {}; };
+    global.HTMLInputElement = class extends HTMLElement { id = 'phone-generic-list-search'; value = '查询'; };
+    global.document = { activeElement: null };
+    const container = new HTMLElement();
+    const runtime = createRuntimeScope('list-search-check');
+    let input;
+    container.querySelector = () => input;
+    const emit = (type, isComposing = false) => {
+        // Node 的 EventTarget 没有 DOM 树；把输入框事件派送到它的容器。
+        const event = Object.assign(new Event(type), { isComposing });
+        Object.defineProperty(event, 'target', { value: input });
+        container.dispatchEvent(event);
+    };
     for (const [deleteManageMode, selected, expectedCalls, expectedSelection] of [
         [false, [1, 2], 0, [1, 2]], [true, [], 0, []], [true, [1, 2], 1, [2]],
     ]) {
         let calls = 0;
         const state = { deleteManageMode, selectedDeleteRowIndexes: selected,
             set(patch) { Object.assign(this, patch); } };
-        vm.runInNewContext(applySource + '\napplySearchQuery("查询");', {
-            container: {}, searchInput: {}, document: { activeElement: null },
-            getGenericListControllerContext: () => ({ state }),
-            normalizeRowIndexes: values => [...new Set(values)].sort((a, b) => a - b),
-            getVisibleDeleteRowIndexesFromContext: () => { calls += 1; return [2]; },
-        });
-        assert.equal(calls, expectedCalls, '仅删除模式有选中项时计算候选');
-        assert.deepEqual(Array.from(state.selectedDeleteRowIndexes), expectedSelection);
+        input = new HTMLInputElement();
+        bindGenericListPageController({ container, state, runtime, getVisibleDeleteRowIndexes: () => { calls++; return [2]; } });
+        emit('input', true);
+        assert.equal(state.listSearchQuery, undefined, '浏览器标记组合输入时不筛选');
+        emit('compositionstart'); emit('input');
+        assert.equal(state.listSearchQuery, undefined, '中文候选未确认时不筛选');
+        emit('compositionend');
         assert.equal(state.listSearchQuery, '查询');
+        assert.equal(document.activeElement, null, '未聚焦的输入不抢焦点');
+        assert.equal(calls, expectedCalls, '仅删除模式有选中项时计算候选');
+        assert.deepEqual(state.selectedDeleteRowIndexes, expectedSelection);
+        assert.equal(getEventListeners(input, 'input').length, 0, '换框不留下独立的输入监听');
     }
+    document.activeElement = input;
+    input.selectionStart = input.selectionEnd = 1;
+    input.setSelectionRange = () => assert.fail('光标未变时不重设选区');
+    emit('input');
+    for (const type of ['compositionstart', 'compositionend', 'input']) {
+        assert.equal(getEventListeners(container, type).length, 1, '换框不重复绑定');
+    }
+    runtime.dispose();
+    assert.equal(getEventListeners(container, 'input').length, 0, '离开查看器后解绑');
 
     const results = [];
-
-    check(results, 'controller', '继续暴露 bindGenericListPageController()', has(contents.controller, 'export function bindGenericListPageController('));
-    check(results, 'controller', '搜索输入更新前记录 active 状态', has(contents.controller, 'const searchWasActive = document.activeElement === searchInput;'));
-    check(results, 'controller', '搜索输入在未激活时不再强制恢复选区', has(contents.controller, 'if (!searchWasActive) return;'));
-    check(results, 'controller', '搜索输入在选区已同步时不再重复恢复', has(contents.controller, 'const selectionAlreadySynced = document.activeElement === nextInput'));
-    check(results, 'controller', '搜索输入仅在不同步时调用 restoreSearchSelection()', has(contents.controller, 'if (!selectionAlreadySynced) {'));
-    check(results, 'controller', '已移除状态更新后无条件 restoreSearchSelection() 的旧写法', !/state\.set\('listSearchQuery', nextValue\);\s*restoreSearchSelection\(container, selectionStart, selectionEnd\);/m.test(contents.controller));
     check(results, 'controller', 'clear-search 继续显式恢复到输入起点', has(contents.controller, "restoreSearchSelection(container, 0, 0);"));
     check(results, 'controller', '删除链路已移除 updateDeleteManageRowUi() 旁路函数', !has(contents.controller, 'function updateDeleteManageRowUi(container) {'));
     check(results, 'controller', '删除链路不再直接调用 updateDeleteManageRowUi()', !has(contents.controller, 'updateDeleteManageRowUi(container);'));
@@ -81,9 +112,6 @@ function main() {
         && has(contents.renderer, 'container.innerHTML = nextRegionHtml.getFullPageHtml();')
         && !has(contents.renderer, 'rawData: getTableData()'));
     check(results, 'renderer', 'renderer 使用审核 store 单次轻量读取当前表更新集合', has(contents.renderer, 'getUpdatedRowsForSheet(sheetKey, { includeChanges: false })') && !has(contents.renderer, 'hasReviewUpdatesForRow(sheetKey'));
-    check(results, 'renderer', 'renderer 在搜索前应用只看本楼更新过滤', has(contents.renderer, 'const reviewFilteredRows = onlyShowReviewUpdates') && contents.renderer.indexOf('const reviewFilteredRows = onlyShowReviewUpdates') < contents.renderer.indexOf('const filteredRows = searchQueryLower'));
-    check(results, 'renderer', 'renderer 审核过滤优先 rowId 并仅在无 rowId 时回退 rowIndex', has(contents.renderer, 'const normalizedReviewRowId = String(reviewRowId || \'\').trim();') && has(contents.renderer, 'const reviewUpdated = normalizedReviewRowId') && has(contents.renderer, '? reviewRowIds.has(normalizedReviewRowId)') && has(contents.renderer, ': reviewRowIndexes.has(Number(rowIndex));'));
-    check(results, 'renderer', 'renderer 审核过滤不允许 rowId 与 rowIndex 并列 OR 判定', !has(contents.renderer, 'reviewRowIds.has(String(reviewRowId)))\n            || reviewRowIndexes.has(Number(rowIndex))'));
     check(results, 'renderer', 'renderer 将只看本楼更新纳入 toolbar actions/info/content/nav patch', has(contents.renderer, "changedKeySet.has('onlyShowReviewUpdates')") && has(contents.renderer, 'updateToolbarActions') && has(contents.renderer, 'updateToolbarInfo') && has(contents.renderer, 'updateContent'));
 
     check(results, 'template', '模板继续提供搜索 region', has(contents.template, 'data-generic-toolbar-region="search"'));
@@ -94,7 +122,9 @@ function main() {
     check(results, 'template', '模板提供只看本楼更新按钮与 aria-pressed', has(contents.template, 'data-action="toggle-review-updates-only"') && has(contents.template, 'aria-pressed="${onlyShowReviewUpdates ? \'true\' : \'false\'}"'));
     check(results, 'template', '模板允许已开启的本楼更新过滤被关闭', has(contents.template, "${!onlyShowReviewUpdates && reviewCount <= 0 ? 'disabled' : ''}"));
     check(results, 'template', '模板 review-only 空态提供显示全部动作', has(contents.template, "emptyAction = 'toggle-review-updates-only';") && has(contents.template, "emptyActionType = 'show-all';"));
-    check(results, 'template', '模板把 review 过滤状态传入 toolbar 和 content', has(contents.template, 'onlyShowReviewUpdates,') && has(contents.template, 'reviewUpdatedRowCount,'));
+    const { buildGenericListPageHtml } = await import('../modules/table-viewer/list-page-template.js');
+    const reviewPage = buildGenericListPageHtml({ genericStylePayload: {}, totalRowCount: 2, onlyShowReviewUpdates: true, reviewUpdatedRowCount: 0 });
+    check(results, 'template', '模板把 review 过滤状态传入 toolbar 和 content', has(reviewPage, '本楼更新 0') && has(reviewPage, 'data-empty-action="show-all"'));
 
     check(results, 'runtime', 'runtime 继续维护 LIST_STATE_REFRESH_KEYS', has(contents.runtime, 'const LIST_STATE_REFRESH_KEYS = new Set(['));
     check(results, 'runtime', 'runtime 继续对 listSearchQuery 触发局部刷新', has(contents.runtime, "'listSearchQuery'"));
@@ -124,4 +154,4 @@ function main() {
     }
 }
 
-main();
+main().catch(error => { console.error(error); process.exitCode = 1; });

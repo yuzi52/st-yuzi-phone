@@ -90,10 +90,9 @@ function buildThemeSectionHtml({ phoneThemeMode, homeAppLabelColorMode }) {
             </select>
         </section>
         <section class="phone-ios-group">
-            <button type="button" class="phone-ios-row is-action" id="phone-upload-bg">${t`上传背景图`}</button>
-            <button type="button" class="phone-ios-row is-action is-danger" id="phone-clear-bg" aria-haspopup="dialog">${t`清除背景`}</button>
+            <button type="button" class="phone-ios-row is-action" id="phone-upload-bg">${t`更换首页壁纸`}</button>
+            <button type="button" class="phone-ios-row is-action is-danger" id="phone-clear-bg" aria-haspopup="dialog">${t`清除壁纸`}</button>
         </section>
-        <p class="phone-ios-group-footer">${t("上传的图片会作为首页壁纸显示。")}</p>
     `;
 }
 
@@ -156,9 +155,9 @@ function buildFontSectionHtml(fontLibrary) {
                     <input type="text" id="phone-font-url-family" class="phone-ios-inline-input" placeholder="${t`例如：寒蝉全圆体`}">
                 </label>
                 <button type="button" class="phone-ios-row is-action" id="phone-import-font-url-btn">${t`保存网络字体`}</button>
+                <p class="phone-ios-group-footer">${t`仅支持 HTTPS 字体 CSS 地址，需联网加载。`}</p>
             </details>
         </section>
-        <p class="phone-ios-group-footer">${t`仅支持 HTTPS 字体 CSS 地址，需联网加载。`}</p>
     `;
 }
 

@@ -310,6 +310,25 @@ export function createDdlFieldMetadata(options = {}) {
     };
 }
 
+// 新增和编辑优先用已有列映射；没有映射时才补读一次当前表。
+export function resolveDdlFieldMetadata({ ddlFieldMetadata, sheetKey, headers, rawHeaders, getTableData, onReadError }) {
+    const fields = ddlFieldMetadata?.byRawIndex;
+    if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) return ddlFieldMetadata;
+
+    const key = toSafeString(sheetKey).trim();
+    let rawData;
+    if (key && typeof getTableData === 'function') {
+        try {
+            rawData = getTableData();
+        } catch (error) {
+            onReadError?.(error);
+        }
+    }
+    const ddl = String(rawData?.[key]?.sourceData?.ddl || '');
+    if (!ddl.trim() && ddlFieldMetadata) return ddlFieldMetadata;
+    return createDdlFieldMetadata({ ddl, headers, rawHeaders });
+}
+
 export function getDdlFieldMetadataForIndex(ddlFieldMetadata, rawColIndex) {
     const idx = Number(rawColIndex);
     if (!ddlFieldMetadata || !Number.isInteger(idx) || idx < 0) return null;

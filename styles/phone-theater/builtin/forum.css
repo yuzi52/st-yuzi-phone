@@ -301,18 +301,32 @@
 .yuzi-theater-forum-bottom-item {
   display: grid;
   place-items: center;
-  gap: 1px;
+  align-content: center;
+  gap: var(--yuzi-theater-forum-bar-label-gap);
   height: 100%;
   padding: 3px 0;
   border: 0;
   background: transparent;
   color: var(--yuzi-phone-theater-muted);
-  font-size: calc(9px * var(--yuzi-phone-readable-text-scale,1));
+}
+.yuzi-theater-forum-bottom-item > svg + span,
+.yuzi-theater-forum-social-button > span {
+  font-size: calc(var(--yuzi-theater-forum-bar-label-size) * var(--yuzi-phone-readable-text-scale, 1));
+  font-weight: var(--yuzi-phone-nav-title-font-weight);
+  line-height: var(--yuzi-theater-forum-bar-label-line-height);
+  white-space: nowrap;
 }
 .yuzi-theater-forum-bottom-item.is-active {
   color: var(--yuzi-phone-theater-ink);
 }
-.yuzi-theater-forum-bottom-item svg {
+.yuzi-theater-forum-bottom-item.is-active > svg + span {
+  font-weight: var(--yuzi-theater-forum-bar-active-label-weight);
+}
+.yuzi-theater-forum-bottom-item > svg {
+  width: var(--yuzi-theater-forum-nav-icon-size);
+  height: var(--yuzi-theater-forum-nav-icon-size);
+}
+.yuzi-theater-forum-add svg {
   width: 18px;
   height: 18px;
 }
@@ -477,17 +491,17 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: var(--yuzi-theater-forum-bar-label-gap);
   padding: 1px 2px;
   border: 0;
   background: transparent;
   color: var(--yuzi-phone-theater-ink);
-  font-size: calc(9px * var(--yuzi-phone-readable-text-scale,1));
   cursor: pointer;
 }
-.yuzi-theater-forum-social-button svg {
-  width: 19px;
-  height: 19px;
+.yuzi-theater-forum-social-button > svg {
+  flex: none;
+  width: var(--yuzi-theater-forum-social-icon-size);
+  height: var(--yuzi-theater-forum-social-icon-size);
 }
 .yuzi-theater-forum-social-button.is-active[data-detail-action=like] {
   color: #e94b66;

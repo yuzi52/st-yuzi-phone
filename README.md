@@ -1,6 +1,6 @@
 # 📱 Yuzi Phone 玉子手机
 
-SillyTavern 独立手机扩展，提供手机主屏、QQ 实时聊天、通用表格、Theater 小剧场、世界书工作台与设置管理能力。
+SillyTavern 独立手机扩展，提供手机主屏、QQ 实时聊天、通用表格、Theater 小剧场与设置管理。
 
 ## 功能
 
@@ -8,28 +8,17 @@ SillyTavern 独立手机扩展，提供手机主屏、QQ 实时聊天、通用�
 - 🏠 主屏与 App：提供主屏入口、表格查看与设置页面
 - 💬 QQ：独立会话、联系人和消息存储，使用用户配置的 OpenAI 兼容接口
 - 🔐 API 预设：QQ 密钥不以明文字段保存在常规预设记录中
-- 📚 世界书工作台：选择手机系统读取的世界书和条目
+- 📚 读取世界书：在小手机「设置 → 读取世界书」选择 QQ 提示词可读取的角色世界书条目
 - 🖼️ QQ 媒体消息：图片、语音、表情和转账属于 QQ 自己的数据模型
 - 🎨 表格与场景美化：通用表模板与 Theater scene 各自渲染
 - ⚙️ 数据与设置：支持数据库表格、外观和独立本地存储
 
 ## 开发与发布
 
-本扩展是 SillyTavern 原生第三方扩展，`manifest.json` 实际加载 `dist/yuzi-phone.bundle.js` 与 `dist/yuzi-phone.bundle.css`。源码入口是 `index.js` 与 `style.css`，构建规则见 `BUILD.md`。
+源码入口是 `index.js` 和 `style.css`。酒馆按 `manifest.json` 加载构建后的 `dist/yuzi-phone.bundle.js` 和 `dist/yuzi-phone.bundle.css`。
 
-发布前必须执行：
-
-```cmd
-npm run lint
-npm run check:ci
-npm run build
-```
-
-`check:ci` 与 `check` 运行同一套检查，只额外防止没有发现检查脚本时空跑成功；发布流程运行一次 `check:ci` 即可。
-
-`dist/` 必须提交；SillyTavern `auto_update` 只拉取仓库内容，不会替用户执行构建。表格模板事实源位于 `tables/sources/`，正式表源为 `小剧场2.1` 与 `纪要`，`恋爱特化参考` 是参考源；修改表源时，先用 `tables:build` 更新 `tables/generated/`，再运行 `tables:check` 校验，随后执行上述检查与构建。
-
-脚本版 loader 互斥与 `window.__YUZI_PHONE_INSTANCE__` singleton guard 由 `scripts/check-script-loader-contract.cjs` 检查；版本字段由 `scripts/check-extension-version-contract.cjs` 检查；表源边界由 `scripts/check-table-sources-contract.cjs` 检查。release/dist 交付通过构建、CI 的产物与提交状态检查，以及发布前人工验收确认。
+- [表格显示：按问题找源码](./docs/README.md#表格显示按问题找源码)：排查手机列表或酒馆底部面板。
+- [构建与发布](./BUILD.md)：查看开发命令、表格模板生成步骤和发布时要提交的产物。
 
 ## 更新日志
 

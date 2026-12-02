@@ -3,6 +3,7 @@ import { getSheetKeys, getTableData } from '../phone-core/data-api.js';
 import { resolveTableViewerContext } from '../table-viewer/context.js';
 import { escapeHtml as html, escapeHtmlAttr as attr } from '../utils/dom-escape.js';
 import { shouldHideLeadingPlaceholderColumn, shouldSkipAutoManagedColumn } from '../utils/table-column-metadata.js';
+import { createDdlFieldMetadata, getDdlFieldMetadataForIndex } from '../table-viewer/ddl-field-metadata.js';
 import { buildDetailEditControlHtml } from '../table-viewer/detail-edit-field.js';
 import { detectGenericTemplateForTable } from '../phone-beautify-templates/matcher.js';
 import { createGenericTemplateStylePayload } from '../table-viewer/generic-style-payload.js';
@@ -37,6 +38,7 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
     const entries = rows.map((row, index) => ({ row: Array.isArray(row) ? row : [], index }));
     if (descending) entries.reverse();
     if (editor?.active) {
+        const ddlFieldMetadata = createDdlFieldMetadata({ ddl: context.sheet.sourceData?.ddl, headers, rawHeaders });
         const style = createGenericTemplateStylePayload(detectGenericTemplateForTable({ sheetKey: key, tableName, headers }), 'detail');
         const cards = entries.map(({ row, index }) => `
             <article class="yuzi-bottom-card yuzi-bottom-edit-card phone-generic-root ${style.className || 'phone-generic-template-scope'}" ${style.dataAttrs} style="${style.styleAttr}" data-sheet="${attr(key)}" data-row-index="${index}" data-row="${attr(String(row[0] ?? index))}">
@@ -46,7 +48,11 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
                         if (shouldSkipAutoManagedColumn({ headers, rawHeaders, row, colIndex: col, hideLeadingPlaceholder: shouldHideLeadingPlaceholderColumn(rawHeaders, row) })) return '';
                         return `<div class="phone-row-detail-kv phone-generic-slot-detail-field">
                             <div class="phone-generic-field-header"><span class="phone-row-detail-key">${html(header)}</span></div>
-                            ${buildDetailEditControlHtml({ key: header, value: editor.value(key, index, col, row[col]), rawColIndex: col, isLocked: editor.saving })}
+                            ${buildDetailEditControlHtml({
+                                key: header, value: editor.value(key, index, col, row[col]), rawColIndex: col,
+                                fieldMetadata: getDdlFieldMetadataForIndex(ddlFieldMetadata, col),
+                                isLocked: editor.saving,
+                            })}
                         </div>`;
                     }).join('')}
                 </div>

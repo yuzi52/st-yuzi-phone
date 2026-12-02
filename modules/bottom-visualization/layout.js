@@ -2,7 +2,7 @@ import { savePhoneSetting, getPhoneSettings } from '../settings.js';
 import { isManagedTauriTavernChatSurface } from '../integration/tauritavern-chat-surface.js';
 
 // 导航与覆盖面板分开：flow 导航留在文档流，面板永远不参与聊天高度。
-export function createBottomLayout(scope, root, close, refreshRegion) {
+export function createBottomLayout(scope, root, close, resizeEditFields) {
     const edgeBackground = root.querySelector('.yuzi-bottom-edge-background');
     const panel = root.querySelector('.yuzi-bottom-panel');
     const dock = root.querySelector('.yuzi-bottom-dock');
@@ -18,13 +18,14 @@ export function createBottomLayout(scope, root, close, refreshRegion) {
         set(node, 'left', `${x}px`); set(node, 'top', `${y}px`);
         set(node, 'width', `${Math.max(0, w)}px`); set(node, 'height', `${Math.max(0, h)}px`);
     };
-    function region() {
-        const layoutConfig = resolveLayoutConfig(config);
+    function resolveRegion(layoutConfig, shellRect) {
         if (layoutConfig.position === 'edge') return 'edge';
         if (innerWidth < 768) return 'chat';
-        const rect = document.querySelector('#sheld')?.getBoundingClientRect();
-        if (layoutConfig.region === 'side' && (!rect || (layoutConfig.side === 'left' ? rect.left : innerWidth - rect.right) < 220)) return 'chat';
-        return layoutConfig.region;
+        if (layoutConfig.region !== 'side') return layoutConfig.region;
+
+        if (!shellRect) return 'chat';
+        const sideWidth = layoutConfig.side === 'left' ? shellRect.left : innerWidth - shellRect.right;
+        return sideWidth < 220 ? 'chat' : 'side';
     }
     function resolveLayoutConfig(value) {
         if (!value) return value;
@@ -76,9 +77,10 @@ export function createBottomLayout(scope, root, close, refreshRegion) {
         const top = Math.max(view?.offsetTop || 0, document.querySelector('#top-bar')?.getBoundingClientRect().bottom || 0);
         const bottom = (view?.offsetTop || 0) + (view?.height || innerHeight);
         const width = document.documentElement.clientWidth || innerWidth;
-        const rect = (document.querySelector('#sheld') || chat).getBoundingClientRect();
+        const shellRect = document.querySelector('#sheld')?.getBoundingClientRect();
         const chatRect = chat.getBoundingClientRect();
-        const area = region();
+        const rect = shellRect ?? chatRect;
+        const area = resolveRegion(layoutConfig, shellRect);
         const regionChanged = panel.dataset.region && panel.dataset.region !== area;
         data(panel, 'region', area);
         panel.querySelector('[data-action="resize"]')?.toggleAttribute('hidden', area === 'side' || area === 'edge');
@@ -95,8 +97,6 @@ export function createBottomLayout(scope, root, close, refreshRegion) {
             box(edgeBackground, 0, top, width, h);
             box(dock, left ? 0 : width - rail, top, rail, h);
             box(panel, left ? rail : 8, top, width - rail - 8, h);
-            const count = nav.querySelectorAll('[data-sheet]').length;
-            data(dock, 'density', count * 34 > h - 82 ? (count * 28 > h - 82 ? 'tiny' : 'compact') : 'normal');
         } else {
             const composerTop = document.querySelector('#form_sheld')?.getBoundingClientRect().top || chatRect.bottom;
             const base = Math.min(bottom, composerTop, chatRect.bottom);
@@ -134,7 +134,8 @@ export function createBottomLayout(scope, root, close, refreshRegion) {
             observedMessage = message;
             if (message) resize.observe(message);
         }
-        if (regionChanged) refreshRegion();
+        // 换区后文字可能重新折行，只调整现有编辑框，不重建卡片。
+        if (regionChanged) resizeEditFields();
     }
     function schedule() { if (!pending) { pending = true; scope.requestAnimationFrame(measure); } }
     scope.addEventListener(window, 'resize', schedule);
@@ -180,5 +181,5 @@ export function createBottomLayout(scope, root, close, refreshRegion) {
         event.preventDefault();
         savePhoneSetting('bottomVisualization', { ...config, height: config.height + (event.key === 'ArrowUp' ? 5 : -5) });
     });
-    return { update(value) { config = value; measure(); }, region };
+    return { update(value) { config = value; measure(); } };
 }

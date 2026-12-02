@@ -1,5 +1,19 @@
 # 小手机 UI 变量
 
+## 小剧场广场
+
+内置广场的帖子正文和评论共用 `--yuzi-theater-square-body-size`（14px 基准），随 `--yuzi-phone-readable-text-scale` 缩放；评论行高 `--yuzi-theater-square-comment-line-height` 为 1.65，不同留言之间用 `--yuzi-theater-square-comment-gap` 留出 4px。点赞统计和「说点什么吧...」不消费评论样式。顶栏「更多」与原表编辑复用 `.has-inline-actions` / `.phone-nav-inline-actions`，背景菜单复用 `.phone-ios-group` 和 `.phone-ios-row`。
+
+## 小剧场论坛底栏
+
+列表四个导航图标使用 `--yuzi-theater-forum-nav-icon-size`（22px），详情的点赞、收藏、评论图标使用 `--yuzi-theater-forum-social-icon-size`（21px）。两栏标签和数字共用 `--yuzi-theater-forum-bar-label-size`（12px 基准），跟随 `--yuzi-phone-readable-text-scale`；图文间距、标签行高、当前导航字重分别由 `--yuzi-theater-forum-bar-label-gap`、`--yuzi-theater-forum-bar-label-line-height`、`--yuzi-theater-forum-bar-active-label-weight` 控制。中间「＋」和详情「说点什么」不使用这组样式，底栏高度、热区与 Home 留白保持原布局。
+
+## 小剧场直播概述
+
+无背景图时，`.yuzi-theater-live-stage-summary` 在标题下方显示「本场剧情」。`.yuzi-theater-live-story-excerpt` 使用 14px 基准和 `--yuzi-theater-live-story-line-height`，最多两行。只有实际溢出才显示「全文」；`.yuzi-theater-live-story-reader` 复用 `showSettingsSheet()`，正文按 15px 基准和 `--yuzi-theater-live-reader-line-height` 阅读，两处都跟随手机可读字号。
+
+`--yuzi-theater-live-title-top`、`--yuzi-theater-live-story-start/inset/padding` 保留标题起点和卡片留白。弹幕沿用 `--yuzi-theater-live-chat-height/margin/compact-right` 的原有窗口大小和底边位置，无图且高度紧张时才给概述让位。有背景图时不显示预告或「全文」。
+
 ## 小日历
 
 小日历继续由内置 `calendar` scene 展示「小日历表」的今天至 6 天后窗口，使用 `.phone-theater-calendar-columns` 左窄右宽分栏：左侧 `.phone-theater-calendar-days` 中的日期按钮显示关系、日期、天气图标及休假提示，右侧 `.phone-theater-calendar-detail` 显示事件标题、天气／状态／节日标签与完整正文。页面只使用表内日期，不引入时分、温度或现实日期；缺失日期的入口禁用，不生成占位事件。选中以 `aria-pressed` 和柔和底色表示，不使用装饰描边。
@@ -99,9 +113,15 @@
 
 ## 通用列表操作与 QQ 公共弹层
 
-内置默认列表只显示一行「搜索这张表」，输入框保留「搜索条目」的可访问名称。工具区紧贴记录；整行可点进详情，默认不再重复显示行尾「查看」。其他模板继续使用自己的列表结构选项。
+内置默认表没有记录时，正文只显示「暂无记录」和允许时的「新增第一条记录」。有记录时恢复工具栏和浮动新增入口；搜索或审核筛选为零条仍保留筛选操作。搜索框的占位文字为「搜索这张表」，可访问名称为「搜索条目」。有关键词时，框内右侧显示 ×（清空搜索），不改变筛选或排序。整行可点进详情，不重复显示「查看」。其他模板沿用自己的列表结构选项。
+
+通用表只有实际摘要才渲染 `.phone-generic-list-preview`，无摘要仍可点整行；内置窄屏列表复用公共按钮的 44px 最小热区。默认模板的 640px、420px 断点读取 `yuzi-phone-screen` 实际宽度。详情阅读态可直接选择 `.phone-row-detail-value` 的文字，不进入编辑，也不改变标题栏拖动。
+
+手机「审核」在屏宽 ≤420px 时将修改字段排为字段名、原值、现值，`.tur-field-label` 提供「原／现」文字，长值自然换行，间距使用 `--yuzi-table-review-change-gap`；更宽时保留行内箭头。新增、删除和酒馆底部的审核面板保持原布局。
 
 通用表格列表的新增入口使用 `.phone-entry-fab.phone-list-fab`，右上角 `.phone-generic-manage-menu` 通过公共 `showSettingsActionSheet()` 提供锁定管理和批量删除；管理态隐藏新增入口，标题栏显示 `.phone-generic-manage-done`，删除态显示「全选」「取消选择」「删除 N 条」。既有 `structureOptions.bottomBar.showAdd/showLock/showDelete` 和隐藏操作区设置继续控制入口。
+
+「新增条目」沿用公共居中卡片；点字段名即可聚焦控件，文本框留空，下拉默认显示「请选择」。模板已指定的 `--yuzi-generic-template-modal-*` 颜色优先保留；其余部分跟随当前表格的面板、正文和强调色，无模板时使用小手机主题。输入框与下拉选项共用 `--yuzi-phone-form-*` 表单隔离；只改酒馆主题不会改变它们的配色。作者无需增加字段或动作。
 
 详情页使用同一浮动按钮 `.phone-entry-fab.phone-detail-fab` 进入编辑，整行锁定时禁用；编辑态隐藏铅笔，左侧保留返回，右侧 `.phone-nav-inline-actions.phone-generic-detail-edit-actions` 并排放取消「×」／保存「✓」。图标由 `PHONE_ICONS.editCancel/editSave` 提供，沿用底部可视化的 SVG 路径与手机导航热区；保存使用当前模板的强调色浅底。保存成功退出编辑、失败保留草稿，保存中禁用返回、取消和保存。字段锁定放在右上角公共操作菜单，锁定管理态显示完成。
 
@@ -307,7 +327,7 @@ Dock 仍消费现有四个运行时入口；隐藏可视标签不等于删除名
 | 滑块读数 | `.phone-ios-slider-value` | 滑块旁的定宽数值；消费 `--yuzi-settings-slider-value-width`，拖动时同步更新 |
 | 组合块 | `.phone-ios-icon-grid` + `.phone-ios-icon-cell`（`.is-custom` / `.is-match`）/ `.phone-ios-pack-head` / `.phone-ios-font-preview` / `.phone-ios-usage-bar` | 图标网格、资源卡头、预览块、容量条 |
 | 悬浮按钮预览 | `.phone-toggle-cover-preview` / `.phone-toggle-preview-shell` / `.phone-toggle-preview-button`（`.is-circle` / `.is-rounded` / `.has-cover`） | 控件与按钮页的实时预览；消费 `--yuzi-settings-toggle-preview-*` 与现有 `--yuzi-phone-toggle-preview-size`，配色跟随公共设置主题 |
-| 弹层 | `showSettingsOptionSheet()` / `showSettingsSheet()` / `showSettingsActionSheet()` | 底部单选面板、底部内容面板、底部操作菜单；均挂在手机壳临时层，支持遮罩点击、Esc 关闭与焦点归还 |
+| 弹层 | `showSettingsOptionSheet()` / `showSettingsSheet()` / `showSettingsActionSheet()` | 底部单选面板、底部内容面板、底部操作菜单；默认挂在手机壳临时层；`showSettingsSheet({ container })` 在壳外就地挂载，不占用手机弹层。支持遮罩点击、Esc 关闭与焦点归还 |
 | 确认框 | `showConfirmDialog()` / `showAlertDialog()` | 全局居中确认框；危险操作必须二次确认，默认焦点在「取消」 |
 | 裁剪框 | `openImageCropDialog()`（`pickImageFile` 调用） | 居中卡片弹窗，画布底色 `--yuzi-phone-crop-stage-background` |
 

@@ -868,7 +868,6 @@ export async function insertTableRow(tableName, data, options = {}) {
             );
             const mutation = normalizeInsertMutationResult(rawRowIndex);
             const rowIndex = mutation.rowIndex;
-            const afterSnapshotSummary = readTableSnapshotSummaryFromApi(api, safeTableName, 'insert-row.snapshot-after-error');
             const diagnostics = {
                 tableName: safeTableName,
                 payloadKeys,
@@ -877,7 +876,9 @@ export async function insertTableRow(tableName, data, options = {}) {
                 rawRowIndexSummary: summarizeApiResult(rawRowIndex),
                 normalizedRowIndex: rowIndex,
                 beforeSnapshot: beforeSnapshotSummary,
-                afterSnapshot: afterSnapshotSummary,
+                afterSnapshot: mutation.ok
+                    ? null
+                    : readTableSnapshotSummaryFromApi(api, safeTableName, 'insert-row.snapshot-after-error'),
                 refreshed: mutation.ok,
             };
 

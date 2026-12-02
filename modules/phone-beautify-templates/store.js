@@ -82,7 +82,6 @@ export function saveTemplateStore(nextStore) {
     return normalized;
 }
 
-export function readTemplateStore() {
-    const raw = getPhoneSettings()?.[PHONE_BEAUTIFY_STORE_KEY];
-    return normalizeTemplateStore(raw);
+export function readTemplateStore(settings = getPhoneSettings()) {
+    return normalizeTemplateStore(settings?.[PHONE_BEAUTIFY_STORE_KEY]);
 }

@@ -71,9 +71,10 @@ export function createBuiltinImageController(options) {
     }
     function mount() {
         if (!active()) return;
-        const snapshot = options.getSnapshot();
+        let snapshot;
         let identityCountsByFields;
         root.querySelectorAll('[data-image-canvas]').forEach(frame => {
+            snapshot ??= options.getSnapshot();
             const record = snapshot.records[Number(frame.dataset.recordIndex)];
             if (!record) return;
             const canvas = getBuiltinImageCanvases(snapshot, record).find(item => item.canvas === frame.dataset.imageCanvas);
@@ -139,7 +140,7 @@ export function createBuiltinImageController(options) {
             image.addEventListener('click', event => { if(!frame.closest('[data-post-index]')) view(event); }, {signal:frameSignal});
             image.addEventListener('keydown', event => { if(event.key === 'Enter' && !frame.closest('[data-post-index]')) view(event); }, {signal:frameSignal});
         });
-        repaint();
+        repaint(); // 没有画布时也要清理已经移出页面的绑定。
     }
     const unsubscribe = service.subscribe(detail => {
         if (!active()) return;

@@ -1,4 +1,5 @@
 import { getAppearanceIconDisplayName } from './icon-slots.js';
+import { normalizeHiddenTableApps } from '../../../phone-home/home-data.js';
 import { t } from '../../../i18n/index.js';
 import { getTableData } from '../../../phone-core/data-api.js';
 import {
@@ -11,16 +12,6 @@ import { showToast } from '../../ui/toast.js';
 import { collectAppearanceIconSlots } from './icon-slots.js';
 
 const logger = Logger.withScope({ scope: 'settings-app/services/appearance-settings/visibility-settings', feature: 'settings-app' });
-
-function normalizeHiddenTableApps(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    const map = {};
-    Object.entries(raw).forEach(([key, value]) => {
-        if (!key) return;
-        if (value) map[key] = true;
-    });
-    return map;
-}
 
 export function setupAppearanceToggles(container) {
     const badgeToggle = container.querySelector('#phone-hide-table-count-badge');

@@ -50,7 +50,7 @@ function createNewMapping(table, existingMappings = []) {
         sheetKey: asId(table?.sheetKey),
         tableNameSnapshot: asText(table?.tableName || table?.name).trim(),
         enabled: false,
-        rules: [],
+        rules: [createNewRule('table_rule')],
     };
 }
 
@@ -152,6 +152,8 @@ export function createTableContentReplacementPage(ctx) {
         if (!isActive()) return;
         detachEvents();
         ctx.container.innerHTML = buildTableContentReplacementPageHtml(buildViewModel());
+        // 这是一次性添加动作，没有当前选项；选第一张表也应触发 change。
+        ctx.container.querySelector('#phone-table-content-replacement-table-select').selectedIndex = -1;
         attachEvents();
     };
 
@@ -209,15 +211,15 @@ export function createTableContentReplacementPage(ctx) {
         if (area) area.enabled = enabled === true;
     };
 
-    const addTable = () => {
-        const select = ctx.container.querySelector('#phone-table-content-replacement-table-select');
-        const sheetKey = asId(select?.value);
-        if (!sheetKey) return;
+    const addTable = (sheetKey) => {
+        if (!sheetKey || state.busy) return;
         if (state.draft.tableRules.some(area => asId(area?.sheetKey) === sheetKey)) return;
         const table = state.tables.find(item => asId(item?.sheetKey) === sheetKey);
-        if (!table) return;
-        state.draft.tableRules.push(createNewMapping(table, state.draft.tableRules));
-        repaint();
+        if (!table || asId(table.status || 'available') !== 'available') return;
+        const mapping = createNewMapping(table, state.draft.tableRules);
+        state.draft.tableRules.push(mapping);
+        ctx.render();
+        ctx.container.querySelector(`#phone-table-content-replacement-mapping-enabled-${CSS.escape(mapping.mappingId)}`)?.focus();
     };
 
     const saveArea = async (kind, mappingId = '') => {
@@ -290,8 +292,8 @@ export function createTableContentReplacementPage(ctx) {
         if (!area) return;
         showConfirmDialog(
             ctx.container,
-            t("删除单表替换区域？"),
-            t`将删除“${asText(area.tableNameSnapshot).trim() || asId(area.sheetKey) || t("此表")}”的替换配置，不会回滚已经写入表格的数据。`,
+            t("移除这张表的替换规则？"),
+            t`将移除“${asText(area.tableNameSnapshot).trim() || asId(area.sheetKey) || t("此表")}”的规则。已经替换的文字不会还原。`,
             async () => {
                 if (!isActive() || state.busy) return;
                 const nextDraft = cloneConfig(state.draft);
@@ -355,7 +357,6 @@ export function createTableContentReplacementPage(ctx) {
         if (action === 'delete-rule') return deleteRule(scope, mappingId, ruleId);
         if (action === 'move-rule-up') return moveRule(scope, mappingId, ruleId, 'up');
         if (action === 'move-rule-down') return moveRule(scope, mappingId, ruleId, 'down');
-        if (action === 'add-table') return addTable();
         if (action === 'delete-table') return deleteTable(mappingId);
         if (action === 'save-global') return requestSave('global', '');
         if (action === 'save-table') return requestSave('table', mappingId);
@@ -378,10 +379,7 @@ export function createTableContentReplacementPage(ctx) {
     const handleChange = (event) => {
         const target = event?.target;
         if (!target || typeof target.closest !== 'function') return;
-        if (target.id === 'phone-table-content-replacement-table-select') {
-            const button = ctx.container.querySelector('[data-action="add-table"]');
-            if (button) button.disabled = state.busy || !target.value;
-        }
+        if (target.id === 'phone-table-content-replacement-table-select') return addTable(asId(target.value));
         const action = asId(target.dataset?.action);
         if (action === 'toggle-global') toggleArea('global', '', target.checked === true);
         if (action === 'toggle-table') toggleArea('table', asId(target.dataset?.mappingId), target.checked === true);

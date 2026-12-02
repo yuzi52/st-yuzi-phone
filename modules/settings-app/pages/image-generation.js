@@ -671,7 +671,7 @@ export function buildImageGenerationPageHtml(viewModel = {}) {
                 : ''}
             <div class="phone-ios-row phone-image-generation-test-action-row">
                 <button type="button" class="phone-ios-mini-btn phone-image-generation-test-generate"
-                    id="phone-image-generation-test-generate" ${testInput.generating ? 'disabled' : ''}>${testInput.generating ? t("生成中…") : t("测试生成")}</button>
+                    id="phone-image-generation-test-generate" ${testInput.generating ? 'disabled' : ''}>${testInput.generating ? t("生成中…") : t("生成并保存测试图")}</button>
                 <span id="phone-image-generation-test-status" class="phone-image-generation-test-status">${escapeHtml(testInput.statusText)}</span>
             </div>
             <div id="phone-image-generation-test-preview" class="phone-ios-row is-block phone-image-generation-test-preview"
@@ -1126,7 +1126,7 @@ function createImageGenerationPageSession(ctx) {
         const button = ctx.container.querySelector('#phone-image-generation-test-generate');
         if (button) {
             button.disabled = generating;
-            button.textContent = generating ? t("生成中…") : t("测试生成");
+            button.textContent = generating ? t("生成中…") : t("生成并保存测试图");
         }
         const status = ctx.container.querySelector('#phone-image-generation-test-status');
         if (status) status.textContent = state.testInput.statusText;

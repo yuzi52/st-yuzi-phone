@@ -2,6 +2,7 @@ import { t } from '../i18n/index.js';
 import { Logger } from '../error-handler.js';
 import { createGenericTemplateStylePayload } from './generic-style-payload.js';
 import {
+    isBuiltinGenericList,
     buildGenericListPageHtml,
     buildGenericListNavHtml,
     buildGenericListToolbarHtml,
@@ -128,10 +129,12 @@ function buildGenericListPageViewModel(options = {}) {
             navigationContext,
         },
     );
+    const compactList = isBuiltinGenericList(genericStylePayload);
+    const emptyBuiltinTable = compactList && totalRowCount === 0;
     const toolbarOptions = genericStylePayload.structureOptions?.toolbar || {};
     const listItemOptions = genericStylePayload.structureOptions?.listItem || {};
     const bottomBarOptions = genericStylePayload.structureOptions?.bottomBar || {};
-    const showSearch = toolbarOptions.showSearch !== false;
+    const showSearch = !emptyBuiltinTable && toolbarOptions.showSearch !== false;
     const showResultCount = toolbarOptions.showResultCount !== false;
     const showListIndex = listItemOptions.showIndex !== false;
     const showListStatus = listItemOptions.showStatus !== false;
@@ -148,25 +151,25 @@ function buildGenericListPageViewModel(options = {}) {
         state.deleteManageMode && deletingAny && 'busy',
     ].filter(Boolean).join(' ');
     const showAddAction = bottomBarOptions.showAdd !== false;
-    const showLockAction = bottomBarOptions.showLock !== false;
-    const showDeleteAction = bottomBarOptions.showDelete !== false;
+    const showLockAction = !emptyBuiltinTable && bottomBarOptions.showLock !== false;
+    const showDeleteAction = !emptyBuiltinTable && bottomBarOptions.showDelete !== false;
     const onlyShowReviewUpdates = !!state.onlyShowReviewUpdates;
     const reviewRows = getUpdatedRowsForSheet(sheetKey, { includeChanges: false });
     const reviewRowIndexes = reviewRows.rowIndexes instanceof Set ? reviewRows.rowIndexes : new Set();
     const reviewRowIds = reviewRows.rowIds instanceof Set ? reviewRows.rowIds : new Set();
     const reviewRowIdColumnIndex = resolveReviewRowIdColumnIndex(headers, rawHeaders);
 
+    const filteredRows = [];
     let reviewUpdatedRowCount = 0;
-    const rowViewModels = rows.map((row, rowIndex) => {
+    rows.forEach((row, rowIndex) => {
         const reviewRowId = Array.isArray(row) && reviewRowIdColumnIndex >= 0 && reviewRowIdColumnIndex < row.length
             ? normalizeCellDisplayValue(row[reviewRowIdColumnIndex])
             : '';
-        const normalizedReviewRowId = String(reviewRowId || '').trim();
-        const reviewUpdated = normalizedReviewRowId
-            ? reviewRowIds.has(normalizedReviewRowId)
-            : reviewRowIndexes.has(Number(rowIndex));
+        const reviewUpdated = reviewRowId ? reviewRowIds.has(reviewRowId) : reviewRowIndexes.has(rowIndex);
         if (reviewUpdated) reviewUpdatedRowCount++;
-        if (onlyShowReviewUpdates && !reviewUpdated && Array.isArray(row)) return null;
+        const hiddenByReview = onlyShowReviewUpdates && !reviewUpdated;
+        // 合法行直接跳过；非数组行仍交给原投影处理，不掩盖数据异常。
+        if (hiddenByReview && Array.isArray(row)) return;
         const rowViewModel = buildRowProjection({
             row,
             rowIndex,
@@ -176,10 +179,10 @@ function buildGenericListPageViewModel(options = {}) {
             fieldBindings: genericStylePayload.fieldBindings,
             rowProjectionCache,
         });
-        if (searchQueryLower && !rowViewModel.searchText.includes(searchQueryLower)) return null;
+        if (hiddenByReview || (searchQueryLower && !rowViewModel.searchText.includes(searchQueryLower))) return;
 
         const deleteSelected = !rowViewModel.rowLocked && selectedDeleteRows?.has(rowIndex) === true;
-        return {
+        filteredRows.push({
             ...rowViewModel,
             reviewRowId,
             reviewUpdated,
@@ -191,7 +194,7 @@ function buildGenericListPageViewModel(options = {}) {
                 rowIndex,
                 rowViewModel.title,
                 rowViewModel.previewText,
-                rowViewModel.nonEmptyCount,
+                compactList ? null : rowViewModel.nonEmptyCount,
                 showListStatus ? rowViewModel.statusText : '',
                 showListStatus ? rowViewModel.statusTone : '',
                 showListTime ? rowViewModel.timeText : '',
@@ -199,24 +202,15 @@ function buildGenericListPageViewModel(options = {}) {
                 deleteSelected,
                 !!state.deleteManageMode && rowIndex === deletingRowIndex,
             ]),
-        };
+        });
     });
-    const reviewFilteredRows = onlyShowReviewUpdates
-        ? rowViewModels.filter((viewModel) => viewModel?.reviewUpdated)
-        : rowViewModels;
-    // 审核过滤已去掉空项；仅搜索时才需要单独收拢命中行。
-    const filteredRows = searchQueryLower && !onlyShowReviewUpdates
-        ? rowViewModels.filter(Boolean)
-        : reviewFilteredRows;
-    const orderedFilteredRows = state.listSortDescending
-        ? [...filteredRows].reverse()
-        : filteredRows;
+    if (state.listSortDescending) filteredRows.reverse();
 
     const visibleCount = filteredRows.length;
     const selectableDeleteRowIndexes = [];
     let selectedDeleteCount = 0;
     if (state.deleteManageMode) {
-        for (const row of orderedFilteredRows) {
+        for (const row of filteredRows) {
             if (row.rowLocked) continue;
             selectableDeleteRowIndexes.push(row.rowIndex);
             if (row.deleteSelected) selectedDeleteCount++;
@@ -227,8 +221,8 @@ function buildGenericListPageViewModel(options = {}) {
     let emptyStateTitle = t("没有匹配到相关条目");
     let emptyStateDesc = t`试试缩短关键词，或清空当前搜索“${searchQuery}”。`;
     if (totalRowCount === 0) {
-        emptyStateTitle = t("还没有任何条目");
-        emptyStateDesc = t("你可以先创建第一条记录，后续会在这里以结构化列表形式展示。");
+        emptyStateTitle = emptyBuiltinTable ? t("暂无记录") : t("还没有任何条目");
+        emptyStateDesc = emptyBuiltinTable ? '' : t("你可以先创建第一条记录，后续会在这里以结构化列表形式展示。");
     } else if (onlyShowReviewUpdates && reviewUpdatedRowCount === 0) {
         emptyStateTitle = t("本楼没有可审核更新");
         emptyStateDesc = t("审核结果中没有命中这张表的新增或修改行。");
@@ -239,10 +233,11 @@ function buildGenericListPageViewModel(options = {}) {
 
     return {
         genericStylePayload,
+        emptyBuiltinTable,
         searchQuery,
         totalRowCount,
         visibleCount,
-        filteredRows: orderedFilteredRows,
+        filteredRows,
         showSearch,
         showResultCount,
         showListIndex,
@@ -426,7 +421,7 @@ function patchGenericListContentRegion(contentRegion, viewModel, getFallbackHtml
     return patchGenericListRowNodes(list, viewModel);
 }
 
-function resolveGenericListRegionPatchPlan(changedKeys = []) {
+function resolveGenericListRegionPatchPlan(changedKeys, deleteManageMode) {
     if (!Array.isArray(changedKeys) || changedKeys.length === 0) {
         return {
             preserveToolbarSearch: true,
@@ -445,12 +440,12 @@ function resolveGenericListRegionPatchPlan(changedKeys = []) {
         updateNav: changedKeySet.has('deleteManageMode')
             || changedKeySet.has('lockManageMode')
             || changedKeySet.has('deletingRowIndex')
-            || changedKeySet.has('listSearchQuery')
+            || (deleteManageMode && changedKeySet.has('listSearchQuery'))
             || changedKeySet.has('listSortDescending')
             || changedKeySet.has('onlyShowReviewUpdates')
             || changedKeySet.has('lockState')
             || deleteSelectionChanged,
-        updateToolbarActions: changedKeySet.has('listSearchQuery') || changedKeySet.has('listSortDescending') || changedKeySet.has('onlyShowReviewUpdates'),
+        updateToolbarActions: changedKeySet.has('listSortDescending') || changedKeySet.has('onlyShowReviewUpdates'),
         updateToolbarInfo: changedKeySet.has('listSearchQuery') || changedKeySet.has('onlyShowReviewUpdates') || changedKeySet.has('lockManageMode') || changedKeySet.has('deleteManageMode') || deleteSelectionChanged,
         updateContent: changedKeySet.has('listSearchQuery')
             || changedKeySet.has('listSortDescending')
@@ -474,6 +469,8 @@ function patchGenericListRegions(container, regionHtml, options = {}) {
         updateBottomBar = true,
     } = options;
     const root = container.querySelector(GENERIC_LIST_ROOT_SELECTOR);
+    if (!(root instanceof HTMLElement)) return false;
+
     const navRegion = container.querySelector(GENERIC_NAV_REGION_SELECTOR);
     const toolbarRegion = container.querySelector(GENERIC_TOOLBAR_REGION_SELECTOR);
     const toolbarActionsRegion = container.querySelector(GENERIC_TOOLBAR_ACTIONS_REGION_SELECTOR);
@@ -481,7 +478,6 @@ function patchGenericListRegions(container, regionHtml, options = {}) {
     const contentRegion = container.querySelector(GENERIC_CONTENT_REGION_SELECTOR);
     const bottomBarRegion = container.querySelector(GENERIC_BOTTOM_BAR_REGION_SELECTOR);
 
-    if (!(root instanceof HTMLElement)) return false;
     if (!(navRegion instanceof HTMLElement)) return false;
     if (!(toolbarRegion instanceof HTMLElement)) return false;
     if (!(contentRegion instanceof HTMLElement)) return false;
@@ -591,7 +587,6 @@ export function renderGenericListPage(options = {}) {
             insertTableRow,
             getTableData,
             buildMutationDiagnostics,
-            getTableLockState,
             showInlineToast,
             renderKeepScroll,
             refreshListAfterDataMutation,
@@ -602,58 +597,27 @@ export function renderGenericListPage(options = {}) {
     const getVisibleDeleteRowIndexes = (query) => listProjection.read(query).selectableDeleteRowIndexes;
 
     const refreshListRegions = (changedKeys = []) => {
-        state.syncLockState(getTableLockState(sheetKey));
-        const nextViewModel = listProjection.read();
-        const nextRegionHtml = buildGenericListRegionHtml(tableName, nextViewModel);
-        const patchPlan = resolveGenericListRegionPatchPlan(changedKeys);
-        const patched = patchGenericListRegions(container, nextRegionHtml, patchPlan);
-
-        if (!patched) {
-            container.innerHTML = nextRegionHtml.getFullPageHtml();
+        // 本轮更新已同步锁状态时，直接用它绘制；其他刷新仍读取最新锁。
+        if (!changedKeys.includes('lockState')) {
+            state.syncLockState(getTableLockState(sheetKey));
         }
-
-        bindWheelBridge(container);
-
-        bindGenericListPageController({
-            container,
-            state,
-            sheetKey,
-            navigationSheetKey,
-            navigateBack,
-            captureListScroll,
-            render,
-            renderKeepScroll,
-            refreshListRegions,
-            refreshListAfterDataMutation,
-            showAddRowModal: openAddRowModal,
-            deleteRowsFromList,
-            getVisibleDeleteRowIndexes,
-            toggleTableRowLock,
-            getTableLockState,
-            isTableRowLocked,
-            showInlineToast,
-            setSuppressExternalTableUpdate,
-            runtime: viewerRuntime,
-        });
+        renderListRegions(resolveGenericListRegionPatchPlan(changedKeys, state.deleteManageMode));
     };
+
+    function renderListRegions(patchPlan) {
+        const nextRegionHtml = buildGenericListRegionHtml(tableName, listProjection.read());
+        if (!patchGenericListRegions(container, nextRegionHtml, patchPlan)) {
+            container.innerHTML = nextRegionHtml.getFullPageHtml();
+            bindWheelBridge(container);
+        }
+    }
 
     if (typeof setListRefreshHandler === 'function') {
         setListRefreshHandler(refreshListRegions);
     }
 
-    const viewModel = listProjection.read();
-    const regionHtml = buildGenericListRegionHtml(tableName, viewModel);
-    const canPatchExistingList = !!container.querySelector(GENERIC_LIST_ROOT_SELECTOR);
-
-    if (canPatchExistingList && patchGenericListRegions(container, regionHtml, {
-        preserveToolbarSearch: false,
-    })) {
-        bindWheelBridge(container);
-    } else {
-        container.innerHTML = regionHtml.getFullPageHtml();
-        bindWheelBridge(container);
-    }
-
+    renderListRegions({ preserveToolbarSearch: false });
+    // 刷新不会替换容器，委托事件不必重新绑定。
     bindGenericListPageController({
         container,
         state,

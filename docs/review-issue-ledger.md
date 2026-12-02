@@ -6,7 +6,6 @@
 
 - 1.4.0 已完成 P0/P1/P2 工程结构收敛：入口层、Bootstrap 层、Phone Core、Table Viewer、Settings App、Beautify 模板、小剧场 Theater 与发布链路均进入可检查边界。
 - 1.4.2 已完成 P1 架构审计自动化收口：loader singleton guard、Settings flush/panel cleanup、Fusion Object URL、MVU readiness、批量删除 partial failure、详情页外部更新一致性、release/dist 与 table source contract 均有代码或脚本护栏；Phase 7 人工宿主验证尚未在本台账记录为完成。
-- 发布前必须执行 [`npm run check:ci`](../package.json:12)，当前目标是 contract 检查基线为 0 个新增失败。
 - [`dist/yuzi-phone.bundle.js`](../dist/yuzi-phone.bundle.js) 与 [`dist/yuzi-phone.bundle.css`](../dist/yuzi-phone.bundle.css) 是 manifest 实际加载入口，发布时必须随仓库提交。
 
 ## 已归档工程结构修复
@@ -22,12 +21,7 @@
 
 ## 当前验证入口
 
-- [`npm run lint`](../package.json:9)：静态 lint。
-- [`npm run check`](../package.json:11)：普通 contract 检查。
-- [`npm run check:ci`](../package.json:12)：CI 基线检查，发布前必须通过。
-- [`npm run tables:check`](../package.json:15)：校验 [`tables/sources/`](../tables/sources) 与 [`tables/generated/`](../tables/generated) 的 source contract 和新鲜度。
-- [`npm run tables:build`](../package.json:16)：从表源 Markdown 重新生成 generated JSON；修改表源后必须提交相应 generated 产物。
-- [`npm run build`](../package.json:8)：生成 [`dist/`](../dist) 发布产物。
+当前的检查命令和通过条件见[构建说明 → 日常开发](../BUILD.md#日常开发)。
 
 ## 1.4.2 P1 审计收口记录
 

@@ -841,6 +841,10 @@ function planConversationListAnchor({
     });
 }
 
+function messageScrollKeys(root) {
+    return Array.from(root.querySelectorAll('[data-qq-scroll-key]'), node => node.dataset.qqScrollKey);
+}
+
 function conversationListRows(root) {
     if (typeof root?.querySelectorAll !== 'function') return [];
     return [...root.querySelectorAll('[data-qq-conversation-id]')];
@@ -3315,7 +3319,9 @@ export function createQQApp({
             .map(binding => [binding.personId, binding.effectiveVoiceId]));
         if (selectionMode) main.classList.add('is-message-selection-mode');
         const nextState = getMessageState(conversationId);
-        const jumpDelta = countIncomingJumpMessages(nextState.items, new Set(previousState.items.map((message) => message.messageId)), { atBottom });
+        const jumpDelta = atBottom
+            ? 0
+            : countIncomingJumpMessages(nextState.items, previousState.items.map(message => message.messageId));
         if (jumpDelta > 0) {
             jumpCounts.set(conversationId, (jumpCounts.get(conversationId) || 0) + jumpDelta);
         }
@@ -4665,8 +4671,6 @@ export function createQQApp({
         if (disposed || !isCurrent()) { settleReady(false); return; }
         if (!isVisible()) { onDeferredRender(); return; }
         const scrollSnapshot = viewScrollState.capture();
-        let previousScrollKeys = scrollSnapshot?.registrationKey === 'private-chat'
-            ? [...viewport.querySelectorAll('[data-qq-scroll-key]')].map(node => node.dataset.qqScrollKey) : [];
         composerAutoHeight.cancel();
         disposeImageLibraryLazyLoading();
         const token = ++renderEpoch;
@@ -4683,15 +4687,15 @@ export function createQQApp({
         if (!preserveEmoji) closeEmojiPanel({ preserveScroll: false });
         const targetViewKey = requestedViewKey();
         const immediateSnapshot = prepareImmediateView(targetViewKey, scrollSnapshot);
-        if (immediateSnapshot.scrollSnapshot?.registrationKey === 'private-chat') {
-            previousScrollKeys = [...viewport.querySelectorAll('[data-qq-scroll-key]')].map(node => node.dataset.qqScrollKey);
-        }
         let nextScrollSnapshot = immediateSnapshot.scrollSnapshot || (page?.type === 'chat' ? {
             scopeKey: currentScopeKey(),
             viewKey: targetViewKey,
             registrationKey: 'private-chat',
             state: { mode: 'bottom' },
         } : null);
+        const previousScrollKeys = nextScrollSnapshot?.registrationKey === 'private-chat'
+            && nextScrollSnapshot.state?.mode === 'anchor'
+            ? messageScrollKeys(viewport) : null;
         if (nextScrollSnapshot) viewScrollState.restore(nextScrollSnapshot, { token, isCurrent: isActive });
         try {
             const content = await renderPage(token);
@@ -4713,9 +4717,8 @@ export function createQQApp({
                     scrollSnapshot,
                 });
             }
-            if (nextScrollSnapshot?.registrationKey === 'private-chat') {
-                nextScrollSnapshot = reconcileMessageScrollAnchor(nextScrollSnapshot, previousScrollKeys,
-                    [...content.querySelectorAll('[data-qq-scroll-key]')].map(node => node.dataset.qqScrollKey));
+            if (previousScrollKeys) {
+                nextScrollSnapshot = reconcileMessageScrollAnchor(nextScrollSnapshot, previousScrollKeys, messageScrollKeys(content));
             }
             viewport.replaceChildren(content);
             if (!page) viewport.append(makeNav());

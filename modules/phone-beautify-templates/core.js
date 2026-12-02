@@ -39,8 +39,7 @@ export function stripAnnotationStructure(raw) {
 
     const result = {};
     Object.entries(value).forEach(([key, item]) => {
-        const safeKey = String(key || '');
-        if (safeKey.startsWith('_') && ANNOTATION_META_KEYS.has(safeKey)) return;
+        if (key === '__proto__' || ANNOTATION_META_KEYS.has(key)) return;
         result[key] = stripAnnotationStructure(item);
     });
 

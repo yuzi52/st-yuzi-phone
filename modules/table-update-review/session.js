@@ -121,13 +121,13 @@ export function createTableUpdateReviewSession(options = {}) {
         return cloneSessionState(sessionState);
     };
 
-    const applyTableUpdate = (reason = 'table-update', snapshotOverride) => {
+    const applyTableUpdate = (reason = 'table-update', snapshot = readSnapshot) => {
         if (!sessionState.baselineSnapshot || !sessionState.activeFloor || !sessionState.receivingOpen) {
             sessionState = { ...sessionState, lastReason: `skipped:${reason}` };
             return null;
         }
 
-        const latestSnapshot = snapshotOverride === undefined ? readSnapshot() : snapshotOverride;
+        const latestSnapshot = typeof snapshot === 'function' ? snapshot() : snapshot;
         const context = buildReviewContextFingerprint(latestSnapshot);
         if (sessionState.contextFingerprint && context.fingerprint !== sessionState.contextFingerprint) {
             resetReviewSession('context-changed');

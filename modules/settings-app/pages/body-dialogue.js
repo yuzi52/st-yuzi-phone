@@ -1,3 +1,4 @@
+import { t } from '../../i18n/index.js';
 import { escapeHtml as esc, escapeHtmlAttr as attr } from '../../utils/dom-escape.js';
 import { buildSettingsPageFrame } from '../layout/primitives.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
@@ -188,7 +189,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         activeStyleRows = [];
         container.innerHTML = buildSettingsPageFrame({ title: '正文对话气泡', bodyClass: 'phone-app-body phone-settings-scroll phone-ios-grouped-page yuzi-body-settings', bodyHtml: `
             <section class="phone-ios-group"><label class="phone-ios-row"><span class="phone-ios-row-label">启用正文对话气泡</span>${switchControl('enabled', config.enabled, '启用正文对话气泡')}</label>${numberRow('layers')}</section>
-            <p class="phone-ios-group-footer">角色卡主世界书 · D0 · 顺序 999 · 蓝灯</p>
+            <p class="phone-ios-group-footer">${t("开启后，会把对白格式写入当前角色绑定的主世界书。")}</p>
             ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base'))
                 + disclosure('avatar', '头像与姓名', promptEditor('name', 'avatar')
                     + disclosure('emotion', '情绪', promptEditor('emotion', 'emotion'), 'emotion'), 'avatar')
@@ -205,7 +206,8 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             ${section('人物', disclosure('people', '人物管理', ''))}
             <p class="phone-ios-group-footer" data-body-scope></p>
             ${section('美化', '<div class="yuzi-body-preview" data-body-preview></div>' + disclosure('style', '美化参数', style))}
-            ${section('实际注入内容 · 只读', '<pre class="yuzi-body-injection"></pre>')}
+            <section class="phone-ios-group">${disclosure('injection', t("查看写入内容"),
+                `<p class="phone-ios-group-footer">${t("角色卡主世界书 · D0 · 顺序 999 · 蓝灯")}</p><pre class="yuzi-body-injection"></pre>`)}</section>
             <p class="phone-ios-group-footer" data-body-status role="status"></p>
             <section class="phone-ios-group">${action('sync', '重新同步世界书')}</section>${hiddenSelects}` });
         updateStyleRows(); moduleSettings.mount(q('[data-body-module-list]'));

@@ -4,53 +4,29 @@
 
 ## 1. 事实源与生成物
 
-当前参与 CI freshness 的正式事实源是：
+日常只改 `tables/sources/小剧场2.1/` 和 `tables/sources/纪要/` 里的 Markdown。`tables/generated/` 下的同名 JSON 由表源生成，手工修改会在下次生成时被覆盖。
 
-```text
-docs/reference/小剧场2.1.json  --首次拆分-->  tables/sources/小剧场2.1/*.md
-tables/sources/小剧场2.1/*.md  --校验/合成/深比较-->  tables/generated/小剧场2.1.json
-tables/sources/纪要/*.md       --校验/合成/深比较-->  tables/generated/纪要.json
-```
-
-当前参考事实源是 `tables/sources/恋爱特化参考/*.md`。它用于格式参考和后续扩展，不参与 generated freshness，也不应提交同名 `tables/generated/恋爱特化参考.json`；若要发布它，必须先加入 `scripts/check-table-sources-contract.cjs` 的 `FORMAL_TABLE_SOURCES`。
-
-维护规则：
-
-- `tables/sources/小剧场2.1/*.md` 与 `tables/sources/纪要/*.md` 是当前正式人工编辑事实源。
-- `tables/generated/小剧场2.1.json` 与 `tables/generated/纪要.json` 是正式合成产物，contract 会临时 build 后与 committed JSON 深比较。
-- `tables/sources/恋爱特化参考/*.md` 是参考事实源，不参与 generated/CI freshness。
-- 第一阶段不自动覆盖 `docs/reference/小剧场2.1.json`。
-- 不要手工编辑 generated JSON 后再期待变更保留；下一次 `tables:build` 会重新生成它。
+`tables/sources/恋爱特化参考/` 只作参考，不生成或提交同名 JSON。要正式发布它，先将它加入 `scripts/check-table-sources-contract.cjs` 的 `FORMAL_TABLE_SOURCES`。
 
 ## 2. 命令
 
-首次或强制重新拆分：
+**日常改表**：改完 Markdown 后，在扩展根目录依次校验表源、重新生成 JSON、检查生成结果。各命令的范围见[构建说明](../../BUILD.md#日常开发)。
 
-```bash
-node scripts/table-source.cjs split docs/reference/小剧场2.1.json tables/sources/小剧场2.1 --force
-```
-
-日常校验：
-
-```bash
+```sh
 npm run tables:check
-```
-
-合成 JSON：
-
-```bash
 npm run tables:build
+npm run check
 ```
 
-该命令会重建当前正式事实源对应的 `tables/generated/*.json`。
+**首次导入已有 JSON**（日常维护不用做）：准备自己的 chatSheets JSON 和一个空目录，将示例中的路径换成实际路径。
 
-无损往返验证：
-
-```bash
-node scripts/table-source.cjs roundtrip docs/reference/小剧场2.1.json
+```sh
+node scripts/table-source.cjs split "原始表格.json" "新表源目录"
 ```
 
-注意：`npm run tables:split` 默认不带 `--force`。如果目标目录已有 `.md` 文件，它会失败并提示手动确认覆盖，避免把人工修改一键抹掉。
+如需确认拆分后能无损合成，运行 `node scripts/table-source.cjs roundtrip "原始表格.json"`。目标目录已有 Markdown 时，`split` 默认拒绝写入；`--force` 会先删除目标目录中的 Markdown。
+
+旧快捷命令 `npm run tables:split` 使用固定的原始 JSON 路径，仓库不再附带该文件；导入自己的文件用上面的 `split` 命令。
 
 ## 3. 文件布局
 

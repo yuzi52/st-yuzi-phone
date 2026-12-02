@@ -709,6 +709,30 @@
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
+.phone-generic-root .phone-generic-search-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.phone-generic-root .phone-generic-search-field > * {
+    grid-area: 1 / 1;
+}
+
+.phone-generic-root .phone-generic-search-input:not(:placeholder-shown) {
+    padding-inline-end: calc(var(--yuzi-phone-nav-control-size, 32px) + 8px);
+}
+
+.phone-generic-root .phone-generic-search-field [data-clear-search] {
+    place-self: center end;
+    margin-inline-end: 4px;
+    color: var(--yuzi-generic-template-resolved-muted-text, var(--yuzi-theme-text-secondary));
+    font-size: 1.2em;
+}
+
+.phone-generic-root .phone-generic-search-input:is(:placeholder-shown, :disabled) + [data-clear-search] {
+    display: none;
+}
+
 .phone-generic-root.phone-generic-template-scope .phone-generic-search-input:focus {
     outline: none;
     border-color: var(--yuzi-generic-template-resolved-accent) !important;

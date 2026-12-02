@@ -11,7 +11,7 @@ import { normalizeTemplate, normalizeTemplateType } from './normalize.js';
 import { createBeautifyUserTemplateWriteDisabledResult } from './policy.js';
 import {
     getCachedAllPhoneBeautifyTemplates,
-    getCachedBeautifyTemplateSourceRuntime,
+    getCachedGenericTemplateSelection,
     getCachedBuiltinPhoneBeautifyTemplates,
     getCachedPhoneBeautifyTemplatesByType,
     getCachedPhoneBeautifyTemplateStore,
@@ -21,27 +21,10 @@ import {
 const ALLOWED_TEMPLATE_TYPES = new Set([PHONE_TEMPLATE_TYPE_GENERIC]);
 const ALLOWED_RENDERER_KEYS = new Set(['generic_table']);
 
-function buildSourceRuntimeCacheKey(templateType, options = {}) {
-    const safeType = normalizeTemplateType(templateType, '');
-    const settings = getPhoneSettings() || {};
-    return JSON.stringify([
-        safeType,
-        options.enabledOnly === true ? 'enabled' : 'all',
-        String(settings[BEAUTIFY_SOURCE_MODE_SETTING_KEY_GENERIC] || ''),
-        String(settings[BEAUTIFY_ACTIVE_TEMPLATE_ID_SETTING_KEY_GENERIC] || ''),
-    ]);
-}
-
 function normalizeBeautifySourceMode(rawMode, fallback = BEAUTIFY_SOURCE_MODE_BUILTIN) {
     const mode = normalizeString(rawMode, 24).toLowerCase();
     if (mode === BEAUTIFY_SOURCE_MODE_BUILTIN || mode === BEAUTIFY_SOURCE_MODE_USER) return mode;
     return fallback === BEAUTIFY_SOURCE_MODE_USER ? BEAUTIFY_SOURCE_MODE_USER : BEAUTIFY_SOURCE_MODE_BUILTIN;
-}
-
-function normalizeSourceModeForTemplateType(templateType, sourceMode) {
-    return normalizeTemplateType(templateType, '') === PHONE_TEMPLATE_TYPE_GENERIC
-        ? normalizeBeautifySourceMode(sourceMode)
-        : BEAUTIFY_SOURCE_MODE_BUILTIN;
 }
 
 function saveBeautifyTemplateSettingAndInvalidate(settingKey, value) {
@@ -49,29 +32,20 @@ function saveBeautifyTemplateSettingAndInvalidate(settingKey, value) {
     invalidatePhoneBeautifyTemplateCache();
 }
 
-function getGenericActiveTemplateIdRaw() {
-    return sanitizeId(getPhoneSettings()?.[BEAUTIFY_ACTIVE_TEMPLATE_ID_SETTING_KEY_GENERIC], '');
+function getGenericActiveTemplateIdRaw(settings = getPhoneSettings()) {
+    return sanitizeId(settings?.[BEAUTIFY_ACTIVE_TEMPLATE_ID_SETTING_KEY_GENERIC], '');
 }
 
-function getDefaultGenericTemplateId() {
-    const templates = getPhoneBeautifyTemplatesByType(PHONE_TEMPLATE_TYPE_GENERIC, {
-        includeBuiltin: true,
-        includeUser: false,
-        enabledOnly: true,
-    }).filter(template => template?.render?.rendererKey === 'generic_table');
-    return sanitizeId(templates[0]?.id, '');
+function selectActiveGenericTemplate(templates, activeId, withFallback = true) {
+    const available = template => template.enabled !== false && template.render?.rendererKey === 'generic_table';
+    return templates.find(template => template.id === activeId && available(template))
+        ?? (withFallback ? templates.find(template => template.source === 'builtin' && available(template)) : null);
 }
 
-function ensureValidGenericActiveTemplateId(rawTemplateId) {
-    const id = sanitizeId(rawTemplateId, '');
-    if (!id) return '';
-
-    const exists = getPhoneBeautifyTemplatesByType(PHONE_TEMPLATE_TYPE_GENERIC, {
-        includeBuiltin: true,
-        includeUser: true,
-        enabledOnly: true,
-    }).some(template => template.id === id && template?.render?.rendererKey === 'generic_table');
-    return exists ? id : '';
+function readActiveGenericTemplateId(rawId, withFallback = true) {
+    if (!rawId && !withFallback) return '';
+    const templates = getPhoneBeautifyTemplatesByType(PHONE_TEMPLATE_TYPE_GENERIC, { enabledOnly: true });
+    return selectActiveGenericTemplate(templates, rawId, withFallback)?.id || '';
 }
 
 function getEffectiveTemplatesBySourceMode(templates, sourceMode) {
@@ -93,10 +67,7 @@ export function getBeautifyTemplateSourceMode(templateType) {
     if (normalizeTemplateType(templateType, '') !== PHONE_TEMPLATE_TYPE_GENERIC) {
         return BEAUTIFY_SOURCE_MODE_BUILTIN;
     }
-    return normalizeSourceModeForTemplateType(
-        templateType,
-        getPhoneSettings()?.[BEAUTIFY_SOURCE_MODE_SETTING_KEY_GENERIC],
-    );
+    return normalizeBeautifySourceMode(getPhoneSettings()?.[BEAUTIFY_SOURCE_MODE_SETTING_KEY_GENERIC]);
 }
 
 export function setBeautifyTemplateSourceMode(templateType, sourceMode) {
@@ -107,14 +78,12 @@ export function setBeautifyTemplateSourceMode(templateType, sourceMode) {
 
 export function getActiveBeautifyTemplateIdByType(templateType, options = {}) {
     if (normalizeTemplateType(templateType, '') !== PHONE_TEMPLATE_TYPE_GENERIC) return '';
-    const valid = ensureValidGenericActiveTemplateId(getGenericActiveTemplateIdRaw());
-    return valid || (options.withFallback === false ? '' : getDefaultGenericTemplateId());
+    return readActiveGenericTemplateId(getGenericActiveTemplateIdRaw(), options.withFallback !== false);
 }
 
 export function repairActiveBeautifyTemplateSettings() {
     const rawGenericId = getGenericActiveTemplateIdRaw();
-    const validGenericId = ensureValidGenericActiveTemplateId(rawGenericId);
-    const genericActiveTemplateId = validGenericId || getDefaultGenericTemplateId();
+    const genericActiveTemplateId = readActiveGenericTemplateId(rawGenericId);
     const genericUpdated = rawGenericId !== genericActiveTemplateId;
 
     if (genericUpdated) {
@@ -145,43 +114,27 @@ export function getBeautifyTemplateSourceModeRuntime(templateType, options = {})
         };
     }
 
-    return getCachedBeautifyTemplateSourceRuntime(
-        buildSourceRuntimeCacheKey(safeType, options),
-        () => {
-            const mode = getBeautifyTemplateSourceMode(safeType);
-            const templates = getPhoneBeautifyTemplatesByType(safeType, {
-                includeBuiltin: true,
-                includeUser: true,
-                enabledOnly: options.enabledOnly === true,
-            });
-            const activeTemplateId = getActiveBeautifyTemplateIdByType(safeType, {
-                withFallback: true,
-                persist: false,
-            });
-            const selected = activeTemplateId
-                ? templates.filter(template => template.id === activeTemplateId && template?.render?.rendererKey === 'generic_table')
-                : [];
+    return getGenericTemplateSelection({ enabledOnly: options.enabledOnly === true }).sourceRuntime;
+}
 
-            if (selected.length > 0) {
-                return {
-                    preferredMode: mode,
-                    effectiveMode: 'active_template',
-                    fallbackApplied: false,
-                    hasUserTemplates: templates.some(template => template?.source !== 'builtin'),
-                    templates: selected,
-                };
-            }
-
-            const filtered = getEffectiveTemplatesBySourceMode(templates, mode);
-            return {
-                preferredMode: mode,
-                effectiveMode: filtered.mode,
-                fallbackApplied: filtered.fallbackApplied,
-                hasUserTemplates: templates.some(template => template?.source !== 'builtin'),
-                templates: filtered.templates,
-            };
-        },
-    );
+export function getGenericTemplateSelection({ sheetKey = '', enabledOnly = true } = {}) {
+    const settings = getPhoneSettings();
+    const mode = normalizeBeautifySourceMode(settings?.[BEAUTIFY_SOURCE_MODE_SETTING_KEY_GENERIC]);
+    const activeId = getGenericActiveTemplateIdRaw(settings);
+    const cacheKey = JSON.stringify([enabledOnly, mode, activeId]);
+    return getCachedGenericTemplateSelection(settings, { sheetKey, enabledOnly, cacheKey }, templates => {
+        const active = selectActiveGenericTemplate(templates, activeId);
+        const selected = active
+            ? { mode: 'active_template', fallbackApplied: false, templates: [active] }
+            : getEffectiveTemplatesBySourceMode(templates, mode);
+        return {
+            preferredMode: mode,
+            effectiveMode: selected.mode,
+            fallbackApplied: selected.fallbackApplied,
+            hasUserTemplates: templates.some(template => template.source !== 'builtin'),
+            templates: selected.templates,
+        };
+    });
 }
 
 export function getBuiltinPhoneBeautifyTemplates() {

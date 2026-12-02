@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.js';
 import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
 import { getCurrentCharacterWorldbooks } from '../integration/tavern-helper-bridge.js';
 import { withWorldbookWrite, refreshWorldbookEditors } from '../integration/worldbook-write.js';
@@ -68,7 +69,7 @@ export function createBodyDialogueProjection() {
                     await repository.setMeta('worldbooks', target ? [target] : []);
                     if (refreshEditor && isCurrent()) refreshWorldbookEditors(context, books);
                     publish({ state: target ? 'synced' : 'inactive', book: target,
-                        message: target ? `已同步：${target} · D0 · 999 · 蓝灯`
+                        message: target ? t`已同步到「${target}」`
                             : config.enabled ? '未注入：未绑定角色卡主世界书（宿主群聊不自动选书）' : '已关闭：受管世界书条目已清理' });
                 } catch (error) {
                     if (isCurrent()) publish({ state: 'error', book: target, message: `未同步：${error.message}` });

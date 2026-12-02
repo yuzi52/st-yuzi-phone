@@ -60,18 +60,17 @@ export function renderButtonStylePage(ctx) {
     const savePhoneSetting = buttonStylePageService.savePhoneSetting;
     const showToast = buttonStylePageService.showToast;
 
+    const readCover = ({ phoneToggleCoverImage } = getPhoneSettings()) =>
+        typeof phoneToggleCoverImage === 'string' ? phoneToggleCoverImage.trim() : '';
     const settings = getPhoneSettings();
     const currentSize = clampNumber(settings.phoneToggleStyleSize, 32, 72, 40);
     const currentShape = String(settings.phoneToggleStyleShape || 'circle') === 'rounded' ? 'rounded' : 'circle';
-    const currentCover = typeof settings.phoneToggleCoverImage === 'string' && settings.phoneToggleCoverImage.trim()
-        ? settings.phoneToggleCoverImage.trim()
-        : '';
     const floatingToggleEnabled = settings.floatingToggleEnabled !== false;
 
     container.innerHTML = buildButtonStylePageHtml({
         currentSize,
         currentShape,
-        currentCover,
+        currentCover: readCover(settings),
         floatingToggleEnabled,
     });
 
@@ -156,10 +155,7 @@ export function renderButtonStylePage(ctx) {
 
         if (withToast) showToast(container, t`按钮大小已调整为 ${next}px`);
 
-        const latestCover = typeof getPhoneSettings().phoneToggleCoverImage === 'string'
-            ? getPhoneSettings().phoneToggleCoverImage.trim()
-            : '';
-        renderCoverPreview(getCurrentShape(), latestCover, next);
+        renderCoverPreview(getCurrentShape(), readCover(), next);
     };
 
     addListener(sizeRange, 'input', () => {
@@ -172,10 +168,7 @@ export function renderButtonStylePage(ctx) {
 
     addListener(shapeSelect, 'change', () => {
         const nextShape = getCurrentShape();
-        const latestCover = typeof getPhoneSettings().phoneToggleCoverImage === 'string'
-            ? getPhoneSettings().phoneToggleCoverImage.trim()
-            : '';
-        renderCoverPreview(nextShape, latestCover, getCurrentSize());
+        renderCoverPreview(nextShape, readCover());
         savePhoneSetting('phoneToggleStyleShape', nextShape);
         emitToggleStyleUpdated();
         showToast(container, nextShape === 'circle' ? t("按钮已切换为圆形（文字已隐藏）") : t("按钮已切换为长方形"));

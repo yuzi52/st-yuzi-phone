@@ -16,25 +16,28 @@ function sourceLabel(sourceRole) {
     return sourceRole === 'primary' ? t("主世界书") : t("附加世界书");
 }
 
-function buildEntryHtml(entry, blockedKeywords) {
+function buildEntryHtml(entry, blockedKeywords, startsBook) {
     const bookName = String(entry?.ref?.bookName ?? '').trim();
+    const title = entryTitle(entry);
     const uid = String(entry?.ref?.uid ?? '').trim();
     const enabled = entry?.enabled === true;
     const selected = enabled && entry?.selected === true;
     const comment = String(entry?.value?.comment || entry?.value?.name || '');
     const blocked = enabled && blockedKeywords.some((keyword) => comment.includes(keyword));
     const badge = !enabled ? t("已禁用") : blocked ? t("已排除") : '';
+    const bookHeader = startsBook
+        ? `<h3 class="phone-ios-group-header phone-ios-row-label">${escapeHtml(`${bookName} · ${sourceLabel(entry?.sourceRole)}`)}</h3>`
+        : '';
     return `
+        ${bookHeader}
         <label class="phone-ios-row${enabled ? '' : ' is-disabled'}">
-            <span class="phone-ios-row-label">
-                <span class="phone-ios-row-title">${escapeHtml(entryTitle(entry))}</span>
-                <span class="phone-ios-row-sub">${escapeHtml(`${bookName} · ${sourceLabel(entry?.sourceRole)}`)}</span>
-            </span>
+            <span class="phone-ios-row-label phone-ios-row-title">${escapeHtml(title)}</span>
             ${badge ? `<span class="phone-ios-badge is-muted">${escapeHtml(badge)}</span>` : ''}
             <span class="phone-ios-switch">
                 <input type="checkbox" class="phone-worldbook-reading-entry-checkbox"
                     data-worldbook="${escapeHtmlAttr(bookName)}" data-uid="${escapeHtmlAttr(uid)}"
-                    aria-label="${escapeHtmlAttr(`${entryTitle(entry)} · ${bookName}`)}"
+                    aria-label="${escapeHtmlAttr(`${title} · ${bookName}`)}"
+                    ${badge ? `aria-description="${escapeHtmlAttr(badge)}"` : ''}
                     ${enabled ? '' : 'disabled'} ${selected ? 'checked' : ''}>
                 <span class="phone-ios-switch-track" aria-hidden="true"></span>
             </span>
@@ -61,7 +64,10 @@ function buildWorldbookReadingView(pageState = {}) {
     const enabledEntries = entries.filter((entry) => entry?.enabled === true);
     const selectedCount = enabledEntries.filter((entry) => entry?.selected === true).length;
     let entriesHtml = filteredEntries.length > 0
-        ? filteredEntries.map((entry) => buildEntryHtml(entry, blockedKeywords)).join('')
+        ? filteredEntries.map((entry, index) => {
+            const startsBook = index === 0 || entry?.ref?.bookName !== filteredEntries[index - 1]?.ref?.bookName;
+            return buildEntryHtml(entry, blockedKeywords, startsBook);
+        }).join('')
         : `<div class="phone-ios-row phone-ios-row-empty phone-worldbook-empty">${query ? t("未找到匹配的条目") : t("当前角色没有可读取的世界书条目")}</div>`;
     if (pageState.loading === true) {
         entriesHtml = `<div class="phone-ios-row phone-ios-row-empty phone-worldbook-loading" role="status">${t("正在读取角色世界书...")}</div>`;

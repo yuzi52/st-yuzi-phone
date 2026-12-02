@@ -197,6 +197,7 @@ export function createFusionInteractionController(deps = {}) {
         runtimeApi.addEventListener(container.querySelector('#phone-use-current-db-b'), 'click', onUseCurrentDatabaseB);
         runtimeApi.addEventListener(container.querySelector('#phone-import-a'), 'click', onImportA);
         runtimeApi.addEventListener(container.querySelector('#phone-import-b'), 'click', onImportB);
+        runtimeApi.addEventListener(container.querySelector('#phone-fusion-compare'), 'change', () => clearFusionResult(container));
         runtimeApi.addEventListener(container.querySelector('#phone-fusion-merge'), 'click', () => {
             performMerge(container);
         });

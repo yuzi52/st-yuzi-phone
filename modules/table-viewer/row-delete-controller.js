@@ -10,6 +10,7 @@ function normalizeRowIndexes(rowIndexes = []) {
 }
 
 function remapRemainingRowIndexes(rowIndexes = [], deletedRowIndexes = []) {
+    if (!rowIndexes.length) return [];
     const deletedSorted = normalizeRowIndexes(deletedRowIndexes).sort((a, b) => a - b);
     let deletedBefore = deletedSorted.length;
     return normalizeRowIndexes(rowIndexes)

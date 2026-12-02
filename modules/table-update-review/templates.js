@@ -65,8 +65,10 @@ function buildFieldSummaryHtml(fields = [], changeType = 'update') {
         return `
             <span class="tur-field-block is-update" title="${escapeHtmlAttr(`${fieldName}: ${before} → ${after}`)}">
                 <span class="tur-field-name">${escapeHtml(fieldName)}</span>
+                <span class="tur-field-label">${t("原")}</span>
                 <span class="tur-field-value tur-field-before">${escapeHtml(before)}</span>
                 <span class="tur-field-arrow">→</span>
+                <span class="tur-field-label">${t("现")}</span>
                 <span class="tur-field-value tur-field-after">${escapeHtml(after)}</span>
             </span>
         `;
@@ -142,17 +144,20 @@ export function buildTableUpdateReviewPageHtml(state = {}) {
 
 export function buildTableUpdateReviewContentHtml(state = {}, { readOnly = false } = {}) {
     const tables = Array.isArray(state.tables) ? state.tables : [];
+    const message = state.error?.message || state.message || (tables.length ? t("审核") : t("正在等待本楼的表格更新"));
+    if (!tables.length) {
+        return `<div class="tur-empty" role="${state.status === 'error' ? 'alert' : 'status'}">${escapeHtml(message)}</div>`;
+    }
     const open = !readOnly && tables.length === 1 && tables[0]?.changes?.length === 1;
     const statusClass = state.status === 'error' ? 'is-error' : state.changeCount > 0 ? 'is-ready' : 'is-empty';
     const floorText = formatAiReplyFloorText(state.floorId);
     const gapText = Number.isInteger(state.unupdatedFloorCount) && state.unupdatedFloorCount >= 0
         ? t`已连续 ${state.unupdatedFloorCount} 楼未更新` : t("待记录");
-    const message = state.error?.message || state.message || t("暂无本楼更新");
     return `
         <section class="tur-summary ${statusClass}">
-            <div class="tur-summary-main"><div class="tur-summary-heading"><span class="tur-kicker">${escapeHtml(floorText)}</span><span class="tur-update-gap">${escapeHtml(gapText)}</span></div><h2>${escapeHtml(message)}</h2></div>
-            <div class="tur-metrics"><span>${t`${formatCount(state.tableCount)} 表`}</span><span>${t`${formatCount(state.changeCount)} 更新`}</span></div>
+            <div class="tur-summary-heading"><span class="tur-kicker">${escapeHtml(floorText)}</span><span class="tur-update-gap">${escapeHtml(gapText)}</span></div>
+            <h2>${escapeHtml(message)}</h2>
         </section>
-        ${tables.length > 0 ? `<div class="tur-table-list">${tables.map(table => buildTableGroupHtml(table, { readOnly, open })).join('')}</div>` : `<div class="tur-empty">${t("当前还没有可审核的本楼表格更新。")}</div>`}
+        <div class="tur-table-list">${tables.map(table => buildTableGroupHtml(table, { readOnly, open })).join('')}</div>
     `;
 }

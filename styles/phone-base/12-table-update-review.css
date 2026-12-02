@@ -21,17 +21,13 @@
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-table-card,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-empty { border: 1px solid var(--yuzi-table-review-border); border-radius: var(--yuzi-phone-radius-2xl, 14px); background: var(--yuzi-table-review-surface); box-shadow: var(--yuzi-settings-shadow-soft, 0 4px 12px rgba(58,55,49,.04)); }
-:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; }
-:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary-main { flex: 1; min-width: 0; }
+:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary { padding: 12px; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-update-gap { color: var(--yuzi-table-review-muted); font-size: 11px; line-height: 1.4; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary h2 { margin: 0; font-size: 15px; line-height: 1.35; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-kicker { display: block; margin: 0 0 4px; color: var(--yuzi-table-review-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
-:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-metrics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; color: var(--yuzi-table-review-muted); font-size: 12px; }
-:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-metrics span,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-table-count,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-change-type { display: inline-flex; align-items: center; border: 1px solid var(--yuzi-table-review-border); border-radius: var(--yuzi-phone-radius-pill, 999px); background: var(--yuzi-table-review-surface-soft); color: var(--yuzi-table-review-muted); line-height: 1.35; }
-:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-metrics span { padding: 4px 8px; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-table-list,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-change-list,
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-change-fields { display: flex; flex-direction: column; gap: 8px; }
@@ -58,19 +54,30 @@
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-change-fields { margin-top: 8px; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-block { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) auto minmax(0, 1fr); gap: 5px; align-items: center; border: 1px solid var(--yuzi-table-review-border); border-radius: 9px; background: rgba(255,255,255,.38); padding: 6px; font-size: 11px; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-block.is-single-value { grid-template-columns: minmax(0, .8fr) minmax(0, 2fr); }
+:is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-label { display: none; color: var(--yuzi-table-review-muted); }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-name { color: var(--yuzi-table-review-muted); font-weight: 700; }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-before { color: var(--yuzi-table-review-danger); }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-arrow { color: var(--yuzi-table-review-muted); }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-field-after { color: var(--yuzi-table-review-accent); }
 :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-empty { padding: 18px 14px; color: var(--yuzi-table-review-muted); text-align: center; font-size: 13px; line-height: 1.5; }
 @container yuzi-phone-screen (max-width: 420px) {
-    :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-summary,
     :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-table-header {
         flex-direction: column;
         align-items: stretch;
     }
 
-    :is(#yuzi-phone-standalone, .yuzi-bottom-root) .tur-metrics {
-        justify-content: flex-start;
+    #yuzi-phone-standalone .tur-field-block.is-update {
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: var(--yuzi-table-review-change-gap);
+        align-items: baseline;
     }
+    #yuzi-phone-standalone .tur-field-block.is-update .tur-field-name { grid-column: 1 / -1; }
+    #yuzi-phone-standalone .tur-field-block.is-update :is(.tur-field-name, .tur-field-value) {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        overflow: visible;
+        line-height: var(--yuzi-settings-group-footer-line-height);
+    }
+    #yuzi-phone-standalone .tur-field-label { display: inline; }
+    #yuzi-phone-standalone .tur-field-arrow { display: none; }
 }

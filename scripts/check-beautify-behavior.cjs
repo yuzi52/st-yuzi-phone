@@ -56,7 +56,7 @@ async function main() {
             },
             showConfirmDialog(_container, title, message, callback, confirmText, cancelText, passedRuntime) {
                 assert.equal(title, '删除完整预设？');
-                assert.match(message, /原子清除/);
+                assert.match(message, /表格和 QQ 将不再使用它/);
                 assert.equal(confirmText, '确认删除');
                 assert.equal(cancelText, '取消');
                 assert.equal(passedRuntime, runtime);
@@ -283,7 +283,7 @@ async function main() {
                     },
                 },
                 showConfirmDialog(_container, title, _message, callback) {
-                    assert.equal(title, '覆盖同 ID 预设？');
+                    assert.equal(title, '覆盖已有预设？');
                     confirmCallback = callback;
                 },
                 showToast(_container, message, isError) { toasts.push({ message, isError }); },
@@ -299,7 +299,7 @@ async function main() {
             assert.equal(importCalls, 1, `${replacesExisting ? '覆盖' : '首次'}导入必须只提交一次 mutation`);
             assert.equal(refreshCalls, 1, `${replacesExisting ? '覆盖' : '首次'}导入必须只等待一次 committed refresh`);
             assert.deepEqual(toasts, [{
-                message: replacesExisting ? '预设已原子覆盖，旧绑定已清除' : '预设已导入',
+                message: replacesExisting ? '已覆盖。原来使用它的表格和 QQ 需要重新选择预设。' : '预设已导入',
                 isError: false,
             }], `${replacesExisting ? '覆盖' : '首次'}导入必须只显示一次成功 toast`);
         } finally {

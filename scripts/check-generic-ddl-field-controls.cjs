@@ -55,6 +55,7 @@ async function runExecutableMetadataContract() {
     const modulePath = path.join(ROOT, FILES.ddlFieldMetadata);
     const {
         createDdlFieldMetadata,
+        resolveDdlFieldMetadata,
         findFirstEnumValidationError,
         getDdlFieldMetadataForIndex,
     } = await import(pathToFileURL(modulePath).href);
@@ -65,11 +66,15 @@ async function runExecutableMetadataContract() {
 
     const sheet = getInventorySheet();
     const headers = sheet.content[0];
-    const metadata = createDdlFieldMetadata({
-        ddl: sheet.sourceData.ddl,
-        headers,
-        rawHeaders: headers,
-    });
+    let reads = 0;
+    const fields = {
+        sheetKey: 'sheet_inventory', headers, rawHeaders: headers,
+        getTableData() { reads++; return { sheet_inventory: sheet }; },
+    };
+    const metadata = resolveDdlFieldMetadata(fields);
+    assert(reads === 1, '缺少字段映射时只补读一次');
+    assert(resolveDdlFieldMetadata({ ...fields, ddlFieldMetadata: metadata }) === metadata && reads === 1,
+        '已有字段映射时直接复用，不再读表');
 
     assert(metadata.hasDdl === true, '真实物品表 DDL 必须被识别为存在');
     assert(metadata.enumConstraints.length >= 2, '真实物品表至少应解析出 类型 和 品质 两个枚举约束');
@@ -209,11 +214,9 @@ async function main() {
         'list-page-renderer 必须接收并转发 ddlFieldMetadata',
     );
 
-    assertIncludes(
-        sources.addRowModal,
-        "import { createDdlFieldMetadata, findFirstEnumValidationError, getDdlFieldMetadataForIndex } from './ddl-field-metadata.js';",
-        '新增弹窗必须消费 DDL 字段元数据、兜底解析入口和共享校验 helper',
-    );
+    for (const page of [sources.addRowModal, sources.detailPageRenderer]) {
+        assertIncludes(page, 'resolveDdlFieldMetadata(', '新增和详情编辑必须共用字段读取入口');
+    }
     assertIncludes(
         sources.addRowModal,
         'function buildAddRowFieldControlHtml(field) {',
@@ -223,16 +226,6 @@ async function main() {
         sources.addRowModal,
         '<select class="phone-modal-field-input"',
         '新增弹窗枚举字段必须渲染 select，而不是自由文本 textarea',
-    );
-    assertIncludes(
-        sources.addRowModal,
-        'function resolveAddRowDdlFieldMetadata(options = {}) {',
-        '新增弹窗必须具备本地 DDL 元数据兜底，不能完全依赖 runtime 注入',
-    );
-    assertIncludes(
-        sources.addRowModal,
-        'const effectiveDdlFieldMetadata = resolveAddRowDdlFieldMetadata({',
-        '新增弹窗必须在构造字段前解析有效 DDL 元数据',
     );
     assertIncludes(
         sources.addRowModal,
@@ -270,26 +263,6 @@ async function main() {
         '新增弹窗非法枚举必须记录 add-row.validation-failed 结构化日志',
     );
 
-    assertIncludes(
-        sources.detailPageRenderer,
-        "import { getTableData } from '../phone-core/data-api.js';",
-        'detail-page-renderer 必须能在 runtime 注入缺失时读取当前表快照作为 DDL 元数据兜底来源',
-    );
-    assertIncludes(
-        sources.detailPageRenderer,
-        "import { createDdlFieldMetadata } from './ddl-field-metadata.js';",
-        'detail-page-renderer 必须具备本地解析 DDL 元数据的能力',
-    );
-    assertIncludes(
-        sources.detailPageRenderer,
-        'function resolveDetailDdlFieldMetadata(options = {}) {',
-        '详情页必须具备本地 DDL 元数据兜底，不能完全依赖 runtime 注入',
-    );
-    assertIncludes(
-        sources.detailPageRenderer,
-        'const effectiveDdlFieldMetadata = resolveDetailDdlFieldMetadata({',
-        '详情页必须在构造 payload 前解析有效 DDL 元数据',
-    );
     assertIncludes(
         sources.detailPageRenderer,
         'ddlFieldMetadata: effectiveDdlFieldMetadata,',

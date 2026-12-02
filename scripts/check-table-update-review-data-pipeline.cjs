@@ -361,7 +361,7 @@ async function checkComputeUsesOneAuthoritativeRawSnapshot(serviceModule) {
         assert.strictEqual(serviceModule.startTableUpdateReviewService({
             createRuntimeScope: () => fakeRuntime,
             createFloorWindow: () => ({ dispose() {} }),
-            createSession(options) {
+            createSession() {
                 return {
                     beginPreSnapshot() {},
                     openAiFloor() {},
@@ -370,10 +370,8 @@ async function checkComputeUsesOneAuthoritativeRawSnapshot(serviceModule) {
                     getReviewSessionStatus() {
                         return null;
                     },
-                    applyTableUpdate(_reason, snapshotOverride) {
-                        receivedSnapshotOverride = snapshotOverride === undefined
-                            ? options.readSnapshot()
-                            : snapshotOverride;
+                    applyTableUpdate(_reason, readSnapshot) {
+                        receivedSnapshotOverride = readSnapshot();
                         return createReadyReviewState();
                     },
                 };
@@ -429,7 +427,7 @@ async function checkComputeUsesOneAuthoritativeRawSnapshot(serviceModule) {
                 capturedAt: 1,
                 sheets: [],
             },
-            'applyTableUpdate 必须收到显式 snapshotOverride，不得触发 Session 内部另一轮读取',
+            'applyTableUpdate 应按需取得本次快照，不得再次读取数据库',
         );
         assert.strictEqual(publishedResults.length, 1);
         assert.strictEqual(
@@ -1466,9 +1464,14 @@ async function main() {
         await checkUnupdatedAiFloors(serviceModule, storeModule);
         const templates = await import(toModuleUrl('modules/table-update-review/templates.js'));
         for (const readOnly of [false, true]) {
-            assert.match(templates.buildTableUpdateReviewContentHtml({}, {readOnly}), /待记录/, '两种审核入口都显示未知状态');
-            assert.match(templates.buildTableUpdateReviewContentHtml({unupdatedFloorCount:3}, {readOnly}), /已连续 3 楼未更新/, '共享模板显示连续未更新楼数');
-            assert.match(templates.buildTableUpdateReviewContentHtml({unupdatedFloorCount:0}, {readOnly}), /已连续 0 楼未更新/, '零不是未知');
+            const render = state => templates.buildTableUpdateReviewContentHtml(state, {readOnly});
+            const empty = render({});
+            assert.match(empty, /正在等待本楼的表格更新/);
+            assert.doesNotMatch(empty, /tur-metrics|待记录/);
+            const tables = [{tableName:'纪要', changes:[{type:'update'}]}];
+            assert.match(render({tables}), /待记录/, '有变化时保留未记录的楼数状态');
+            assert.match(render({tables, unupdatedFloorCount:3}), /已连续 3 楼未更新/);
+            assert.match(render({tables, unupdatedFloorCount:0}), /已连续 0 楼未更新/, '零不是未知');
         }
 
         console.log('[通过] 表格更新审核数据链与结构化结果通道');

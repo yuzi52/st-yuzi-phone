@@ -36,6 +36,6 @@ assert.ok(workshop.includes('pageByTable: withoutPreset(pageBindings(current), r
 assert.ok(workshop.includes('popupByTable: withoutPreset(popupBindings(current), result.presetId)'));
 assert.ok(workshop.includes('bottomByTable: withoutPreset(current.bottomByTable, result.presetId)'));
 assert.ok(behavior.includes('service.deletePreset(presetId)'));
-assert.ok(behavior.includes('并原子清除引用它的表格及 QQ 应用绑定'));
+assert.ok(behavior.includes('表格和 QQ 将不再使用它。已导入 QQ 图库的素材会保留。'));
 
 console.log('[beautify-template-delete-active-cleanup-check] 新工坊原子删除、表格双应用、底部与 QQ 应用清理、旧禁写边界检查通过');

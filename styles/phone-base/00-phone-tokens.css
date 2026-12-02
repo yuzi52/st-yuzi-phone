@@ -5,6 +5,30 @@
    ======================================== */
 
 :root {
+    /* 广场：帖子与评论共用正文字号，对话之间单独留白。 */
+    --yuzi-theater-square-body-size: 14px;
+    --yuzi-theater-square-comment-gap: 4px;
+    --yuzi-theater-square-comment-line-height: 1.65;
+
+    /* 论坛列表导航和详情互动栏：图标定宽，标签随可读字号缩放。 */
+    --yuzi-theater-forum-nav-icon-size: 22px;
+    --yuzi-theater-forum-social-icon-size: 21px;
+    --yuzi-theater-forum-bar-label-size: 12px;
+    --yuzi-theater-forum-bar-label-gap: 2px;
+    --yuzi-theater-forum-bar-label-line-height: 1.15;
+    --yuzi-theater-forum-bar-active-label-weight: 600;
+
+    /* 直播舞台：预告给标题让位，弹幕仍从原来的底边排起。 */
+    --yuzi-theater-live-title-top: 104px;
+    --yuzi-theater-live-story-start: 31%;
+    --yuzi-theater-live-story-inset: 14px;
+    --yuzi-theater-live-story-padding: 7px 11px 9px;
+    --yuzi-theater-live-story-line-height: 1.55;
+    --yuzi-theater-live-reader-line-height: 1.7;
+    --yuzi-theater-live-chat-height: max(31%, 145px);
+    --yuzi-theater-live-chat-margin: auto 54px 112px 10px;
+    --yuzi-theater-live-chat-compact-right: 48px;
+
     /* 玉子市场：浅色奶油抹茶 / 深色黑粉，页面仅消费这些语义 token。 */
     --yuzi-theater-shop-light-bg: #fbf8ef;
     --yuzi-theater-shop-light-card: #fffdf8;
@@ -295,6 +319,9 @@
     --yuzi-phone-nav-inline-actions-side-slot-width: clamp(76px, 27cqi, 108px);
     --yuzi-phone-nav-inline-actions-gap: clamp(4px, 1.5cqi, 6px);
     --yuzi-phone-nav-inline-action-padding-inline: clamp(4px, 2cqi, 8px);
+
+    /* 审核：改前、改后的行距与标签间距。 */
+    --yuzi-table-review-change-gap: 4px 8px;
 
     /* 通用表格：列表新增与详情编辑共用浮动按钮，颜色沿用当前模板。 */
     --yuzi-phone-list-fab-size: 52px;
