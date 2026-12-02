@@ -74,6 +74,18 @@
 .yuzi-bottom-dock[data-position='edge'] .yuzi-bottom-tabs { display:flex; flex-direction:column; width:100%; min-height:0; flex:1; overflow-y:auto; gap:4px; }
 .yuzi-bottom-dock[data-position='edge'] .yuzi-bottom-tab { min-height:30px; height:30px; flex:none; padding:4px; width:100%; font-size:.923em; }
 .yuzi-bottom-dock[data-position='edge'] .yuzi-bottom-nav>.yuzi-bottom-controls { flex:none; margin:0; gap:4px; }
+.yuzi-bottom-dock > [data-action='toggle-rail'] {
+    position:absolute; top:50%; left:0; transform:translate(-50%, -50%);
+    width:24px; height:36px; padding:2px; background:var(--yuzi-theme-surface-strong);
+    opacity:var(--yuzi-phone-bottom-opacity,1);
+}
+.yuzi-bottom-dock[data-side='left'] > [data-action='toggle-rail'] { left:100%; }
+.yuzi-bottom-dock[data-side='right'] > [data-action='toggle-rail'][aria-expanded='true'] svg,
+.yuzi-bottom-dock[data-side='left'] > [data-action='toggle-rail'][aria-expanded='false'] svg { transform:scaleX(-1); }
+.yuzi-bottom-dock.is-rail-collapsed .yuzi-bottom-nav { padding-inline:3px; }
+/* 保留列表的滚动盒，展开后无需重找当前表。 */
+.yuzi-bottom-dock.is-rail-collapsed .yuzi-bottom-tabs { visibility:hidden; }
+.yuzi-bottom-dock.is-rail-collapsed .yuzi-bottom-controls { flex-direction:column; }
 .yuzi-bottom-root [data-action='resize'] { touch-action:none; cursor:ns-resize; }
 .yuzi-bottom-root.is-resizing { user-select:none; }
 .yuzi-bottom-review { width:100%; min-width:0; }

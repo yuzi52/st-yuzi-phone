@@ -77,8 +77,8 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         const top = Math.max(view?.offsetTop || 0, document.querySelector('#top-bar')?.getBoundingClientRect().bottom || 0);
         const bottom = (view?.offsetTop || 0) + (view?.height || innerHeight);
         const width = document.documentElement.clientWidth || innerWidth;
-        const shellRect = document.querySelector('#sheld')?.getBoundingClientRect();
-        const chatRect = chat.getBoundingClientRect();
+        const shellRect = edge ? null : document.querySelector('#sheld')?.getBoundingClientRect();
+        const chatRect = edge ? null : chat.getBoundingClientRect();
         const rect = shellRect ?? chatRect;
         const area = resolveRegion(layoutConfig, shellRect);
         const regionChanged = panel.dataset.region && panel.dataset.region !== area;
@@ -89,9 +89,9 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         content.classList.toggle('is-vertical', !horizontal);
         releaseScroll?.(); releaseScroll = null; flow = null;
         set(panel, 'transform', ''); set(panel, 'clipPath', '');
-        if (layoutConfig.position === 'edge') {
+        if (edge) {
             set(anchor, 'height', '0px');
-            const rail = Math.min(112, Math.max(72, width * .12));
+            const rail = dock.classList.contains('is-rail-collapsed') ? 38 : Math.min(112, Math.max(72, width * .12));
             const left = layoutConfig.edgeSide === 'left', h = Math.max(0, bottom - top - 8);
             set(dock, 'bottom', 'auto');
             box(edgeBackground, 0, top, width, h);

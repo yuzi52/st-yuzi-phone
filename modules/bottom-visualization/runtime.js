@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { savePhoneSetting } from '../settings.js';
 import { isTableSortDescending, setTableSortDescending } from '../settings/table-sort.js';
 import { getTableData } from '../phone-core/data-api.js';
 import { subscribeTableUpdate } from '../phone-core/callbacks.js';
@@ -24,11 +25,19 @@ export function createBottomVisualization(initialSettings) {
     const scope = createRuntimeScope('bottom-visualization');
     const root = document.createElement('div');
     root.className = 'yuzi-bottom-root';
-    root.innerHTML = `<div class="yuzi-bottom-edge-background" aria-hidden="true" hidden></div><section class="yuzi-bottom-panel" hidden><header class="yuzi-bottom-heading"></header><div class="yuzi-bottom-content"></div></section><div class="yuzi-bottom-dock"><nav class="yuzi-bottom-nav"></nav><button type="button" class="yuzi-bottom-bar" data-action="expand" hidden>玉子 <span aria-hidden="true">⌃</span></button></div><button type="button" class="yuzi-bottom-launch" data-action="launch" aria-label="${t('展开')}" hidden>Y</button>`;
+    root.innerHTML = `<div class="yuzi-bottom-edge-background" aria-hidden="true" hidden></div>
+        <section class="yuzi-bottom-panel" hidden><header class="yuzi-bottom-heading"></header><div class="yuzi-bottom-content"></div></section>
+        <div class="yuzi-bottom-dock"><nav class="yuzi-bottom-nav"></nav>
+            ${iconButton('toggle-rail', t('收起表格列表'), 'm15 6-6 6 6 6')}
+            <button type="button" class="yuzi-bottom-bar" data-action="expand" hidden>玉子 <span aria-hidden="true">⌃</span></button></div>
+        <button type="button" class="yuzi-bottom-launch" data-action="launch" aria-label="${t('展开')}" hidden>Y</button>`;
     const edgeBackground = root.querySelector('.yuzi-bottom-edge-background');
     const panel = root.querySelector('.yuzi-bottom-panel');
     const dock = root.querySelector('.yuzi-bottom-dock');
     const nav = root.querySelector('.yuzi-bottom-nav');
+    const railToggle = dock.querySelector('[data-action="toggle-rail"]');
+    railToggle.hidden = true;
+    railToggle.setAttribute('aria-controls', 'yuzi-bottom-tabs');
     const content = root.querySelector('.yuzi-bottom-content');
     const bar = root.querySelector('.yuzi-bottom-bar');
     const launch = root.querySelector('.yuzi-bottom-launch');
@@ -47,6 +56,13 @@ export function createBottomVisualization(initialSettings) {
     scope.registerCleanup(() => root.remove());
     const options = createBottomOptions(scope, root);
     bindBottomScrollChain(scope, [panel, dock]);
+    function setRailCollapsed(value) {
+        dock.classList.toggle('is-rail-collapsed', value);
+        const label = value ? t('展开表格列表') : t('收起表格列表');
+        railToggle.title = label;
+        railToggle.setAttribute('aria-label', label);
+        railToggle.setAttribute('aria-expanded', String(!value));
+    }
     const closePanel = () => { active = requestedSheet = ''; editor.cancel(); cancelDelete(); };
     const resizeEditFields = () => content.querySelectorAll('textarea[data-input-col]').forEach(resizeDetailTextarea);
     const layout = createBottomLayout(scope, root, () => { closePanel(); render(); }, resizeEditFields);
@@ -74,10 +90,11 @@ export function createBottomVisualization(initialSettings) {
             ? scrolls.get(`${active}:${mode}`) : null;
         if (lastEdge !== 'review' && !raw?.[lastEdge]) lastEdge = 'review';
         nav.hidden = edge ? !active : collapsed;
+        railToggle.hidden = !edge || !active;
         bar.hidden = edge || !collapsed;
         launch.hidden = !edge || !!active;
         const railTop = edge || preserveScroll ? nav.querySelector('.yuzi-bottom-tabs')?.scrollTop || 0 : 0;
-        nav.innerHTML = `<div class="yuzi-bottom-tabs">${buildNavigation(raw, active)}</div><div class="yuzi-bottom-controls">${controls()}</div>`;
+        nav.innerHTML = `<div id="yuzi-bottom-tabs" class="yuzi-bottom-tabs">${buildNavigation(raw, active)}</div><div class="yuzi-bottom-controls">${controls()}</div>`;
         nav.querySelectorAll('[data-sheet]').forEach(button => { button.disabled = busy; });
         nav.querySelector('.yuzi-bottom-tabs').scrollTop = railTop;
         panel.hidden = !active;
@@ -116,6 +133,15 @@ export function createBottomVisualization(initialSettings) {
         if (deleteInterrupted && active) showInlineToast(panel, t('表格已更新，请重新选择要删除的条目'), true);
     }
     function applySettings(settings, key) {
+        const edge = settings.bottomVisualization.position === 'edge';
+        setRailCollapsed(edge && settings.bottomVisualizationRailCollapsed);
+        if (key === 'bottomVisualizationRailCollapsed') {
+            if (edge && active) {
+                layout.update(config);
+                if (editor.active) resizeEditFields();
+            }
+            return;
+        }
         const positionChanged = config && config.position !== settings.bottomVisualization.position;
         if (positionChanged) { closePanel(); collapsed = false; }
         config = settings.bottomVisualization;
@@ -130,7 +156,6 @@ export function createBottomVisualization(initialSettings) {
         launch.setAttribute('aria-label', t('展开'));
         root.style.setProperty('--yuzi-phone-bottom-card-width', `${config.cardWidth}px`);
         const background = value => typeof value === 'string' && /^data:image\//i.test(value) ? 'url(' + JSON.stringify(value) + ')' : '';
-        const edge = config.position === 'edge';
         if (!key || positionChanged || key === 'bottomVisualizationPanelImage') {
             const image = background(settings.bottomVisualizationPanelImage);
             root.dataset.edgeBackground = edge && image ? 'true' : 'false';
@@ -151,6 +176,10 @@ export function createBottomVisualization(initialSettings) {
     const handleClick = async event => {
         const button = event.target.closest('button');
         if (!button || !event.currentTarget.contains(button)) return;
+        if (button === railToggle) {
+            if (!railToggle.hidden) savePhoneSetting('bottomVisualizationRailCollapsed', !dock.classList.contains('is-rail-collapsed'));
+            return;
+        }
         if (deletion.deleting || button.disabled) return;
         if (deletion.active && button.dataset.action === 'toggle-delete-row' && content.contains(button)) {
             deletion.toggle(Number(button.dataset.rowIndex)); render(true); return;

@@ -6,9 +6,9 @@ let releaseSettings = null;
 let instance = null;
 let suspended = false;
 function refresh({ key } = {}) {
-    // 主面板还拥有扩展启停和编辑卡片的通用表格样式。
+    // 侧栏收起是主面板自己的偏好，不需要刷新设置弹窗。
     if (!isBottomVisualizationSetting(key) && ![
-        'enabled', 'yuziPhoneBeautifyTemplates', 'beautifyTemplateSourceModeGeneric', 'beautifyActiveTemplateIdGeneric',
+        'bottomVisualizationRailCollapsed', 'enabled', 'yuziPhoneBeautifyTemplates', 'beautifyTemplateSourceModeGeneric', 'beautifyActiveTemplateIdGeneric',
     ].includes(key)) return;
     const settings = getPhoneSettings();
     if (suspended || settings.enabled === false || !settings.bottomVisualization.enabled) {

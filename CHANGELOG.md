@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 底部可视化贴边模式新增侧栏箭头，可把整列选表按钮收成窄条，把空间让给当前表格；关闭面板或刷新后恢复上次的收起状态。
 - 正文朗读新增默认关闭的“重roll”：已有当前版本语音缓存时，在气泡与引号的播放键旁显示旋转按钮；复用原合成逻辑，成功替换缓存并播放，失败保留旧语音。
 - 外观字体库新增远程字体 CSS URL 导入：用户可保存显示名称、HTTPS 字体 CSS URL 与字体族名 `family`；运行时通过动态 `@import` 引用远程字体 CSS，不下载、不缓存远程 CSS 或字体文件，也不支持任意 CSS 片段粘贴。
 - P2 文档与发布链路 contract 检查，覆盖文档入口、架构相对链接、manifest dist 入口、dist 提交规则和发布命令顺序。
