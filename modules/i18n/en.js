@@ -2035,7 +2035,6 @@ export default {
     "音色库 +{0}（更新 {1}）、角色绑定 {2} 条": "Voice library +{0} (updated {1}), {2} character bindings",
     "音色库 {0} 条、角色绑定 {1} 条": "{0} library voices, {1} character bindings",
     "当前环境不支持网络请求": "This environment cannot make network requests",
-    "未知的官方语音模型": "Unknown official voice model",
     "网络请求失败：请检查系统代理、VPN 或服务地址": "Network request failed: check the system proxy, VPN or service URL",
     "语音合成已取消": "Voice synthesis canceled",
     "语音接口不存在：请检查服务地址": "Voice endpoint not found: check the service URL",

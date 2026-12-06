@@ -44,7 +44,7 @@ export function normalizeQQVoiceSettings(value) {
     let model = QQ_VOICE_DEFAULT_MODEL;
     try {
         baseUrl = normalizeQQVoiceBaseUrl(source.baseUrl || QQ_VOICE_SETTINGS_DEFAULTS.baseUrl);
-        model = normalizeQQVoiceModel(source.model || QQ_VOICE_DEFAULT_MODEL, baseUrl);
+        model = normalizeQQVoiceModel(source.model || QQ_VOICE_DEFAULT_MODEL);
     } catch {
         baseUrl = NORMALIZED_DEFAULT_BASE_URL;
         model = QQ_VOICE_DEFAULT_MODEL;
@@ -73,8 +73,7 @@ export function applyQQVoiceSettingsPatch(current, patch) {
     }
     if (Object.hasOwn(source, 'model')) {
         try {
-            const baseUrl = Object.hasOwn(source, 'baseUrl') ? next.baseUrl : current?.baseUrl || next.baseUrl;
-            next.model = normalizeQQVoiceModel(source.model, normalizeQQVoiceBaseUrl(baseUrl));
+            next.model = normalizeQQVoiceModel(source.model);
         } catch (error) {
             throw new RangeError(error?.message || t("语音模型名称无效"));
         }

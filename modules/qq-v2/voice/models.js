@@ -3,7 +3,7 @@ import {
     normalizeQQVoiceBaseUrl, QQ_VOICE_MODELS, QQ_VOICE_OFFICIAL_HOST, QQV2VoiceError,
 } from './fish-client.js';
 
-/** Fish 的 /model 是音色目录；官方合成模型用已声明的名单，中转查询 /models。 */
+/** Fish 的 /model 是音色目录；官方展示内置模型参考名单，中转查询 /models。 */
 export async function loadQQVoiceModels(input = {}) {
     const baseUrl = normalizeQQVoiceBaseUrl(input.baseUrl);
     if (new URL(baseUrl).hostname.toLowerCase() === QQ_VOICE_OFFICIAL_HOST) {

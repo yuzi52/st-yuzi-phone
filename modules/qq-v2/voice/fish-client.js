@@ -5,7 +5,11 @@ import { normalizeQQVoiceSpeechControls, normalizeQQVoiceVolume } from './speech
 export const QQ_VOICE_DEFAULT_BASE_URL = 'https://api.fish.audio';
 export const QQ_VOICE_DEFAULT_MODEL = 's2.1-pro-free';
 export const QQ_VOICE_OFFICIAL_HOST = 'api.fish.audio';
-export const QQ_VOICE_MODELS = Object.freeze(['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3-preview']);
+// Suggestions for the model picker, not a restriction on manually entered models.
+export const QQ_VOICE_MODELS = Object.freeze([
+    's3-pro-free', 's3-pro', 'drama-3',
+    's2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3-preview',
+]);
 export const QQ_VOICE_MAX_TEXT_CHARS = 2000;
 export const QQ_VOICE_MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 export const QQ_VOICE_DEFAULT_TIMEOUT_MS = 120000;
@@ -41,18 +45,9 @@ export function normalizeQQVoiceBaseUrl(value) {
     return normalized;
 }
 
-export function normalizeQQVoiceModel(value, baseUrl = '') {
+export function normalizeQQVoiceModel(value) {
     const model = asText(value, 120) || QQ_VOICE_DEFAULT_MODEL;
     if (/[\r\n]/u.test(model)) throw new QQV2VoiceError(t("语音模型名称无效"), 'voice_model_invalid');
-    let host = '';
-    try {
-        host = new URL(baseUrl || QQ_VOICE_DEFAULT_BASE_URL).hostname.toLowerCase();
-    } catch {
-        host = '';
-    }
-    if (host === QQ_VOICE_OFFICIAL_HOST && !QQ_VOICE_MODELS.includes(model)) {
-        throw new QQV2VoiceError(t("未知的官方语音模型"), 'voice_model_invalid');
-    }
     return model;
 }
 
@@ -62,7 +57,7 @@ export function normalizeQQVoiceModel(value, baseUrl = '') {
  */
 export function buildQQVoiceSynthesisRequest(input = {}) {
     const baseUrl = normalizeQQVoiceBaseUrl(input.baseUrl);
-    const model = normalizeQQVoiceModel(input.model, baseUrl);
+    const model = normalizeQQVoiceModel(input.model);
     const voiceId = asText(input.voiceId, 256);
     const apiKey = asText(input.apiKey, 8192);
     const text = String(input.text ?? '');

@@ -50,9 +50,9 @@ async function testFishClient() {
         () => buildQQVoiceSynthesisRequest({ apiKey: 'k', voiceId: '', text: '你好' }),
         (error) => error.code === 'voice_id_missing',
     );
-    assert.throws(
-        () => buildQQVoiceSynthesisRequest({ apiKey: 'k', voiceId: 'v', text: '[happy]', model: 'nope' }),
-        (error) => error.code === 'voice_model_invalid',
+    assert.equal(
+        buildQQVoiceSynthesisRequest({ apiKey: 'k', voiceId: 'v', text: '[happy]', model: 'custom-tts-model' }).options.headers.model,
+        'custom-tts-model',
     );
     assert.throws(
         () => buildQQVoiceSynthesisRequest({ apiKey: 'k', voiceId: 'v', text: 'x'.repeat(2001) }),
