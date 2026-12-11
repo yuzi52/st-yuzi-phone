@@ -38,6 +38,8 @@
 
 ## 正文对话气泡
 
+「基础格式」与头像与姓名、双语、朗读和独立模块同级，复用 `.yuzi-body-module-head` 的展开按钮与 `.phone-ios-switch`；旧设置缺少开关值时默认开启。总开关只许可已启用模块运行。基础格式关闭时，已识别的头像、双语或朗读继续使用原有显示结构，但 `.is-plain` 继承宿主对白的文字样式，采用普通引号，不加载气泡图片、不使用气泡底色或装饰引号；只有朗读的单行对白采用 `.is-inline`，播放键跟随正文。未匹配到已启用能力的对白不创建替换节点。全部模块关闭时恢复原生正文，停止楼层扫描与正文观察；设置页样例显示普通对白，世界书不保留空条目。`气泡样式` 及其美化参数仍可编辑，基础格式重新开启后应用。
+
 正文美化模块列表在既有内置行后追加时间栏与用户模块，使用同一 `.yuzi-body-module`、`.yuzi-body-module-head`、`.yuzi-body-module-content`、`.phone-ios-switch` 和提示词编辑器。有附加提示词的内部开关同正文朗读嵌套展开；纯展示开关只显示一行。模块错误使用 `.phone-ios-group-footer` 和已有危险色 token。分组底部固定「导入模块／导出模块」，没有新模块预览或排序；预览仍只服务气泡。自带时间栏没有删除按钮，用户模块删除复用公共确认框。局部保存不重建页面，导入／删除保留滚动位置和未保存提示词草稿。
 
 正文挂载点 `.yuzi-body-module-view` 复用 `--yuzi-body-spacing`，模块内容使用各自 Shadow DOM；作者样式不渗入气泡或设置页。自带时间栏的 `--yuzi-time-paper/edge/ink/muted/wash/particle/hill/leaf/branch` 属于模板内部局部配色，随本条剧情月份和时间决定四季与昼夜，不新增小手机全局主题开关。样式、Canvas 插画和动画都随 JSON 导出；动态效果由模块的 `motion` 开关控制，后台／离开视口暂停，减少动态偏好停用动画。
@@ -54,7 +56,8 @@
 | `--yuzi-body-emotion-ink-mix/fill-mix` | 情绪色与主题正文字色的混合比例 `62%`、底色浓度 `14%`，在 `00-phone-tokens.css` 登记，深浅模式共用 |
 | `.yuzi-body-emotion-grid` / `.yuzi-body-emotion-slot` | 情绪头像复用公共网格的默认四列、`.phone-ios-icon-cell` 与自定义圆点；点击头像上传或替换，公共小按钮直接清空并只更新当前格子 |
 | `.yuzi-body-person-initial` / `.phone-ios-thumb` | 人物管理图片直接复用“默认头像”预览的公共缩略图尺寸、圆角方形与居中覆盖显示；加载成功才替换占位节点，未设置或加载失败保留原圆形姓名首字。保存后随列表刷新，重绘、切卡与离页释放图片资源 |
-| `.yuzi-body-dialogue.is-editorial` / `.yuzi-body-quote` | 非气泡排版、名字首字装饰与末尾／成对引号 |
+| `.yuzi-body-dialogue.is-editorial` / `.yuzi-body-quote` | 基础格式开启时的非气泡排版、名字首字装饰与末尾／成对引号 |
+| `.yuzi-body-dialogue.is-plain` / `.is-inline` | 基础格式关闭后其余已启用对白能力的普通文本显示；仅朗读的单行对白保持行内，不应用基础气泡样式 |
 | `.yuzi-body-original` | 双语上方的整句原文；共用对白颜色与字体，字号为正文的 `0.55em`、透明度 `0.65`，可自然换行；气泡与非气泡共用，不做逐字注音 |
 | `.yuzi-body-lines` / `.yuzi-body-bubble.is-paired-bilingual` | 双语原文与译文共用内容区；成对引号模式以左右引号包住上下两行，播放按钮留在右侧；气泡与末尾引号保持原排版 |
 | `.yuzi-body-play` | 对白尾部播放、暂停与合成状态；手动合成及预生成复用圆圈加载态，只有点击才播放 |

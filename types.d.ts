@@ -783,6 +783,7 @@ export interface BottomVisualizationSettings {
 
 export interface BodyDialogueSettings {
     enabled: boolean;
+    base: boolean;
     avatar: boolean;
     voice: boolean;
     tone: boolean;

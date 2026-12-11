@@ -3,7 +3,7 @@ import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
 import { onEvent, EventTypes } from '../integration/event-bridge.js';
 import { showNotification } from '../integration/toast-bridge.js';
 import { getQQV2Facade } from '../qq-v2/runtime/default-runtime.js';
-import { normalizeBodyDialogue, BODY_DIALOGUE_NUMBERS, selectBodyDialogueFloors, composeBodyDialoguePrompt, bodyDialogueSpeech, bodyDialogueSpeechControls, bodyDialogueUsesPersonLanguages } from './config.js';
+import { normalizeBodyDialogue, BODY_DIALOGUE_NUMBERS, hasBodyDialogueFeatures, selectBodyDialogueFloors, composeBodyDialoguePrompt, bodyDialogueSpeech, bodyDialogueSpeechControls, bodyDialogueUsesPersonLanguages } from './config.js';
 import { bodyDialogueRepository as repository } from './repository.js';
 import { createBodyDialogueProjection } from './worldbook.js';
 import { renderDialogueFloor, isDialogueProseMutation } from './renderer.js';
@@ -31,7 +31,7 @@ export const readBodyDialogueConfig = () => normalizeBodyDialogue(getPhoneSettin
 const projection = createBodyDialogueProjection();
 const changes = new Set();
 let running = false, generation = 0, timer = null, streaming = false, streamFloor = -1, configVersion = 0;
-let cleanups = [], qqCleanup = () => {}, observer = null, observing = null, voice = null;
+let cleanups = [], qqCleanup = () => {}, observer = null, voice = null;
 let loadedCard = null, people = new Map(), retained = new Map(), activeChat = '';
 let refreshPending = null, refreshRequested = false, refreshRevision = 0;
 let floorDigests = new Map(), audioWindowKey = '', dirtyRoots = new WeakSet();
@@ -69,7 +69,8 @@ function saveModules(update) {
         moduleEntries = next;
         if (previousView !== moduleViewKey(next)) {
             moduleRevision++; preparedModules = null; moduleErrors.clear();
-            configVersion++; refreshRevision++; schedule();
+            configVersion++;
+            if (hasActiveRendering()) schedule(); else stopRendering();
         }
         publish('modules');
         if (previousPrompt !== bodyModulePrompt(next)) { projectionVersion++; await syncProjection(); }
@@ -83,20 +84,26 @@ const readEffectiveConfig = () => {
     return { ...config, enabled: settings.enabled !== false && config.enabled };
 };
 const effectiveConfig = () => settingsSnapshot || readEffectiveConfig();
+const hasActiveRendering = (config = effectiveConfig()) => config.enabled
+    && (hasBodyDialogueFeatures(config) || moduleEntries.some(entry => entry.enabled));
 const restoreFloors = () => {
     observer?.disconnect();
     for (const entry of retained.values()) entry.dispose();
     retained.clear(); voice?.stop();
 };
+function stopRendering() {
+    refreshRevision++; clearTimeout(timer); timer = null; refreshRequested = false;
+    restoreFloors(); floorDigests.clear(); audioWindowKey = '';
+}
 function observeChat() {
     observer?.disconnect();
-    if (!observer || !running || streaming || !effectiveConfig().enabled) return;
-    observing = document.getElementById('chat');
-    if (observing) observer.observe(observing, { childList: true, characterData: true, subtree: true });
+    if (!observer || !running || streaming || !hasActiveRendering()) return;
+    const chat = document.getElementById('chat');
+    if (chat) observer.observe(chat, { childList: true, characterData: true, subtree: true });
 }
 function handleProseMutations(records) {
     // Our delayed image/audio UI changes are not new host prose; never rescan for them.
-    if (streaming) return;
+    if (streaming || !hasActiveRendering()) return;
     let changed = false;
     for (const record of records) {
         const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
@@ -117,7 +124,7 @@ function mutateProse(update) {
     try { update(); } finally { observeChat(); }
 }
 function schedule() {
-    if (!running || !effectiveConfig().enabled) return;
+    if (!running || !hasActiveRendering()) return;
     refreshRevision++;
     if (timer !== null) return;
     timer = setTimeout(() => {
@@ -151,16 +158,14 @@ function applySettings() {
     settingsSnapshot = next;
     const keys = Object.keys(next).filter(key => key !== 'prompts' && (key === 'bubbleBackground'
         ? JSON.stringify(previous[key]) !== JSON.stringify(next[key]) : previous[key] !== next[key]));
-    const structural = keys.some(key => ['enabled', 'avatar', 'emotion', 'voice', 'bubble', 'bilingual'].includes(key));
+    const structural = keys.some(key => ['enabled', 'base', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
+        || (key === 'bubble' && next.base));
     const speechChanged = keys.includes('prosody') || (keys.includes('readOriginal') && next.bilingual);
     if (structural) { configVersion++; voice?.stop(); }
     else if (speechChanged) voice?.stop();
     if (keys.includes('preGenerate') && !next.preGenerate) voice?.stopPreGeneration();
-    if (!next.enabled) {
-        if (previous.enabled) {
-            refreshRevision++; clearTimeout(timer); timer = null; refreshRequested = false;
-            restoreFloors(); floorDigests.clear(); audioWindowKey = '';
-        }
+    if (!hasActiveRendering(next)) {
+        if (hasActiveRendering(previous)) stopRendering();
     } else if (structural || keys.includes('layers') || keys.includes('preGenerate') || (speechChanged && next.preGenerate)) schedule();
     else if (keys.some(key => (key in BODY_DIALOGUE_NUMBERS && key !== 'layers')
         || ['align', 'avatarShape', 'quote', 'nameColor', 'textColor', 'bubbleColor', 'bubbleBackground', 'quoteColor'].includes(key))) {
@@ -180,7 +185,7 @@ function applySettings() {
 }
 
 async function refresh() {
-    if (!running || !effectiveConfig().enabled) return;
+    if (!running || !hasActiveRendering()) return;
     const token = generation, version = configVersion, revision = refreshRevision, scope = getBodyDialogueScope();
     let config = effectiveConfig();
     const currentScope = () => running && token === generation && version === configVersion && scope.chat === getBodyDialogueScope().chat;
@@ -219,7 +224,8 @@ async function refresh() {
     if (!valid()) return;
     // Pure appearance saves do not schedule another pass; use their newest values after I/O.
     config = effectiveConfig();
-    const selected = new Set(config.enabled ? floors.map(floor => floor.index) : []);
+    const active = hasActiveRendering(config);
+    const selected = new Set(active ? floors.map(floor => floor.index) : []);
     observer?.disconnect();
     try {
         for (const [index, entry] of retained) {
@@ -230,7 +236,7 @@ async function refresh() {
                 entry.dispose(); retained.delete(index); voice?.stop();
             } else entry.updateStyle(config, people);
         }
-        if (!config.enabled) return;
+        if (!active) return;
         for (const { index } of floors) {
             if (retained.has(index)) continue;
             const root = document.querySelector(`#chat .mes[mesid="${index}"] .mes_text`);
@@ -477,11 +483,11 @@ export async function initializeBodyDialogue() {
 }
 
 export function destroyBodyDialogue() {
-    running = false; generation++; clearTimeout(timer); timer = null; refreshRequested = false;
+    running = false; generation++;
     streaming = false; streamFloor = -1;
     cleanups.splice(0).forEach(off => off()); qqCleanup(); qqCleanup = () => {};
-    restoreFloors(); observer = null; observing = null; voice = null; loadedCard = null; activeChat = '';
-    floorDigests.clear(); audioWindowKey = ''; dirtyRoots = new WeakSet(); settingsSnapshot = null;
+    stopRendering(); observer = null; voice = null; loadedCard = null; activeChat = '';
+    dirtyRoots = new WeakSet(); settingsSnapshot = null;
     preparedModules = null; moduleRevision++;
     void projection.sync({ ...readBodyDialogueConfig(), enabled: false }).catch(error => showNotification(error.message, 'error'));
     void closeDialogueResources();

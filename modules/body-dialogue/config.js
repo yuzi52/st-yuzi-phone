@@ -78,7 +78,7 @@ const defaultPromptValues = Object.fromEntries(Object.keys(BODY_DIALOGUE_PROMPTS
 // Each capability owns its prompt contribution and its format/display requirements.
 // A future field belongs here and in the parser, not in an unrelated prompt append hook.
 export const BODY_DIALOGUE_MODULES = Object.freeze([
-    { id: 'base', prompt: 'base', active: () => true },
+    { id: 'base', prompt: 'base', active: config => config.base },
     { id: 'bilingual', prompt: 'bilingual', active: config => config.bilingual },
     { id: 'avatar', prompt: 'name', identity: true, active: config => config.avatar },
     { id: 'emotion', prompt: 'emotion', active: config => config.avatar && config.emotion },
@@ -116,7 +116,7 @@ function normalizeBubbleBackground(value) {
 export function normalizeBodyDialogue(value = {}) {
     const source = value && typeof value === 'object' ? value : {};
     const config = {
-        enabled: source.enabled === true, avatar: source.avatar !== false,
+        enabled: source.enabled === true, base: source.base !== false, avatar: source.avatar !== false,
         emotion: source.emotion === true,
         voice: source.voice === true, tone: source.tone === true, bubble: source.bubble !== false,
         prosody: source.prosody === true, punctuation: source.punctuation === true,
@@ -145,6 +145,8 @@ export function bodyDialogueFormat(config) {
     const active = BODY_DIALOGUE_MODULES.filter(module => module.active(config));
     return { identity: active.some(module => module.identity), prompts: [...new Set(active.map(module => module.prompt))] };
 }
+
+export const hasBodyDialogueFeatures = config => BODY_DIALOGUE_MODULES.some(module => module.active(config));
 
 export function normalizeBodyDialogueLanguage(value) {
     const language = String(value ?? '').trim();
@@ -182,13 +184,14 @@ export function composeBodyDialoguePrompt(config, people = [], modulePrompt = ''
     // Keep voice guidance after the built-in language overrides, before independent modules.
     if (prompts.includes('tone')) blocks.push(config.prompts.tone);
     if (modulePrompt) blocks.push(modulePrompt);
-    return blocks.filter(Boolean).join('\n\n');
+    return blocks.filter(block => block?.trim()).join('\n\n');
 }
 
 /** Positions refer to visible text, never to HTML. Invalid or disabled structures remain untouched. */
 export function parseBodyDialogue(text, config) {
     if (!config.enabled) return [];
-    const identity = bodyDialogueFormat(config).identity;
+    const { identity, prompts } = bodyDialogueFormat(config);
+    if (!prompts.length) return [];
     const result = [];
     for (const match of String(text).matchAll(/「([^「」]+)」/gu)) {
         const fields = match[1].split('|').map(field => field.trim());
@@ -208,7 +211,8 @@ export function parseBodyDialogue(text, config) {
                 temperature: controls.length === 2 && controls[1].trim() ? Number(controls[1]) : undefined,
             }) } : {}) });
     }
-    if (!config.bilingual) return result;
+    // Without the base format, only replace dialogue that actually gains an enabled feature.
+    if (!config.bilingual) return config.base ? result : result.filter(dialogue => dialogue.name);
     const paired = [];
     for (let index = 0; index < result.length; index++) {
         const first = result[index], second = result[index + 1];
@@ -218,7 +222,7 @@ export function parseBodyDialogue(text, config) {
             index++;
         } else paired.push(first);
     }
-    return paired;
+    return config.base ? paired : paired.filter(dialogue => dialogue.name || dialogue.originalText);
 }
 
 export function bodyDialogueSpeech(dialogue, config) {

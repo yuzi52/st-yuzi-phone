@@ -7,7 +7,7 @@ import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { showToast } from '../ui/toast.js';
 import { pickImageFiles } from '../services/media-upload/raw-picker.js';
 import { bodyDialogueService as service } from '../../body-dialogue/runtime.js';
-import { bodyDialogueDefaultPrompts, BODY_DIALOGUE_NUMBERS, composeBodyDialoguePrompt, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from '../../body-dialogue/config.js';
+import { bodyDialogueDefaultPrompts, BODY_DIALOGUE_NUMBERS, composeBodyDialoguePrompt, hasBodyDialogueFeatures, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from '../../body-dialogue/config.js';
 import { createDialogueImages, createDialogueView } from '../../body-dialogue/renderer.js';
 import { readDialogueLibrary, copyDialogueAsset, randomDialogueAppearance } from '../../body-dialogue/resources.js';
 import { bodyDialogueRepository } from '../../body-dialogue/repository.js';
@@ -108,7 +108,8 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     }
     function updateInjection() {
         const preview = q('.yuzi-body-injection');
-        if (preview) preview.textContent = composeBodyDialoguePrompt(config, people, service.getModulePrompt()) || '总开关已关闭，不注入任何内容。';
+        if (preview) preview.textContent = composeBodyDialoguePrompt(config, people, service.getModulePrompt())
+            || (config.enabled ? t('没有需要写入的提示词，不注入任何内容。') : '总开关已关闭，不注入任何内容。');
     }
     function paintPreview() {
         cancelAnimationFrame(previewFrame); previewFrame = null;
@@ -116,8 +117,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         const preview = q('[data-body-preview]');
         preview.replaceChildren();
         const narration = document.createElement('p'); narration.className = 'yuzi-body-preview-narration'; narration.textContent = '傍晚，门口传来轻轻的脚步声。'; preview.append(narration);
+        const renderDialogue = hasBodyDialogueFeatures(config);
         for (const dialogue of [{ name: '小玉', emotion: '开心', text: '你终于来了。', originalText: config.bilingual ? 'やっと来てくれたんだね。' : '' },
             { name: scope.userName || '旅人', emotion: '平静', text: '嗯，让你久等了。', originalText: config.bilingual ? 'うん、待たせちゃったね。' : '' }]) {
+            if (!renderDialogue) {
+                const line = document.createElement('p'); line.textContent = `「${dialogue.text}」`; preview.append(line);
+                continue;
+            }
             const view = createDialogueView({ dialogue, config, userName: scope.userName || '旅人', onPlay: () => toast('这是样式预览，不会调用语音服务') });
             preview.append(view.node); previewViews.push(view);
         }
@@ -189,8 +195,8 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         activeStyleRows = [];
         container.innerHTML = buildSettingsPageFrame({ title: '正文对话气泡', bodyClass: 'phone-app-body phone-settings-scroll phone-ios-grouped-page yuzi-body-settings', bodyHtml: `
             <section class="phone-ios-group"><label class="phone-ios-row"><span class="phone-ios-row-label">启用正文对话气泡</span>${switchControl('enabled', config.enabled, '启用正文对话气泡')}</label>${numberRow('layers')}</section>
-            <p class="phone-ios-group-footer">${t("开启后，会把对白格式写入当前角色绑定的主世界书。")}</p>
-            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base'))
+            <p class="phone-ios-group-footer">${t("总开关开启后，仅启用模块的提示词会写入当前角色绑定的主世界书。")}</p>
+            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base'), 'base')
                 + disclosure('avatar', '头像与姓名', promptEditor('name', 'avatar')
                     + disclosure('emotion', '情绪', promptEditor('emotion', 'emotion'), 'emotion'), 'avatar')
                 + disclosure('bilingual', '双语模式', promptEditor('bilingual', 'bilingual'), 'bilingual')
@@ -238,7 +244,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             for (const key of Object.keys(drafts)) if (drafts[key] === previous.prompts[key]) drafts[key] = config.prompts[key];
             if (!disposed) {
                 updateControls();
-                if (['bubble', 'avatar', 'emotion', 'voice', 'bilingual'].some(key => previous[key] !== config[key])) paintPreview();
+                if (['base', 'bubble', 'avatar', 'emotion', 'voice', 'bilingual'].some(key => previous[key] !== config[key])) paintPreview();
                 else updatePreview();
             }
         }

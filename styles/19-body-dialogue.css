@@ -87,6 +87,11 @@
     white-space: pre-wrap;
 }
 .yuzi-body-dialogue.is-editorial .yuzi-body-bubble { padding: 0; background: transparent; border-radius: 0; font-family: 'Songti SC', 'Noto Serif SC', SimSun, serif; }
+.yuzi-body-dialogue.is-plain { margin: 0; color: inherit; font: inherit; text-align: inherit; }
+.yuzi-body-dialogue.is-plain .yuzi-body-stack { max-width: 100%; }
+.yuzi-body-dialogue.is-plain .yuzi-body-bubble { padding: 0; background: transparent; border-radius: 0; color: inherit; font: inherit; text-align: inherit; white-space: inherit; }
+.yuzi-body-dialogue.is-plain.is-inline,
+.yuzi-body-dialogue.is-plain.is-inline :is(.yuzi-body-stack, .yuzi-body-bubble) { display: inline; }
 .yuzi-body-original {
     display: block;
     margin-bottom: 2px;

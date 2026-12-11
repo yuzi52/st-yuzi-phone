@@ -1,6 +1,6 @@
 import { parseQQVoiceText } from '../qq-v2/voice/emotion-tags.js';
 import { decorateQQAvatar, decorateQQBubble } from '../qq-v2/ui/appearance.js';
-import { parseBodyDialogue } from './config.js';
+import { hasBodyDialogueFeatures, parseBodyDialogue } from './config.js';
 import { getBodyDialogueEmotion } from './emotions.js';
 import { bodyDialogueRepository as repository } from './repository.js';
 import { matchBodyModules, createBodyModuleView } from './beautify-modules.js';
@@ -52,8 +52,12 @@ export function createDialogueImages() {
 }
 
 export function createDialogueView({ dialogue, config, person, userName = '', onPlay, images: sharedImages = null }) {
+    const hasAvatar = config.avatar && Boolean(dialogue.name);
     const emotion = config.avatar && config.emotion ? getBodyDialogueEmotion(dialogue.emotion) : null;
-    const node = element('span', `yuzi-body-dialogue${config.bubble ? '' : ' is-editorial'}${dialogue.name && dialogue.name === userName && config.align === 'right' ? ' is-self' : ''}`);
+    const bubbleStyle = config.base && config.bubble, quoteStyle = config.base && !config.bubble;
+    const mode = config.base ? (bubbleStyle ? '' : ' is-editorial')
+        : ` is-plain${hasAvatar || dialogue.originalText ? '' : ' is-inline'}`;
+    const node = element('span', `yuzi-body-dialogue${mode}${dialogue.name && dialogue.name === userName && config.align === 'right' ? ' is-self' : ''}`);
     node.setAttribute('data-yuzi-body-dialogue', '');
     let applied = {}, bubbleUpdate = Promise.resolve();
     const updateStyle = (next, textColor = person?.textColor) => {
@@ -68,14 +72,14 @@ export function createDialogueView({ dialogue, config, person, userName = '', on
         }
         if (applied.avatarShape !== next.avatarShape) node.style.setProperty('--yuzi-body-avatar-radius', next.avatarShape === 'round' ? '50%' : next.avatarShape === 'rounded' ? '9px' : '0px');
         if (applied.align !== next.align) node.classList.toggle('is-self', Boolean(dialogue.name && dialogue.name === userName && next.align === 'right'));
-        if (!config.bubble && applied.quote !== next.quote) {
+        if (quoteStyle && applied.quote !== next.quote) {
             const paired = next.quote === 'pair';
             openingQuote.hidden = !paired;
             closingQuote.textContent = paired ? '」' : '”';
             closingQuote.classList.toggle('is-pair', paired);
             bubble.classList.toggle('is-paired-bilingual', paired && Boolean(dialogue.originalText));
         }
-        if (config.bubble && (!Object.hasOwn(applied, 'bubbleBackground') || !sameBubble(applied.bubbleBackground, next.bubbleBackground))) {
+        if (bubbleStyle && (!Object.hasOwn(applied, 'bubbleBackground') || !sameBubble(applied.bubbleBackground, next.bubbleBackground))) {
             const update = bubbleUpdate = updateBubble(next.bubbleBackground);
             if (!sharedImages) void update.then(() => {
                 if (alive && update === bubbleUpdate) images.pruneBubbleBackgrounds(next.bubbleBackground);
@@ -93,7 +97,7 @@ export function createDialogueView({ dialogue, config, person, userName = '', on
             if (alive && url) apply(url);
         } catch { /* A missing image never hides the dialogue. */ }
     };
-    if (config.avatar && dialogue.name) {
+    if (hasAvatar) {
         const avatar = element('span', 'yuzi-body-avatar', Array.from(dialogue.name)[0]);
         avatar.setAttribute('aria-hidden', 'true'); node.append(avatar);
         const candidates = [emotion && person?.emotionAvatars?.[emotion.id], person?.avatar].filter(Boolean);
@@ -114,7 +118,7 @@ export function createDialogueView({ dialogue, config, person, userName = '', on
         void load(person?.frame, url => decorateQQAvatar(avatar, url, person.frame.avatarFrameTransform));
     }
     const stack = element('span', 'yuzi-body-stack'); node.append(stack);
-    if (config.avatar && dialogue.name) {
+    if (hasAvatar) {
         const speaker = element('span', 'yuzi-body-speaker');
         speaker.append(element('span', 'yuzi-body-name', dialogue.name));
         if (emotion) {
@@ -147,15 +151,19 @@ export function createDialogueView({ dialogue, config, person, userName = '', on
         if (!alive || version !== bubbleVersion) return;
         bubble.removeAttribute('style'); bubble.removeAttribute('data-qq-bubble'); displayedBubble = null;
     }
-    const openingQuote = config.bubble ? null : element('span', 'yuzi-body-quote is-pair', '「');
-    const closingQuote = config.bubble ? null : element('span', 'yuzi-body-quote');
+    const openingQuote = quoteStyle ? element('span', 'yuzi-body-quote is-pair', '「') : null;
+    const closingQuote = quoteStyle ? element('span', 'yuzi-body-quote') : null;
+    const displayText = text => {
+        const visible = parseQQVoiceText(text).displayText;
+        return config.base ? visible : `「${visible}」`;
+    };
     const lines = dialogue.originalText ? element('span', 'yuzi-body-lines') : null;
     if (openingQuote) bubble.append(openingQuote);
     if (lines) {
-        lines.append(element('span', 'yuzi-body-original', parseQQVoiceText(dialogue.originalText).displayText));
+        lines.append(element('span', 'yuzi-body-original', displayText(dialogue.originalText)));
         bubble.append(lines);
     }
-    (lines || bubble).append(element('span', 'yuzi-body-text', parseQQVoiceText(dialogue.text).displayText));
+    (lines || bubble).append(element('span', 'yuzi-body-text', displayText(dialogue.text)));
     if (closingQuote) bubble.append(closingQuote);
     updateStyle(config);
     let playButton = null, rerollButton = null;
@@ -231,14 +239,16 @@ export function renderDialogueFloor(root, { config, people, userName, onPlay, mo
     const images = createDialogueImages();
     let background = config.bubbleBackground, backgroundVersion = 0;
     const replacements = [], voiceItems = [], emptyContainers = new Set();
-    for (const nodes of textRuns(root, config.bilingual)) {
+    const renderDialogue = hasBodyDialogueFeatures(config);
+    for (const nodes of config.enabled && (renderDialogue || modules.length) ? textRuns(root, config.bilingual) : []) {
+        const text = nodes.map(node => node.data).join('');
+        // Only active built-in matches reserve spans from independent modules.
+        const dialogues = renderDialogue ? parseBodyDialogue(text, config) : [];
+        const matches = modules.length ? matchBodyModules(text, modules, dialogues) : dialogues;
+        if (!matches.length) continue;
         const runVoiceItems = [];
         const segments = []; let offset = 0;
         for (const node of nodes) { segments.push({ node, start: offset, end: offset + node.length }); offset += node.length; }
-        const text = nodes.map(node => node.data).join('');
-        // Built-in dialogue keeps ownership of its spans. Additional modules share
-        // the same offsets, overlap resolution and reversible replacement below.
-        const matches = matchBodyModules(text, modules, parseBodyDialogue(text, config));
         let segmentEnd = segments.length - 1;
         for (const dialogue of matches.reverse()) {
             while (segmentEnd >= 0 && segments[segmentEnd].start >= dialogue.end) segmentEnd--;

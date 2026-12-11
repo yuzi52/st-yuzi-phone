@@ -93,7 +93,7 @@ export function exportBodyModulePack(entries) {
         readme: {
             start: '这是玉子手机正文美化模块包。无需小手机源码或构建工具；直接编辑本 JSON，保留 format/version/modules，再从 设置 → 正文对话气泡 → 导入模块 导入。所有新副本默认关闭，同名也新增，不覆盖。',
             authoring: '先阅读内置时间栏的 guide，再复制它或最小示例作为新模块。可删除 modules 中不想分享的项。改 name、prompt、match、html/css/script、controls 即可创造独立正文模块。不要把说明文字当成可执行脚本。',
-            boundaries: '只追加提示词，不修改已有对白协议。不包含人物、TTS、连接或聊天数据。模块脚本只在启用后加载；它是可信作者代码，和现有内容预设一样不是安全沙箱，请仅启用可信来源。',
+            boundaries: '模块无需开启基础格式；总开关开启后，各模块独立匹配正文，仅启用模块的非空提示词会追加到世界书。不修改已有对白协议，不包含人物、TTS、连接或聊天数据。模块脚本只在启用后加载；它是可信作者代码，和现有内容预设一样不是安全沙箱，请仅启用可信来源。',
         },
         modules: entries.map(validateBodyModule),
     };
