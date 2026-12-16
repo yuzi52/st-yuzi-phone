@@ -1,4 +1,6 @@
 import { t } from '../../i18n/index.js';
+import { pickJsonPackFile } from '../../utils/json-file-picker.js';
+
 export function createBeautifyPageBehavior(params = {}, deps = {}) {
     const { container, runtime, waitForCommittedRefresh, onBack } = params;
     const { contentPresetWorkshopService: service, downloadTextFile, showConfirmDialog, showToast } = deps;
@@ -64,32 +66,28 @@ export function createBeautifyPageBehavior(params = {}, deps = {}) {
         }
     };
 
-    const importFile = async (button) => {
+    const importFile = (button) => {
         if (busy || isDisposed()) return;
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.json,application/json';
-        input.addEventListener('change', async () => {
-            const file = input.files?.[0];
-            if (!file || isDisposed()) return;
-            try {
-                const prepared = await service.prepareImport(await file.text());
-                if (isDisposed()) return;
-                const commit = () => run(button, () => service.importPrepared(prepared, prepared.replacesExisting), prepared.replacesExisting ? t("已覆盖。原来使用它的表格和 QQ 需要重新选择预设。") : t("预设已导入"));
-                const materials = prepared.record.qq?.resources || [];
-                const materialSummary = materials.length ? t`将追加保留 ${materials.length} 个 QQ 素材和 ${prepared.record.qq?.outfits?.length || 0} 套装饰；相同素材不重复入库。` : '';
-                if (prepared.replacesExisting) {
-                    confirm(t("覆盖已有预设？"), t`预设 ${prepared.record.id} 已存在。覆盖后，原来使用它的表格和 QQ 需要重新选择预设。已导入 QQ 图库的素材会保留。` + materialSummary, t("确认覆盖"), commit);
-                } else if (materials.length) {
-                    confirm(t('导入 QQ 美化素材？'), materialSummary + '\n' + materials.map(item => item.library + ' / ' + item.id).join('\n'), t('确认导入'), commit);
-                } else {
-                    await commit();
-                }
-            } catch (error) {
-                if (!isDisposed()) notify(t`导入失败：${error?.message || t("文件无效")}`, true);
+        pickJsonPackFile(async (source) => {
+            if (isDisposed()) return;
+            const prepared = await service.prepareImport(source);
+            if (isDisposed()) return;
+            const commit = () => run(button, () => service.importPrepared(prepared, prepared.replacesExisting), prepared.replacesExisting ? t("已覆盖。原来使用它的表格和 QQ 需要重新选择预设。") : t("预设已导入"));
+            const materials = prepared.record.qq?.resources || [];
+            const materialSummary = materials.length ? t`将追加保留 ${materials.length} 个 QQ 素材和 ${prepared.record.qq?.outfits?.length || 0} 套装饰；相同素材不重复入库。` : '';
+            if (prepared.replacesExisting) {
+                confirm(t("覆盖已有预设？"), t`预设 ${prepared.record.id} 已存在。覆盖后，原来使用它的表格和 QQ 需要重新选择预设。已导入 QQ 图库的素材会保留。` + materialSummary, t("确认覆盖"), commit);
+            } else if (materials.length) {
+                confirm(t('导入 QQ 美化素材？'), materialSummary + '\n' + materials.map(item => item.library + ' / ' + item.id).join('\n'), t('确认导入'), commit);
+            } else {
+                await commit();
             }
-        }, { once: true });
-        input.click();
+        }, {
+            runtime,
+            onError: (message) => {
+                if (!isDisposed()) notify(t`导入失败：${message}`, true);
+            },
+        });
     };
 
     const handleApplicationChange = (select) => {

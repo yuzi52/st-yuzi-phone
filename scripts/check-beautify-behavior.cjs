@@ -256,15 +256,20 @@ async function main() {
         const toasts = [];
         const button = new FakeButton('import');
         const prepared = { record: { id: 'fixture.preset' }, replacesExisting };
-        const input = {
-            type: '',
-            accept: '',
+        const input = Object.assign(new EventTarget(), {
             files: [{ text: async () => '{"fixture":true}' }],
-            addEventListener(_type, handler) { this.changeHandler = handler; },
-            click() { void this.changeHandler(); },
-        };
+            isConnected: false,
+            click() {
+                assert.equal(this.isConnected, true, '选择文件期间输入框必须挂在文档中');
+                this.dispatchEvent(new Event('change'));
+            },
+            remove() { this.isConnected = false; },
+        });
         const previousDocument = global.document;
-        global.document = { createElement(tag) { assert.equal(tag, 'input'); return input; } };
+        global.document = {
+            createElement(tag) { assert.equal(tag, 'input'); return input; },
+            body: { append(node) { assert.equal(node, input); node.isConnected = true; } },
+        };
         try {
             const behavior = createBeautifyPageBehavior({
                 container: {
