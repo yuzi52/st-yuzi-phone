@@ -391,21 +391,17 @@ async function handleSaveEdit(editCard, page, deps, runtime = createRuntimeAdapt
         return;
     }
 
-    showEditConfirmDialog(page, path, String(newValue), () => {
+    showEditConfirmDialog(page, path, () => {
         void doSaveEdit(messageId, path, newValue, page, deps, runtime);
     }, runtime);
 }
 
-function showEditConfirmDialog(page, path, newValueStr, onConfirm, runtime) {
+function showEditConfirmDialog(page, path, onConfirm, runtime) {
     const bodyHtml = `
         <div class="vm-confirm-detail">
             <div class="vm-confirm-row vm-confirm-row-block">
                 <span class="vm-confirm-label">${t`路径`}</span>
-                <span class="vm-confirm-value">${escapeHtml(path)}</span>
-            </div>
-            <div class="vm-confirm-row vm-confirm-row-block">
-                <span class="vm-confirm-label">${t`新值`}</span>
-                <span class="vm-confirm-value">${escapeHtml(newValueStr)}</span>
+                <span class="vm-confirm-value vm-confirm-edit-path">${escapeHtml(path)}</span>
             </div>
         </div>
     `;

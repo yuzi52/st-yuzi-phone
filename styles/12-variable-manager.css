@@ -865,6 +865,13 @@
     word-break: break-word;
 }
 
+.vm-confirm-edit-path {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
 .vm-confirm-delete-list {
     display: flex;
     flex-direction: column;
