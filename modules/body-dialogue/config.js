@@ -4,6 +4,10 @@ import { BODY_DIALOGUE_EMOTIONS } from './emotions.js';
 import { normalizeBubbleStyle } from '../qq-v2/resources/appearance-contract.js';
 
 const BILINGUAL_RULE = '人物对白先输出自然连贯的日语原文，再翻译成中文，中文采用动漫汉化组翻译风格。';
+const STRICT_BASE_RULE = '正文仅人物说出口的对白使用「」。地名、店名、物品、专有名词、内心独白等非对白内容严禁使用「」，请直接书写或改用“”、《》、『』。';
+const ANONYMOUS_ROLE_RULE = `说话人命名补充规则：
+- 未知真名的剧情角色：按当前剧情判断{{user}}是否知晓其名，未知时写作？？？（男）或？？？（女），得知后立即改用真名。
+- 路人角色：用简短外貌、身份或状态特征指代（如戴帽子的男人、坐在凳子上的男人），同场保持一致。`;
 const TONE_RULE = `请结合剧情、人物情绪和说话习惯，主动使用以下声音标记，让对白像真人说话一样自然生动。
 
 标记可以穿插在对白的开头、中间和结尾附近。情绪、音量、语速发生变化时，把相应标记放在需要改变的词句前；停顿、呼吸、叹气、笑声等放在实际发生的位置。
@@ -25,6 +29,7 @@ export const BODY_DIALOGUE_PROMPTS = Object.freeze({
     base: '正文中人物说出口的对白用「」包裹',
     name: '对白格式为「姓名|对白」，姓名使用人物真名，同一人物保持一致。',
     emotion: `从下方情绪标签中，选择一个适合当前对白的标签。\n${BODY_DIALOGUE_EMOTIONS.map(emotion => emotion.label).join('、')}`,
+    anonymousRole: ANONYMOUS_ROLE_RULE,
     bilingual: `${BILINGUAL_RULE}按以下两行成对输出：\n「日语台词」\n「中文翻译」`,
     tone: `${TONE_RULE}\n\n例如：「小玉|你终于来了……[slight pause][sad]我还以为你不会来了。[whispering]下次别让我等这么久，好吗？」`,
     prosody: PROSODY_RULE,
@@ -32,13 +37,17 @@ export const BODY_DIALOGUE_PROMPTS = Object.freeze({
 });
 
 export function bodyDialogueDefaultPrompts(config = {}) {
+    const strictBase = Boolean(config.strictNamed && (config.avatar !== false || config.voice === true));
+    const base = strictBase ? STRICT_BASE_RULE : BODY_DIALOGUE_PROMPTS.base;
     if (!config.bilingual) return {
         ...BODY_DIALOGUE_PROMPTS,
+        base,
         name: `对白格式为${namedDialogue(config, '姓名', '对白', '语速,表现力')}，姓名使用人物真名，同一人物保持一致。`,
         tone: `${TONE_RULE}\n\n例如：${namedDialogue(config, '小玉', '你终于来了……[slight pause][sad]我还以为你不会来了。[whispering]下次别让我等这么久，好吗？')}`,
     };
     return {
         ...BODY_DIALOGUE_PROMPTS,
+        base,
         name: `姓名使用人物真名，同一人物保持一致。格式：\n「原文台词」\n${namedDialogue(config, '姓名', '中文翻译', '语速,表现力')}`,
         tone: `${TONE_RULE}\n\n声音标记仅添加在第一行原文对白中，按剧情和人物情绪自然穿插在原文的开头、中间和结尾附近。第二行中文仅翻译对白内容，不包含声音标记。\n\n例如：\n「やっと来た……[slight pause][sad]もう来ないのかと思った。[whispering]次は、こんなに待たせないでね。」\n${namedDialogue(config, '小玉', '你终于来了……我还以为你不会来了。下次别让我等这么久，好吗？')}`,
     };
@@ -56,6 +65,7 @@ const previousTonePrompts = promptModes.map(config => ({
 // Recognize the previous built-in wording exactly; never rewrite user-authored text.
 const legacyProsodyRule = `${PROSODY_RULE.replaceAll('表现力', '张力')}\n\n在对白最后追加“|语速,张力”。`;
 const defaultVariants = [BODY_DIALOGUE_PROMPTS,
+    { base: STRICT_BASE_RULE },
     ...promptModes.map(bodyDialogueDefaultPrompts),
     ...promptModes.map(config => bodyDialogueDefaultPrompts({ ...config, avatar: true, emotion: true })),
     { bilingual: '人物对白按以下两行成对输出，日语自然连贯，中文动漫汉化组翻译：\n「日语台词」\n「中文翻译」' },
@@ -82,6 +92,7 @@ export const BODY_DIALOGUE_MODULES = Object.freeze([
     { id: 'bilingual', prompt: 'bilingual', active: config => config.bilingual },
     { id: 'avatar', prompt: 'name', identity: true, active: config => config.avatar },
     { id: 'emotion', prompt: 'emotion', active: config => config.avatar && config.emotion },
+    { id: 'anonymousRole', prompt: 'anonymousRole', active: config => config.avatar && config.anonymousRole },
     { id: 'voice', prompt: 'name', identity: true, active: config => config.voice },
     { id: 'prosody', prompt: 'prosody', active: config => config.voice && config.prosody },
     { id: 'punctuation', prompt: 'punctuation', active: config => config.voice && config.punctuation },
@@ -116,8 +127,8 @@ function normalizeBubbleBackground(value) {
 export function normalizeBodyDialogue(value = {}) {
     const source = value && typeof value === 'object' ? value : {};
     const config = {
-        enabled: source.enabled === true, base: source.base !== false, avatar: source.avatar !== false,
-        emotion: source.emotion === true,
+        enabled: source.enabled === true, base: source.base !== false, strictNamed: source.strictNamed === true,
+        avatar: source.avatar !== false, emotion: source.emotion === true, anonymousRole: source.anonymousRole === true,
         voice: source.voice === true, tone: source.tone === true, bubble: source.bubble !== false,
         prosody: source.prosody === true, punctuation: source.punctuation === true,
         bilingual: source.bilingual === true, readOriginal: source.readOriginal === true, preGenerate: source.preGenerate === true,
@@ -211,18 +222,22 @@ export function parseBodyDialogue(text, config) {
                 temperature: controls.length === 2 && controls[1].trim() ? Number(controls[1]) : undefined,
             }) } : {}) });
     }
-    // Without the base format, only replace dialogue that actually gains an enabled feature.
-    if (!config.bilingual) return config.base ? result : result.filter(dialogue => dialogue.name);
+    const requireName = identity && config.strictNamed;
+    // Without the base format (or when strictNamed requires an explicit speaker),
+    // only replace dialogue that actually carries a speaker / enabled feature.
+    if (!config.bilingual) return (config.base && !requireName) ? result : result.filter(dialogue => dialogue.name);
     const paired = [];
     for (let index = 0; index < result.length; index++) {
         const first = result[index], second = result[index + 1];
-        if (!first.name && second && /^\s*$/u.test(String(text).slice(first.end, second.start))) {
+        if (!first.name && second && (!requireName || second.name) && /^\s*$/u.test(String(text).slice(first.end, second.start))) {
             paired.push({ ...second, start: first.start, raw: String(text).slice(first.start, second.end),
                 originalText: first.text });
             index++;
         } else paired.push(first);
     }
-    return config.base ? paired : paired.filter(dialogue => dialogue.name || dialogue.originalText);
+    return (config.base && !requireName)
+        ? paired
+        : paired.filter(dialogue => requireName ? Boolean(dialogue.name) : (dialogue.name || dialogue.originalText));
 }
 
 export function bodyDialogueSpeech(dialogue, config) {

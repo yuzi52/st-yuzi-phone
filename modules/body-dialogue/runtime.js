@@ -158,7 +158,7 @@ function applySettings() {
     settingsSnapshot = next;
     const keys = Object.keys(next).filter(key => key !== 'prompts' && (key === 'bubbleBackground'
         ? JSON.stringify(previous[key]) !== JSON.stringify(next[key]) : previous[key] !== next[key]));
-    const structural = keys.some(key => ['enabled', 'base', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
+    const structural = keys.some(key => ['enabled', 'base', 'strictNamed', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
         || (key === 'bubble' && next.base));
     const speechChanged = keys.includes('prosody') || (keys.includes('readOriginal') && next.bilingual);
     if (structural) { configVersion++; voice?.stop(); }
