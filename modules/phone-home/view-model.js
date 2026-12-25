@@ -1,10 +1,10 @@
 import { t } from '../i18n/index.js';
 import { escapeHtmlAttr } from '../utils/dom-escape.js';
 import { formatTableCountBadge, getHomeDockApps, getSheetRowCount, normalizeHiddenTableApps } from './home-data.js';
-import { getIconForSheet, getQQAppIcon, getTextIcon } from './icons.js';
+import { getIconForSheet, getQQAppIcon, getTextIcon, getWeChatAppIcon } from './icons.js';
 import { formatQQHomeUnreadBadge, normalizeQQHomeUnreadTotal } from './qq-unread.js';
 import { VARIABLE_MANAGER_APP, getVariableManagerIcon } from '../variable-manager/index.js';
-import { QQ_APP } from '../qq-v2/app-definition.js';
+import { QQ_APP, WECHAT_APP } from '../qq-v2/app-definition.js';
 import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 import {
     TABLE_UPDATE_REVIEW_APP_ICON_TEXT,
@@ -27,6 +27,7 @@ export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
     const hiddenTableApps = normalizeHiddenTableApps(phoneSettings?.hiddenTableApps);
     const hideTableCountBadge = !!phoneSettings?.hideTableCountBadge;
     const qqUnreadTotal = normalizeQQHomeUnreadTotal(options?.qqUnreadTotal);
+    const wechatUnreadTotal = normalizeQQHomeUnreadTotal(options?.wechatUnreadTotal);
     const navigationContext = options.navigationContext
         || (rawData ? buildTableNavigationContext(rawData) : null);
     const tableCatalog = navigationContext?.catalog || [];
@@ -82,6 +83,22 @@ export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
             route: QQ_APP.route,
             sortOrder: Number.POSITIVE_INFINITY,
             sortName: QQ_APP.name,
+        });
+    }
+
+    if (!hiddenTableApps[WECHAT_APP.id]) {
+        const wxCustomIcon = phoneSettings?.appIcons?.[WECHAT_APP.id] || '';
+        const wxIconHtml = getWeChatAppIcon(wxCustomIcon);
+        apps.push({
+            key: WECHAT_APP.id,
+            name: WECHAT_APP.name,
+            iconHtml: wxIconHtml,
+            badgeText: formatQQHomeUnreadBadge(wechatUnreadTotal),
+            totalCount: wechatUnreadTotal,
+            isSystemApp: WECHAT_APP.isSystemApp,
+            route: WECHAT_APP.route,
+            sortOrder: Number.POSITIVE_INFINITY,
+            sortName: WECHAT_APP.name,
         });
     }
 

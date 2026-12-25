@@ -2,6 +2,7 @@ import { t } from '../../i18n/index.js';
 import { buildProactiveQQV2Request, buildQQV2ProactiveSections } from '../prompt/materializer.js';
 import { createQQMessageReferences } from '../prompt/history.js';
 import { buildQQV2StickerCatalog } from '../prompt/sticker-catalog.js';
+import { normalizeMessagingPlatform, resolveMessagingPlatformLabel, WECHAT_PLATFORM_ID } from '../platforms.js';
 
 function asText(value, maxLength = 0) {
     const text = String(value ?? '').trim();
@@ -45,7 +46,11 @@ function createProactiveMessageReferences(candidates) {
 }
 
 function buildPrivateProactiveIdentity(candidates) {
-    return candidates.map((candidate) => `${candidate.referenceId}：${candidate.title}`).join('\n') || '无';
+    return candidates.map((candidate) => (
+        candidate.platform === WECHAT_PLATFORM_ID
+            ? `${candidate.referenceId}：${candidate.title}（微信）`
+            : `${candidate.referenceId}：${candidate.title}`
+    )).join('\n') || '无';
 }
 
 function personLabel(reference) {
@@ -190,6 +195,7 @@ export function createQQV2ProactiveService(options = {}) {
                 candidates.push({
                     referenceId: `P${candidates.length + 1}`,
                     conversationId: conversation.conversationId,
+                    platform: normalizeMessagingPlatform(conversation.platform),
                     personId: person.personId,
                     title: asText(person.formalName, 120),
                     members: [],
@@ -342,8 +348,16 @@ export function createQQV2ProactiveService(options = {}) {
             storyTime,
         }) || {};
         if (!current()) return { status: 'cancelled' };
+        const hasWeChat = candidates.some((candidate) => candidate.platform === WECHAT_PLATFORM_ID);
+        const hasQQ = candidates.some((candidate) => candidate.platform !== WECHAT_PLATFORM_ID);
+        const platformName = hasWeChat && hasQQ
+            ? 'QQ／微信'
+            : hasWeChat
+                ? '微信'
+                : resolveMessagingPlatformLabel('qq', runtimeSettings.worldbook?.channelName || 'QQ');
         const variables = {
             ...promptContext,
+            platformName,
             privatePerson: '无',
             privateProactivePeople: kind === 'private' ? buildPrivateProactiveIdentity(candidates) : '无',
             groupMembers: kind === 'group' ? buildGroupIdentity(candidates, friendReferences) : '无',

@@ -102,28 +102,32 @@ function parseNone(element) {
 }
 
 function parseCreatePrivate(element) {
-    rejectUnknownAttributes(element, new Set(['id', 'name']));
+    rejectUnknownAttributes(element, new Set(['id', 'name', 'platform']));
     ensureLeafText(element);
     if (!textIsEmpty(element)) throw new QQV2ProtocolError('create-private 不允许文本内容');
+    const platform = asText(element.getAttribute('platform'), 32);
     return {
         type: 'create-private',
         id: requireText(element.getAttribute('id'), '新私聊引用', 256),
         name: requireText(element.getAttribute('name'), '人物名字', 120),
+        ...(platform ? { platform } : {}),
     };
 }
 
 function parseCreateGroup(element) {
-    rejectUnknownAttributes(element, new Set(['id', 'name', 'owner', 'members']));
+    rejectUnknownAttributes(element, new Set(['id', 'name', 'owner', 'members', 'platform']));
     ensureLeafText(element);
     if (!textIsEmpty(element)) throw new QQV2ProtocolError('create-group 不允许文本内容');
     const members = parseList(element.getAttribute('members'));
     if (members.length < 2) throw new QQV2ProtocolError('新群聊至少需要两名成员');
+    const platform = asText(element.getAttribute('platform'), 32);
     return {
         type: 'create-group',
         id: requireText(element.getAttribute('id'), '新群聊引用', 256),
         name: requireText(element.getAttribute('name'), '群名称', 120),
         owner: requireText(element.getAttribute('owner'), '群主', 256),
         members,
+        ...(platform ? { platform } : {}),
     };
 }
 

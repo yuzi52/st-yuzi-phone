@@ -2,6 +2,7 @@ import { t } from '../../i18n/index.js';
 import { formatQQV2MessageSemantic } from '../domain/message-semantics.js';
 import { parseQQVoiceText } from '../voice/emotion-tags.js';
 import { qqV2WorldbookPlacement } from './placement.js';
+import { resolveMessagingPlatformLabel } from '../platforms.js';
 
 const MARKER_KEY = 'yuziPhoneQQV2';
 const COMMENT_PREFIX = 'YuziQQ｜';
@@ -320,7 +321,7 @@ function senderName(message, people, userName) {
 function buildProjectionContent(data, userName, storyTime) {
     const people = new Map((data.people || []).map((person) => [person.personId, person.formalName]));
     const participants = resolveParticipantNames(data);
-    const channelName = asText(data.settings?.channelName, 64) || 'QQ';
+    const channelName = resolveMessagingPlatformLabel(data.conversation?.platform, asText(data.settings?.channelName, 64) || 'QQ');
     const header = data.conversation.kind === 'private'
         ? [`【${channelName} 私聊：${resolveEntryName(data)}】`, `参与者：${[userName || '用户', ...participants].filter(Boolean).join('、')}`]
         : [`【${channelName}群聊：${resolveEntryName(data)}】`, `当前成员：${participants.join('、') || '无'}`];

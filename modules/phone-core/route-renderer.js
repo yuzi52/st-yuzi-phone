@@ -8,6 +8,7 @@ import { registerRoutePageCleanup, removeRoutePage } from './route-page-lifecycl
 import { clearRouteHistory } from './routing.js';
 import { bindPhoneScrollGuards, hardenPhoneInteractionDefaults, logRouteScrollDebugSnapshot } from './scroll-guards.js';
 import { getPhoneCoreState, markPhoneRouteRefreshPending, phoneRuntime, subscribePhoneActivity } from './state.js';
+import { resolveMessagingPlatformFromRoute, WECHAT_PLATFORM_ID } from '../qq-v2/platforms.js';
 
 const logger = Logger.withScope({ scope: 'phone-core/route-renderer', feature: 'route' });
 const TABLE_GENERIC_ROUTE_PREFIX = 'table-generic:';
@@ -99,17 +100,23 @@ function showQQRouteFailure(shell) {
     }
 }
 
-async function loadQQRouteDependencies(deps = {}) {
+async function loadQQRouteDependencies(deps = {}, platform = 'qq') {
     if (typeof deps.loadQQRouteDependencies === 'function') {
-        return deps.loadQQRouteDependencies();
+        return deps.loadQQRouteDependencies(platform);
     }
 
-    const [{ createQQApp }, { createQQRouteLifecycle }, { getQQV2Facade }] = await Promise.all([
-        import('../qq-v2/ui/app.js'),
+    const [appModule, { createQQRouteLifecycle }, { getQQV2Facade }] = await Promise.all([
+        platform === WECHAT_PLATFORM_ID
+            ? import('../qq-v2/ui/wechat-app.js')
+            : import('../qq-v2/ui/app.js'),
         import('../qq-v2/ui/route-lifecycle.js'),
         import('../qq-v2/runtime/default-runtime.js'),
     ]);
-    return { createQQApp, createQQRouteLifecycle, getQQV2Facade };
+    return {
+        createQQApp: platform === WECHAT_PLATFORM_ID ? appModule.createWeChatApp : appModule.createQQApp,
+        createQQRouteLifecycle,
+        getQQV2Facade,
+    };
 }
 
 async function loadTableRouteDependencies(deps = {}) {
@@ -150,6 +157,7 @@ async function loadRouteRenderer(route, renderToken, deps = {}, opts = {}) {
     }
 
     if (route === 'qq' || route.startsWith('qq:')) {
+        const platform = resolveMessagingPlatformFromRoute(route);
         return {
             routeType: 'qq',
             render(page) {
@@ -165,7 +173,7 @@ async function loadRouteRenderer(route, renderToken, deps = {}, opts = {}) {
                 const prepare = async () => {
                     try {
                         if (disposed) return false;
-                        const qqDependencies = await loadQQRouteDependencies(deps);
+                        const qqDependencies = await loadQQRouteDependencies(deps, platform);
                         if (disposed) return false;
                         const getFacade = typeof deps.getQQV2Facade === 'function'
                             ? deps.getQQV2Facade

@@ -72,6 +72,7 @@ import { downloadJsonPack, pickJsonPackFile } from './json-pack-actions.js';
 import { normalizeQQV2TagName, parseQQV2TagInput } from '../domain/story-context-tags.js';
 import { messageTextColorCssValue } from '../domain/message-text-color.js';
 import { summarizeQQVoiceMessage } from '../voice/service.js';
+import { normalizeMessagingPlatform, QQ_PLATFORM_ID } from '../platforms.js';
 
 const TABS = Object.freeze([
     ['messages', '消息'],
@@ -813,6 +814,7 @@ async function loadMessageRootModel(facade, assistant = false) {
     const currentStoryTime = contextResult?.ok ? asText(contextResult.context?.storyTime) : '';
     const currentDay = storyDayStart(parseStoryTime(currentStoryTime));
     const rows = (conversationResult?.ok ? asArray(conversationResult.conversations) : [])
+        .filter((conversation) => assistant || normalizeMessagingPlatform(conversation?.platform) === QQ_PLATFORM_ID)
         .filter(isVisibleConversation)
         .map((conversation, index) => createMessageRootRow(conversation, index, currentDay))
         .sort(compareMessageRootRows);
@@ -971,6 +973,7 @@ async function loadContactsRootModel(facade) {
     const result = await facade?.query?.conversations?.();
     const conversations = result?.ok ? asArray(result.conversations) : [];
     const contacts = Object.freeze(conversations
+        .filter((conversation) => normalizeMessagingPlatform(conversation?.platform) === QQ_PLATFORM_ID)
         .filter(isContact)
         .map((conversation) => Object.freeze({
             ...profileViewModel(conversation),

@@ -13,9 +13,9 @@ function asText(value) {
     return String(value ?? '');
 }
 
-function materializedValue(value) {
+function materializedValue(value, fallback = '无') {
     const text = asText(value).trim();
-    return text || '无';
+    return text || fallback;
 }
 
 function asMessageBlocks(presetOrBlocks) {
@@ -75,7 +75,8 @@ export function materializeQQV2PromptBlocks(blocks, variables = {}) {
     return Object.freeze(asMessageBlocks(blocks).map((block) => {
         let content = asText(block?.content);
         for (const [placeholder, key] of BUILT_IN_PLACEHOLDER_ENTRIES) {
-            content = content.replaceAll(placeholder, materializedValue(variables[key]));
+            const fallback = key === 'platformName' ? 'QQ' : '无';
+            content = content.replaceAll(placeholder, materializedValue(variables[key], fallback));
         }
         return Object.freeze({
             role: messageRole(block),

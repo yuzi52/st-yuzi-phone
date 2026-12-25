@@ -6,6 +6,7 @@ import { QQ_V2_BUILT_IN_PROMPT_PRESET_IDS } from './prompt-preset-ids.js';
 import { normalizeAvatarFrameTransform } from '../resources/avatar-frame-transform.js';
 import { normalizeBubbleStyle } from '../resources/appearance-contract.js';
 import { normalizeQQContactVoice } from '../voice/contact-voice.js';
+import { normalizeMessagingPlatform, QQ_PLATFORM_ID } from '../platforms.js';
 import { normalizeMessageTextColor } from './message-text-color.js';
 
 const SELF_ID = '__self__';
@@ -528,11 +529,12 @@ function createPrivatePerson(state, scope, formalName, random) {
     return person;
 }
 
-function createPrivateConversation(state, scope, person, random) {
+function createPrivateConversation(state, scope, person, random, platform = QQ_PLATFORM_ID) {
     return {
         conversationId: createId('private'),
         scopeId: scope.scopeId,
         kind: 'private',
+        platform: normalizeMessagingPlatform(platform),
         personId: person.personId,
         groupId: '',
         status: 'active',
@@ -1925,9 +1927,22 @@ export function createQQV2Repository(options = {}) {
                     const restored = activatePrivateContact(scope, conversation, person, input);
                     return { created: false, restored, person: copy(person), conversation: copy(conversation) };
                 }
-                conversation = createPrivateConversation(state, scope, person, random);
+                conversation = createPrivateConversation(state, scope, person, random, input.platform);
                 scope.conversations[conversation.conversationId] = conversation;
                 return { created: true, person: copy(person), conversation: copy(conversation) };
+            });
+        },
+        async updateConversationPlatform(scopeId, conversationId, platform, operationOptions = {}) {
+            return transactScoped(scopeId, operationOptions, (state) => {
+                const scope = getScope(state, scopeId, false);
+                const conversation = getConversation(scope, conversationId);
+                if (conversation.assistantCharacterId) {
+                    throw new QQV2DomainError(t("陪聊会话不支持切换通讯软件"), 'assistant_platform_locked');
+                }
+                const nextPlatform = normalizeMessagingPlatform(platform);
+                const changed = normalizeMessagingPlatform(conversation.platform) !== nextPlatform;
+                conversation.platform = nextPlatform;
+                return { changed, conversation: copy(conversation) };
             });
         },
         async activatePrivateContact(scopeId, conversationId, input = {}, operationOptions = {}) {
@@ -2026,10 +2041,23 @@ export function createQQV2Repository(options = {}) {
                     status: 'active',
                     mutes: {},
                 };
+                const inferredPlatform = input.platform
+                    ? normalizeMessagingPlatform(input.platform)
+                    : (() => {
+                        const memberPlatforms = memberIds.map((personId) => {
+                            const conv = Object.values(scope.conversations).find((candidate) => (
+                                candidate.kind === 'private' && !candidate.assistantCharacterId && candidate.personId === personId
+                            ));
+                            return normalizeMessagingPlatform(conv?.platform);
+                        });
+                        const unique = [...new Set(memberPlatforms)];
+                        return unique.length === 1 ? unique[0] : QQ_PLATFORM_ID;
+                    })();
                 const conversation = {
                     conversationId,
                     scopeId: scope.scopeId,
                     kind: 'group',
+                    platform: inferredPlatform,
                     personId: '',
                     groupId,
                     status: 'active',
@@ -2471,7 +2499,7 @@ export function createQQV2Repository(options = {}) {
                     }
                     let conversation = Object.values(scope.conversations).find((candidate) => candidate.kind === 'private' && candidate.personId === person.personId) || null;
                     if (!conversation) {
-                        conversation = createPrivateConversation(state, scope, person, random);
+                        conversation = createPrivateConversation(state, scope, person, random, action.platform);
                         scope.conversations[conversation.conversationId] = conversation;
                     }
                     conversationReferences.set(action.id, conversation.conversationId);
@@ -2493,8 +2521,14 @@ export function createQQV2Repository(options = {}) {
                     const groupId = createId('group');
                     const conversationId = createId('group-conversation');
                     const group = { groupId, scopeId: scope.scopeId, conversationId, name: requireText(action.name, '群名称', 120), ownerId, adminIds: [], memberIds, selfRole: 'member', selfExited: false, status: 'active', mutes: {} };
+                    const ownerConv = Object.values(scope.conversations).find((candidate) => (
+                        candidate.kind === 'private' && !candidate.assistantCharacterId && candidate.personId === ownerId
+                    ));
+                    const groupPlatform = action.platform
+                        ? normalizeMessagingPlatform(action.platform)
+                        : normalizeMessagingPlatform(ownerConv?.platform);
                     const conversation = {
-                        conversationId, scopeId: scope.scopeId, kind: 'group', personId: '', groupId, status: 'active', backgroundAssetId: chooseImageLibraryAssetId(state, 'chat-background', random), unreadCount: 0, nextSequence: 1, lastSequence: 0, lastMessageId: '',
+                        conversationId, scopeId: scope.scopeId, kind: 'group', platform: groupPlatform, personId: '', groupId, status: 'active', backgroundAssetId: chooseImageLibraryAssetId(state, 'chat-background', random), unreadCount: 0, nextSequence: 1, lastSequence: 0, lastMessageId: '',
                         injection: createDefaultInjection(),
                     };
                     scope.groups[groupId] = group;

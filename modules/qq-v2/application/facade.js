@@ -2,6 +2,7 @@ import { normalizeQQV2TagName, normalizeQQV2TagNames } from '../domain/story-con
 import { normalizeAvatarFrameTransform } from '../resources/avatar-frame-transform.js';
 import { normalizeQQContactVoice } from '../voice/contact-voice.js';
 import { normalizeQQVoiceVolume } from '../voice/speech-controls.js';
+import { normalizeMessagingPlatform, QQ_PLATFORM_ID, WECHAT_PLATFORM_ID } from '../platforms.js';
 
 function asText(value, maxLength = 1024) {
     return String(value ?? '').trim().slice(0, maxLength);
@@ -444,6 +445,7 @@ function cloneConversation(conversation, storyTime = '') {
     return Object.freeze({
         conversationId: asText(source.conversationId || source.id, 256),
         kind,
+        platform: normalizeMessagingPlatform(source.platform),
         ...(source.assistantCharacterId ? { assistantCharacterId: asText(source.assistantCharacterId, 256),
             avatarUrl: asText(source.avatarUrl || person.avatarUrl, 2048) } : {}),
         status,
@@ -1048,6 +1050,42 @@ export function createQQV2Facade(options = {}) {
                     ok: true,
                     status: asText(snapshot.phase, 32) || 'ready',
                     unread: cloneUnreadState({ total, byConversationId }),
+                });
+            },
+            async unreadByPlatform() {
+                if (!canReadContext()) return unavailable('getSnapshot');
+                if (typeof runtime.getUnreadState !== 'function') return unavailable('getUnreadState');
+                if (typeof runtime.listConversations !== 'function') return unavailable('listConversations');
+                const snapshot = asObject(await readContextSnapshot());
+                const context = cloneContext(snapshot.context);
+                if (!context.scopeId) return unavailable('currentScope');
+                const [unread, conversations] = await Promise.all([
+                    runtime.getUnreadState({ scopeId: context.scopeId }),
+                    runtime.listConversations({ scopeId: context.scopeId }),
+                ]);
+                const platformById = new Map(asArray(conversations)
+                    .map((conversation) => [
+                        asText(conversation?.conversationId, 256),
+                        normalizeMessagingPlatform(conversation?.platform),
+                    ])
+                    .filter(([conversationId]) => Boolean(conversationId)));
+                const byPlatform = { [QQ_PLATFORM_ID]: 0, [WECHAT_PLATFORM_ID]: 0 };
+                let total = 0;
+                for (const [conversationId, rawCount] of Object.entries(asObject(unread).byConversationId || {})) {
+                    const id = asText(conversationId, 256);
+                    if (!platformById.has(id)) continue;
+                    const count = Math.max(0, Math.trunc(asNumber(rawCount)));
+                    total += count;
+                    const platform = platformById.get(id) || QQ_PLATFORM_ID;
+                    byPlatform[platform] = (byPlatform[platform] || 0) + count;
+                }
+                return Object.freeze({
+                    ok: true,
+                    status: asText(snapshot.phase, 32) || 'ready',
+                    unread: Object.freeze({
+                        total,
+                        byPlatform: Object.freeze(byPlatform),
+                    }),
                 });
             },
             async worldbooks() {
@@ -2509,6 +2547,7 @@ export function createQQV2Facade(options = {}) {
                         name,
                         memberIds,
                         ...(ownerId ? { ownerId } : {}),
+                        ...(input.platform ? { platform: normalizeMessagingPlatform(input.platform) } : {}),
                     }));
                     const group = cloneGroup(result.group);
                     return Object.freeze({
@@ -2537,6 +2576,7 @@ export function createQQV2Facade(options = {}) {
                         name,
                         userName: context.user.name,
                         storyTime: context.storyTime,
+                        ...(input.platform ? { platform: normalizeMessagingPlatform(input.platform) } : {}),
                     }));
                     return Object.freeze({
                         ok: true,
@@ -2545,6 +2585,32 @@ export function createQQV2Facade(options = {}) {
                             created: result.created === true,
                             restored: result.restored === true,
                             person: clonePerson(result.person),
+                            conversation: cloneConversation(result.conversation),
+                        }),
+                    });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async updateConversationPlatform(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.updateConversationPlatform !== 'function') return unavailable('updateConversationPlatform');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    const conversationId = asText(input.conversationId, 256);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    if (!conversationId) return Object.freeze({ ok: false, status: 'invalid', reason: 'conversation-required' });
+                    const result = asObject(await runtime.updateConversationPlatform({
+                        scopeId: context.scopeId,
+                        conversationId,
+                        platform: normalizeMessagingPlatform(input.platform),
+                    }));
+                    return Object.freeze({
+                        ok: true,
+                        status: 'accepted',
+                        result: Object.freeze({
+                            changed: result.changed === true,
                             conversation: cloneConversation(result.conversation),
                         }),
                     });

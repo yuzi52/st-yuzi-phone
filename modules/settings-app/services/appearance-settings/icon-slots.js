@@ -2,7 +2,7 @@ import { t } from '../../../i18n/index.js';
 import { getTableData } from '../../../phone-core/data-api.js';
 import { buildTableNavigationContext } from '../../../table-navigation/catalog.js';
 import { VARIABLE_MANAGER_APP } from '../../../variable-manager/index.js';
-import { QQ_APP } from '../../../qq-v2/app-definition.js';
+import { QQ_APP, WECHAT_APP } from '../../../qq-v2/app-definition.js';
 import { TABLE_UPDATE_REVIEW_APP_ID, TABLE_UPDATE_REVIEW_APP_NAME } from '../../../table-update-review/constants.js';
 
 const DOCK_ICON_SLOTS = Object.freeze([
@@ -62,6 +62,7 @@ export function collectAppearanceIconSlots(rawData = getTableData(), options = {
         { key: TABLE_UPDATE_REVIEW_APP_ID, name: TABLE_UPDATE_REVIEW_APP_NAME, type: 'system' },
         { key: VARIABLE_MANAGER_APP.id, name: VARIABLE_MANAGER_APP.name, type: 'system' },
         { key: QQ_APP.id, name: QQ_APP.name, type: 'system' },
+        { key: WECHAT_APP.id, name: WECHAT_APP.name, type: 'system' },
         ...theaterItems,
         ...tableItems,
         ...DOCK_ICON_SLOTS,

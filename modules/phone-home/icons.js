@@ -34,6 +34,17 @@ export function getQQAppIcon(customIcon = '') {
     )}</div>`;
 }
 
+export function getWeChatAppIcon(customIcon = '') {
+    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="微信">`;
+    const svg = '<svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">'
+        + '<path d="M20.2 12C13.4 12 8 16.5 8 22.1c0 3.1 1.7 5.9 4.4 7.7l-1.1 3.7 4-2c1.5.4 3.2.7 4.9.7 6.8 0 12.2-4.5 12.2-10.1S27 12 20.2 12Z" fill="#FFFFFF"/>'
+        + '<circle cx="16.1" cy="19.6" r="1.5" fill="#07C160"/><circle cx="23.9" cy="19.6" r="1.5" fill="#07C160"/>'
+        + '<path d="M30.4 20.4c-5.4 0-9.6 3.5-9.6 7.9s4.2 7.9 9.6 7.9c1.3 0 2.5-.2 3.7-.6l3.2 1.6-.9-3c2.1-1.5 3.6-3.6 3.6-5.9 0-4.4-4.2-7.9-9.6-7.9Z" fill="#FFFFFF" stroke="#07C160" stroke-width="1.2"/>'
+        + '<circle cx="27.3" cy="26.8" r="1.2" fill="#07C160"/><circle cx="33.5" cy="26.8" r="1.2" fill="#07C160"/>'
+        + '</svg>';
+    return `<div class="phone-app-icon-svg">${buildAppIcon(svg, '#09CA65', '#07C160')}</div>`;
+}
+
 function buildDockIcon(name, shapes) {
     return buildAppIcon(
         `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes}</svg>`,

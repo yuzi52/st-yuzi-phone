@@ -1,4 +1,5 @@
 import { parseQQV2Response, QQV2ProtocolError } from './xml.js';
+import { tryParseMessagingPlatform } from '../platforms.js';
 
 const MESSAGE_TYPES = new Set(['text', 'voice', 'image', 'video', 'sticker', 'transfer']);
 const GROUP_COMMANDS = Object.freeze({
@@ -72,6 +73,7 @@ export function parseQQResponse(value, context = {}) {
     let current = proactive ? null : conversations.size === 1 ? [...conversations.values()][0] : null;
     const actions = [];
     let pending = null;
+    let pendingPlatform = '';
     let serial = 0;
     let line = 1;
     const fail = message => { throw new QQV2ProtocolError(message, line); };
@@ -150,13 +152,21 @@ export function parseQQResponse(value, context = {}) {
             current = choose(fields(tail, 1)[0], command);
             continue;
         }
+        if (command === 'platform') {
+            if (!proactive) fail('只有主动场景可以指定新建会话所属软件');
+            const [rawPlatform] = fields(tail, 1);
+            pendingPlatform = tryParseMessagingPlatform(rawPlatform) || '';
+            continue;
+        }
         if (command === 'new-private') {
             if (scenario !== 'private-proactive') fail('只有私聊主动场景可以新建私聊');
-            const [name] = fields(tail, 1);
+            const [name, rawPlatform] = fields(tail, 1, 2);
+            const platform = tryParseMessagingPlatform(rawPlatform) || pendingPlatform;
+            pendingPlatform = '';
             const existing = [...conversations.values()].filter(item => item.kind === 'private' && nameKey(item.name) === nameKey(name));
             if (existing.length === 1) { current = existing[0]; continue; }
             const id = nextReference();
-            emit({ type: 'create-private', id, name });
+            emit({ type: 'create-private', id, name, ...(platform ? { platform } : {}) });
             current = { ref: id, kind: 'private', name, personId: id };
             conversations.set(id, current);
             people.set(id, { formalName: name });
@@ -165,15 +175,18 @@ export function parseQQResponse(value, context = {}) {
         if (command === 'new-group') {
             if (scenario !== 'group-proactive') fail('只有群聊主动场景可以新建群聊');
             const [name, ownerName, ...others] = fields(tail, 3, Infinity);
+            const platform = pendingPlatform;
+            pendingPlatform = '';
             const owner = person(ownerName);
             const members = [...new Set([owner, ...others.map(name => person(name))])];
             if (members.length < 2) fail('新群至少需要两名不同的 NPC');
             const id = nextReference();
-            emit({ type: 'create-group', id, name, owner, members });
+            emit({ type: 'create-group', id, name, owner, members, ...(platform ? { platform } : {}) });
             current = { ref: id, kind: 'group', name };
             conversations.set(id, current);
             continue;
         }
+        pendingPlatform = '';
         requireCurrent();
         if (MESSAGE_TYPES.has(command)) {
             const [sender, body] = groupMode ? withBody(tail, 1) : [null, required(tail, '消息内容')];

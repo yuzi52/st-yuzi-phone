@@ -1,5 +1,6 @@
 import { t } from '../../i18n/index.js';
 import { createQQV2Facade } from './facade.js';
+import { resolveMessagingPlatformLabel } from '../platforms.js';
 import { getDB } from '../../phone-core/db-bridge.js';
 import {
     createQQV2DatabaseCurrentApiPreset,
@@ -1255,6 +1256,10 @@ export function createQQV2ProductionRuntime(options = {}) {
             worldbookContent,
             storyTime: getStoryTime(),
             availableStickers: stickerCatalog.text,
+            platformName: resolveMessagingPlatformLabel(
+                conversation.platform,
+                settings.worldbook?.channelName || 'QQ',
+            ),
         };
         return {
             variables,
@@ -2579,6 +2584,30 @@ export function createQQV2ProductionRuntime(options = {}) {
             const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
             const result = await repository.createPrivateConversation(normalizedScopeId, input, { scopeSession });
             await notifySubscribers(normalizedScopeId);
+            return result;
+        },
+        async updateConversationPlatform({ scopeId, conversationId, platform }) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            const normalizedConversationId = asText(conversationId, 256);
+            const result = await repository.updateConversationPlatform(
+                normalizedScopeId,
+                normalizedConversationId,
+                platform,
+                { scopeSession },
+            );
+            if (result?.changed) {
+                await syncConversations({
+                    scopeId: normalizedScopeId,
+                    scopeSession,
+                    conversationIds: [normalizedConversationId],
+                    storyTime: getStoryTime(),
+                });
+            }
+            await notifySubscribers(normalizedScopeId, {
+                reason: 'conversation-platform-changed',
+                conversationId: normalizedConversationId,
+            });
             return result;
         },
         async activatePrivateContact({ scopeId, conversationId, ...input }) {
