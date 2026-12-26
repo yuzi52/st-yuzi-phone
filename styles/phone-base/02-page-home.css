@@ -8,10 +8,84 @@
     overflow: hidden;
 }
 
-/* Preserve the settled page transform without restoring route animations. */
+/* Preserve the settled page transform while providing silky iOS pure-CSS route entrance motion. */
 #yuzi-phone-standalone .phone-page.phone-page-active {
     transform: translateX(0);
     opacity: 1;
+}
+
+#yuzi-phone-standalone .phone-page.phone-page-active[data-yuzi-route-motion="launch"] {
+    transform-origin: var(--yuzi-phone-launch-origin-x, 50%) var(--yuzi-phone-launch-origin-y, 50%);
+    will-change: transform, opacity, border-radius;
+    animation: yuziPhoneIosAppLaunch 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#yuzi-phone-standalone .phone-page.phone-page-active[data-yuzi-route-motion="home"] {
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
+    animation: yuziPhoneIosReturnHome 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#yuzi-phone-standalone .phone-page.phone-page-active[data-yuzi-route-motion="push"] {
+    will-change: transform, opacity;
+    animation: yuziPhoneIosRoutePush 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#yuzi-phone-standalone .phone-page.phone-page-active[data-yuzi-route-motion="back"] {
+    will-change: transform, opacity;
+    animation: yuziPhoneIosRouteBack 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes yuziPhoneIosAppLaunch {
+    0% {
+        opacity: 0.42;
+        transform: scale(0.84);
+        border-radius: 36px;
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+        border-radius: 0;
+    }
+}
+
+@keyframes yuziPhoneIosReturnHome {
+    0% {
+        opacity: 0.56;
+        transform: scale(1.06);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes yuziPhoneIosRoutePush {
+    0% {
+        opacity: 0.58;
+        transform: translate3d(26%, 0, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes yuziPhoneIosRouteBack {
+    0% {
+        opacity: 0.68;
+        transform: translate3d(-18%, 0, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #yuzi-phone-standalone .phone-page.phone-page-active[data-yuzi-route-motion] {
+        animation: none !important;
+    }
 }
 
 .phone-page[aria-hidden="true"] {
@@ -32,6 +106,21 @@
     background-position: center;
     background-size: cover;
     font-family: var(--yuzi-phone-font-family);
+}
+
+/* Subtle top status-bar legibility scrim so iOS white status icons stay crisp on bright wallpapers. */
+.phone-home::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 78px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0) 100%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.phone-home[data-home-app-label-color-mode="black"]::before {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 100%);
 }
 
 .phone-app-grid {
@@ -107,11 +196,14 @@
     border-radius: var(--yuzi-phone-home-app-icon-radius);
     background: transparent;
     box-shadow: var(--yuzi-phone-home-app-icon-shadow);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease;
+    will-change: transform;
 }
 
 .phone-app-icon:active,
 .phone-app-tap {
     transform: scale(var(--yuzi-phone-home-app-press-scale)) !important;
+    filter: brightness(0.9);
 }
 
 .phone-app-icon-img,

@@ -83,6 +83,9 @@ export function createTablePopupCard(documentRef, item, settings, viewport) {
     if (item.kind === 'message-notification') {
         const sizeScale = SIZE_SCALES[settings.sizePreset] || 1;
         element.className += ' yuzi-phone-fullscreen-overlay-message-notification';
+        if (item.platform) {
+            element.setAttribute?.('data-platform', String(item.platform));
+        }
         element.style.setProperty(
             '--yuzi-phone-fullscreen-overlay-popup-width',
             `${Math.min(viewport.width * 0.88, 460) * sizeScale}px`,

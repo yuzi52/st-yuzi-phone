@@ -69,6 +69,8 @@ import {
 import { createSettingsPageRenderers } from './page-renderers.js';
 import { createSettingsAppState } from './state-machine.js';
 import { createPageRuntimeManager } from './page-runtime.js';
+import { consumeSettingsNavigationIntent } from './navigation-intent.js';
+import { stopActiveCommSpotlightTour } from './pages/comm-onboarding-guide.js';
 import { applyTableContentReplacementArea } from '../phone-core/background-services.js';
 import { createTableContentReplacementSettingsService } from './services/table-content-replacement.js';
 import { createFullscreenOverlaySettingsService } from './services/fullscreen-overlay.js';
@@ -131,6 +133,11 @@ const fullscreenOverlaySettingsService = createFullscreenOverlaySettingsService(
 export function renderSettings(container) {
     /** @type {import('../../types').SettingsAppState} */
     const state = createSettingsAppState();
+    const initialIntent = consumeSettingsNavigationIntent();
+    if (initialIntent?.mode) {
+        state.mode = initialIntent.mode;
+        state.commReturnOnBack = initialIntent.returnOnBack === true;
+    }
     let disposed = false;
     const contentPresetWorkshop = selectContentPresetWorkshop(
         isContentPresetFullPageRuntimeEnabled(),
@@ -176,6 +183,7 @@ export function renderSettings(container) {
         const currentPage = currentPageSession?.mode === nextMode
             ? currentPageSession.page
             : null;
+        const previousMode = currentPageSession?.mode || '';
         const canUpdateInPlace = !!currentPage && typeof currentPage.update === 'function';
 
         if (currentPageSession?.mode === 'home') captureScroll('homeScrollTop');
@@ -195,6 +203,15 @@ export function renderSettings(container) {
         const activePage = currentPageSession.page;
         const lifecycleMethod = canUpdateInPlace ? 'update' : 'mount';
         activePage[lifecycleMethod]();
+
+        if (!canUpdateInPlace && previousMode && previousMode !== nextMode) {
+            const settingsEl = container.querySelector('.phone-settings-page');
+            if (settingsEl instanceof HTMLElement) {
+                const isPop = nextMode === 'home'
+                    || (nextMode === 'comm' && String(previousMode).startsWith('comm_'));
+                settingsEl.dataset.yuziSettingsMotion = isPop ? 'pop' : 'push';
+            }
+        }
 
         // 设置 App 内部子视图会反复 innerHTML 重渲染，需要每次重绑滚动守卫。
         bindPhoneScrollGuards(container);
@@ -296,6 +313,7 @@ export function renderSettings(container) {
     return () => {
         if (disposed) return;
         disposed = true;
+        stopActiveCommSpotlightTour();
         disposeCurrentPageSession();
     };
 }

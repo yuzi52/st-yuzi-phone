@@ -1,6 +1,13 @@
 import { createInputShortcutsPage } from '../pages/input-shortcuts.js';
 import { createLogsPage } from '../pages/logs.js';
 import { createTtsPage } from '../pages/tts.js';
+import {
+    createCommAiContextPage,
+    createCommHubPage,
+    createCommMediaLibraryPage,
+    createCommProactivePage,
+    createCommWorldbookPage,
+} from '../pages/comm-settings.js';
 import { createBodyDialoguePage } from '../pages/body-dialogue.js';
 import { createAppearancePage } from '../pages/appearance.js';
 import { createButtonStylePage } from '../pages/button-style.js';
@@ -44,6 +51,11 @@ export function createPersonalizationPageRenderers(rendererScope = {}) {
 
     return {
         pages: {
+            comm: { createPage() { return createCommHubPage(homeContext); } },
+            comm_ai_context: { createPage() { return createCommAiContextPage(homeContext); } },
+            comm_proactive: { createPage() { return createCommProactivePage(homeContext); } },
+            comm_worldbook: { createPage() { return createCommWorldbookPage(homeContext); } },
+            comm_media_library: { createPage() { return createCommMediaLibraryPage(homeContext); } },
             body_dialogue: { createPage() { return createBodyDialoguePage(homeContext); } },
             input_shortcuts: { createPage() { return createInputShortcutsPage(inputShortcutsContext); } },
             logs: { createPage() { return createLogsPage(logsContext); } },

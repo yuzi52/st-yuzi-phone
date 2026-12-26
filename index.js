@@ -51,6 +51,10 @@ import {
     togglePhoneBootstrapVisibility,
     unmountPhoneBootstrapUi,
 } from './modules/bootstrap/app-bootstrap.js';
+import { createPhoneToggleUnreadController } from './modules/bootstrap/toggle-unread-badge.js';
+import { setFullscreenOverlayNotificationClickHandler } from './modules/fullscreen-overlay/index.js';
+import { getMessagingPlatformDefinition } from './modules/qq-v2/platforms.js';
+import { setPendingChatOpenTarget } from './modules/qq-v2/ui/notification-navigation.js';
 import { registerPhoneSlashCommandHandlers } from './modules/bootstrap/command-registry.js';
 import {
     bindPhoneBootstrapWindowEvents,
@@ -64,7 +68,7 @@ import {
     startPhoneBackgroundServices,
     stopPhoneBackgroundServices,
 } from './modules/phone-core/background-services.js';
-import { getCurrentRoute } from './modules/phone-core/routing.js';
+import { getCurrentRoute, navigateTo } from './modules/phone-core/routing.js';
 import { requestCurrentPhoneRouteRender, requestHomePhoneRouteRender } from './modules/phone-core/route-runtime.js';
 import { markPhoneRouteRefreshPending } from './modules/phone-core/state.js';
 import {
@@ -82,6 +86,7 @@ const globalEventManager = new EventManager();
 const inputShortcutsHost = createInputShortcutsHost({
     document: globalThis.document, getPhoneSettings, subscribePhoneSettingsUpdates,
 });
+const phoneToggleUnreadController = createPhoneToggleUnreadController();
 const logger = Logger.withScope({ scope: 'index' });
 const INSTANCE_KEY = '__YUZI_PHONE_INSTANCE__';
 const INSTANCE_SOURCE = 'extension';
@@ -354,6 +359,7 @@ async function handleQQV2ChatChangedAndRefreshRoute(chatId) {
     if (route !== 'qq' && !route.startsWith('qq:')) return scope;
 
     await requestCurrentPhoneRouteRender({ reason: 'qq-chat-changed' });
+    void phoneToggleUnreadController.refresh();
     return scope;
 }
 
@@ -381,11 +387,13 @@ function setPhoneEnabledWithUI(enabled) {
             onToggle: togglePhone,
         });
         startPhoneBackgroundServices('settings-enabled');
+        phoneToggleUnreadController.start();
         inputShortcutsHost.start();
         return result;
     }
 
     inputShortcutsHost.stop();
+    phoneToggleUnreadController.stop();
     stopPhoneBackgroundServices('settings-disabled');
     cancelPendingHomeRefresh('settings-disabled');
     destroyPhoneRuntime();
@@ -504,11 +512,27 @@ async function doInitialize() {
 
     if (settings?.enabled !== false) {
         startPhoneBackgroundServices('initialize-enabled');
+        phoneToggleUnreadController.start();
         inputShortcutsHost.start();
     } else {
         inputShortcutsHost.stop();
+        phoneToggleUnreadController.stop();
         stopPhoneBackgroundServices('initialize-disabled');
     }
+
+    setFullscreenOverlayNotificationClickHandler((item) => {
+        const platform = String(item?.platform || '').trim();
+        const route = String(item?.route || '').trim()
+            || (platform ? getMessagingPlatformDefinition(platform).route : 'qq');
+        const conversationId = String(item?.conversationId || '').trim();
+        const visible = togglePhone(true);
+        if (visible !== false) {
+            if (conversationId) {
+                setPendingChatOpenTarget({ platform: platform || 'qq', conversationId });
+            }
+            navigateTo(route);
+        }
+    });
 
     repairActiveBeautifyTemplateSettings();
     void initializeContentPresetIndex();
@@ -567,6 +591,8 @@ async function doInitialize() {
         } catch (error) {
             setOwnedInstanceStatus('failed', { lastError: error?.message || String(error) });
             inputShortcutsHost.stop();
+            phoneToggleUnreadController.stop();
+            setFullscreenOverlayNotificationClickHandler(null);
             stopPhoneBackgroundServices('initialize-failed');
             destroyQQV2Runtime();
             destroyBodyDialogue();
@@ -623,6 +649,8 @@ export function destroy() {
 
     try {
         inputShortcutsHost.stop();
+        phoneToggleUnreadController.stop();
+        setFullscreenOverlayNotificationClickHandler(null);
         stopPhoneBackgroundServices('extension-destroy');
         logger.info({
             feature: 'lifecycle',

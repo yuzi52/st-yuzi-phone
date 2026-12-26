@@ -1,7 +1,9 @@
 export function createSettingsAppState() {
     return {
         mode: 'home',
+        commReturnOnBack: false,
         homeScrollTop: 0,
+        commScrollTop: 0,
         inputShortcutsScrollTop: 0,
         logsScrollTop: 0,
         apiPresetsScrollTop: 0,

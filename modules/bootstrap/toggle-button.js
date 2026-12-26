@@ -309,8 +309,14 @@ export function createPhoneToggleButton(options = {}) {
         textSpan.className = 'yuzi-phone-toggle-text';
         textSpan.textContent = t(TOGGLE_LABEL);
 
+        const badgeSpan = document.createElement('span');
+        badgeSpan.className = 'yuzi-phone-toggle-badge';
+        badgeSpan.setAttribute('aria-hidden', 'true');
+        badgeSpan.hidden = true;
+
         btn.appendChild(iconSpan);
         btn.appendChild(textSpan);
+        btn.appendChild(badgeSpan);
         btn.title = t("拖拽移动 / 点击打开");
         btn.style.visibility = 'hidden';
 
