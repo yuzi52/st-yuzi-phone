@@ -160,6 +160,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 input.dispatchEvent(new Event('input', { bubbles: true }));
             }
         });
+        const hasIdentity = config.avatar || config.voice;
+        const strictSwitch = q('[data-body-setting="strictNamed"]');
+        strictSwitch.disabled = !hasIdentity;
+        strictSwitch.closest('.phone-ios-row').classList.toggle('is-disabled', !hasIdentity);
+        const anonSwitch = q('[data-body-setting="anonymousRole"]');
+        anonSwitch.disabled = !config.avatar;
+        anonSwitch.closest('.phone-ios-row').classList.toggle('is-disabled', !config.avatar);
         const originalSwitch = q('[data-body-setting="readOriginal"]');
         originalSwitch.disabled = !config.bilingual;
         originalSwitch.closest('.phone-ios-row').classList.toggle('is-disabled', !config.bilingual);
@@ -196,8 +203,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         container.innerHTML = buildSettingsPageFrame({ title: '正文对话气泡', bodyClass: 'phone-app-body phone-settings-scroll phone-ios-grouped-page yuzi-body-settings', bodyHtml: `
             <section class="phone-ios-group"><label class="phone-ios-row"><span class="phone-ios-row-label">启用正文对话气泡</span>${switchControl('enabled', config.enabled, '启用正文对话气泡')}</label>${numberRow('layers')}</section>
             <p class="phone-ios-group-footer">${t("总开关开启后，仅启用模块的提示词会写入当前角色绑定的主世界书。")}</p>
-            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base'), 'base')
+            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base')
+                    + `<label class="phone-ios-row${config.avatar || config.voice ? '' : ' is-disabled'}"><span class="phone-ios-row-label">仅匹配带姓名对白</span>${switchControl('strictNamed', config.strictNamed, '仅匹配带姓名对白', !(config.avatar || config.voice))}</label><p class="phone-ios-group-footer">开启头像或朗读时生效：仅渲染含“|”的「姓名|对白」，忽略普通「地名／专有名词」引用，防止误匹配为气泡。</p>`, 'base')
                 + disclosure('avatar', '头像与姓名', promptEditor('name', 'avatar')
+                    + `<label class="phone-ios-row${config.avatar ? '' : ' is-disabled'}"><span class="phone-ios-row-label">未知人物与路人规则</span>${switchControl('anonymousRole', config.anonymousRole, '未知人物与路人规则', !config.avatar)}</label><p class="phone-ios-group-footer">开启头像与姓名时生效：未知真名的剧情角色写作？？？（男/女），得知后改回真名；路人用外貌或状态特征指代。</p>`
                     + disclosure('emotion', '情绪', promptEditor('emotion', 'emotion'), 'emotion'), 'avatar')
                 + disclosure('bilingual', '双语模式', promptEditor('bilingual', 'bilingual'), 'bilingual')
                 + disclosure('voice', '正文朗读', promptEditor('name', 'voice')
