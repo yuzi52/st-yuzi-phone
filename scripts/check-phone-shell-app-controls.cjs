@@ -161,14 +161,16 @@ async function main() {
         genericStylePayload: { className: '', dataAttrs: '', styleAttr: '', templateId: '' },
         state: {},
     }), /data-phone-bottom-bar/, '详情编辑浮动按钮不占用整条共享底栏');
-    assert.equal((variableTemplates.buildVariableManagerPageHtml(-1, false).match(/data-phone-bottom-bar/g) || []).length, 2, '变量管理器两种底栏都声明共享底栏契约');
+    const variableHtml = variableTemplates.buildVariableManagerPageHtml(-1, false);
+    assert.equal((variableHtml.match(/data-phone-bottom-bar/g) || []).length, 1, '变量管理器只有删除栏停靠 Home 区域');
+    assert.match(variableHtml, /class="phone-entry-fab phone-list-fab vm-add-btn"/, '变量管理器复用列表浮动新增按钮');
 
     const shellCss = fs.readFileSync(path.join(ROOT, 'styles/phone-base/01-shell-system.css'), 'utf8');
     const variableCss = fs.readFileSync(path.join(ROOT, 'styles/12-variable-manager.css'), 'utf8');
     assert.match(shellCss, /#yuzi-phone-standalone\s+\.phone-page\[data-yuzi-phone-bottom-bar="docked"\]\s*\{[^}]*padding-bottom:/s, '停靠空间由各自页面保留，切换时不缩放整个 screen 布局');
     assert.match(shellCss, /\.phone-page\[data-yuzi-phone-bottom-bar="docked"\]::after\s*\{[^}]*background:/s, 'Home 区域背景随所属页面一起过渡');
     assert.doesNotMatch(shellCss, /(^|[,{]\s*)\.phone-(?:shell|screen|home-indicator|notch|status-bar|status-time|status-icons|temporary-layer-host)\b/m, 'shell CSS 不再公开旧核心选择器');
-    assert.match(variableCss, /\.vm-footer,\s*\.vm-delete-bar\s*\{[^}]*background:\s*var\(--yuzi-variable-manager-surface-strong\);/s,
+    assert.match(variableCss, /\.vm-delete-bar\s*\{[^}]*background:\s*var\(--yuzi-variable-manager-surface-strong\);/s,
         '变量管理器底栏使用可独立绘制的强表面，复制到 Home 区域后不得透出外壳底色');
 
     const windowListeners = new Map();

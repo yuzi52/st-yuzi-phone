@@ -5,6 +5,7 @@ import { t } from '../i18n/index.js';
  */
 
 import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
+import { isVariableGroup } from './variable-path.js';
 
 /**
  * 将嵌套对象转换为顶层分组 + 树节点结构
@@ -16,7 +17,7 @@ export function flattenToGroups(data, options = {}) {
     const groups = [];
 
     for (const [topKey, topValue] of Object.entries(data)) {
-        if (isPlainObject(topValue)) {
+        if (isVariableGroup(topValue)) {
             const nodes = buildChildNodes(topValue, topKey, 0, normalizeOptions);
             groups.push({
                 groupPath: topKey,
@@ -58,17 +59,13 @@ function normalizeFlattenOptions(options = {}) {
     };
 }
 
-function isPlainObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function buildChildNodes(obj, parentPath, depth, options) {
     const nodes = [];
 
     for (const [key, value] of Object.entries(obj)) {
         const fullPath = `${parentPath}.${key}`;
 
-        if (isPlainObject(value)) {
+        if (isVariableGroup(value)) {
             if (Object.keys(value).length === 0) {
                 nodes.push(createLeafNode({
                     path: fullPath,

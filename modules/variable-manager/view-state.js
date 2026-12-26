@@ -51,3 +51,18 @@ export function restoreVariableViewState(container, snapshot) {
         root.scrollTop = snapshot.scrollTop;
     }
 }
+
+export function revealAddedVariable(container, path) {
+    const root = container.querySelector('.vm-body');
+    const item = [...(root?.querySelectorAll('.vm-card, .vm-object-title, .vm-group-header') || [])]
+        .find(node => getItemKey(node) === path);
+    if (!item) return;
+
+    for (let section = item.parentElement; section && section !== root; section = section.parentElement) {
+        section.classList.remove('vm-group-collapsed', 'vm-object-collapsed');
+    }
+    item.classList.add('vm-just-added');
+    restoreStableScrollAnchor(root, { mode: 'anchor', key: path, viewportOffset: 12 }, {
+        getItems: () => [item], getKey: getItemKey,
+    });
+}

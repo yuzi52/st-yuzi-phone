@@ -9,11 +9,13 @@ import { navigateBack } from '../phone-core/routing.js';
 import { getPhoneCoreState } from '../phone-core/state.js';
 import { escapeHtml } from '../utils/dom-escape.js';
 import { getTextIcon } from '../phone-home/icons.js';
+import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
+import { resolveStableChatId } from '../integration/chat-identity.js';
 import { getFloorVariablesAsync, getLastMessageId, isMvuAvailable } from './variable-api.js';
 import { flattenToGroups, renderGroupsHtml } from './flat-view.js';
 import { buildVariableManagerPageHtml } from './templates.js';
 import { bindVariableManagerInteractions } from './interactions.js';
-import { captureVariableViewState, restoreVariableViewState } from './view-state.js';
+import { captureVariableViewState, restoreVariableViewState, revealAddedVariable } from './view-state.js';
 
 const VARIABLE_MANAGER_PAGE_INSTANCE_KEY = '__yuziVariableManagerPageInstance';
 const PAGE_CONNECT_WAIT_FRAMES = 30;
@@ -44,12 +46,21 @@ function normalizeRenderToken(value) {
     return Number.isFinite(token) ? token : null;
 }
 
+function getFloorScopeKey(messageId) {
+    const context = getFreshSillyTavernContext();
+    return JSON.stringify([
+        resolveStableChatId({ getContext: () => context }),
+        context?.chat?.[messageId]?.swipe_id,
+    ]);
+}
+
 function createVariableManagerPageInstance(container, options = {}) {
     const runtime = createRuntimeScope('variable-manager-page');
     const renderToken = normalizeRenderToken(options.renderToken);
     const state = {
         currentMessageId: -1,
         loadSequence: 0,
+        addTarget: null,
     };
     let disposed = false;
 
@@ -88,9 +99,30 @@ function createVariableManagerPageInstance(container, options = {}) {
         }
     };
 
-    const renderContent = (result) => {
-        if (!isActive(result?.messageId ?? null)) return;
+    const setAddTarget = (target) => {
+        state.addTarget = target;
+        const button = container.querySelector('.vm-add-btn');
+        if (button) button.disabled = !target;
+    };
+
+    const renderContent = (result, preserveView, scopeKey, addedPath) => {
+        const { messageId } = result;
+        if (!isActive(messageId)) return;
+        updateFloorLabel(container, messageId);
+        updateMvuBadge(container, result.isMvu);
+        const viewState = preserveView ? captureVariableViewState(container) : null;
         renderVariableContent(container, result);
+        restoreVariableViewState(container, viewState);
+        if (addedPath) revealAddedVariable(container, addedPath);
+        syncBottomBarInset(container);
+
+        setAddTarget(['ready', 'empty'].includes(result.status) ? {
+            messageId,
+            scopeKey,
+            data: result.data,
+            source: result.meta?.source,
+            isCurrent: () => isActive(messageId) && getLastMessageId() === messageId && getFloorScopeKey(messageId) === scopeKey,
+        } : null);
     };
 
     const loadAndRenderContent = async ({ showLoading = false } = {}) => {
@@ -99,9 +131,12 @@ function createVariableManagerPageInstance(container, options = {}) {
         const loadId = state.loadSequence + 1;
         state.loadSequence = loadId;
         const expectedMessageId = getLastMessageId();
+        const scopeKey = getFloorScopeKey(expectedMessageId);
         const preserveView = state.currentMessageId === expectedMessageId
+            && (!state.addTarget || state.addTarget.scopeKey === scopeKey)
             && container.querySelector('.vm-content .vm-group') !== null;
         state.currentMessageId = expectedMessageId;
+        setAddTarget(null);
         const isMvu = isMvuAvailable();
 
         if (showLoading && !preserveView) {
@@ -117,15 +152,18 @@ function createVariableManagerPageInstance(container, options = {}) {
         const result = await getFloorVariablesAsync(expectedMessageId);
         if (!isActive(expectedMessageId) || state.loadSequence !== loadId) return;
 
-        updateFloorLabel(container, result.messageId);
-        updateMvuBadge(container, result.isMvu);
-        const viewState = preserveView ? captureVariableViewState(container) : null;
-        renderContent(result);
-        restoreVariableViewState(container, viewState);
-        syncBottomBarInset(container);
+        if (getFloorScopeKey(expectedMessageId) !== scopeKey) return;
+        renderContent(result, preserveView, scopeKey);
     };
 
-    const refreshView = () => {
+    const refreshView = (added) => {
+        if (added) {
+            if (!isActive(added.result.messageId)) return;
+            state.loadSequence += 1;
+            // The add operation already read the committed data back from the active source.
+            renderContent(added.result, true, getFloorScopeKey(added.result.messageId), added.path);
+            return;
+        }
         void loadAndRenderContent({ showLoading: true });
     };
 
@@ -138,14 +176,14 @@ function createVariableManagerPageInstance(container, options = {}) {
         renderVariableStatus(container, 'loading', state.currentMessageId, t("正在读取当前楼层变量…"));
         bindBottomBarInsetSync(container, runtime);
 
-        const cleanupInteractions = bindVariableManagerInteractions(container, {
+        bindVariableManagerInteractions(container, {
             runtime,
             lifecycle,
             navigateBack: () => navigateBack(),
             refreshView,
             getMessageId: () => state.currentMessageId,
+            getAddTarget: () => state.addTarget,
         });
-        runtime.registerCleanup(cleanupInteractions);
 
         observePageDisconnectionAfterMount(container, runtime, dispose);
         void loadAndRenderContent({ showLoading: false });
@@ -289,7 +327,7 @@ function renderVariableContent(container, result) {
     const data = result?.data;
 
     if (!data || Object.keys(data).length === 0) {
-        renderVariableStatus(container, 'empty', messageId, t("当前楼层没有变量数据"));
+        renderVariableStatus(container, 'empty', messageId, t("还没有变量。点右下角的＋添加第一个。"));
         return;
     }
 
@@ -299,18 +337,15 @@ function renderVariableContent(container, result) {
 
 function bindBottomBarInsetSync(container, runtime) {
     if (!(container instanceof HTMLElement) || !runtime) return;
+    const bar = container.querySelector('.vm-delete-bar');
+    if (!bar) return;
 
     const syncInFrame = () => runtime.requestAnimationFrame(() => syncBottomBarInset(container));
-    const bars = [
-        container.querySelector('.vm-footer'),
-        container.querySelector('.vm-delete-bar'),
-    ].filter((el) => el instanceof HTMLElement);
-
     syncInFrame();
 
     if (typeof ResizeObserver === 'function') {
-        const resizeObserver = new ResizeObserver(() => syncInFrame());
-        bars.forEach((bar) => resizeObserver.observe(bar));
+        const resizeObserver = new ResizeObserver(syncInFrame);
+        resizeObserver.observe(bar);
         runtime.registerCleanup(() => resizeObserver.disconnect());
     }
 
@@ -321,17 +356,8 @@ function syncBottomBarInset(container) {
     const page = container.querySelector('.vm-page');
     if (!(page instanceof HTMLElement)) return;
 
-    const bars = [
-        container.querySelector('.vm-footer'),
-        container.querySelector('.vm-delete-bar'),
-    ];
-
-    const bottomBarHeight = bars.reduce((maxHeight, bar) => {
-        if (!(bar instanceof HTMLElement)) return maxHeight;
-        const rectHeight = Math.ceil(bar.getBoundingClientRect().height || 0);
-        const nextHeight = rectHeight || bar.offsetHeight || 0;
-        return Math.max(maxHeight, nextHeight);
-    }, 0);
+    const bar = page.querySelector('.vm-delete-bar');
+    const bottomBarHeight = bar?.offsetHeight || 0;
 
     if (bottomBarHeight > 0) {
         page.style.setProperty('--yuzi-variable-manager-bottom-bar-height', `${bottomBarHeight}px`);

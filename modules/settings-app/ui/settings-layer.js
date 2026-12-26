@@ -20,10 +20,10 @@ function nextLayerId(prefix) {
  * 把弹层挂到手机壳临时层宿主，统一处理遮罩点击、Esc、焦点进入与归还。
  * @returns {{ bind: Function, close: Function } | null} 宿主不存在时返回 null
  */
-export function mountSettingsLayer(overlay, runtime = null, onClose = null, container = null) {
+export function mountSettingsLayer(overlay, runtime = null, onClose = null, container = null, options = {}) {
     const shellHost = getPhoneTemporaryLayerHost();
-    // A bottom-panel scene must not open (or clear) a sheet on a separate phone.
-    const localHost = container && !shellHost?.parentElement?.contains(container) ? container : null;
+    // A local form can stay mounted under the in-phone picker; the bottom panel stays isolated too.
+    const localHost = container && (options.local || !shellHost?.parentElement?.contains(container)) ? container : null;
     if (!localHost && !shellHost) return null;
     if (!localHost) clearPhoneTemporaryLayers();
 
@@ -65,7 +65,7 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null, cont
         });
     }
     bind(overlay, 'click', (event) => {
-        if (event.target === overlay) close();
+        if (event.target === overlay && options.canDismiss?.() !== false) close();
     });
     bind(overlay, 'keydown', (event) => {
         if (event.key !== 'Tab') return;
@@ -84,14 +84,15 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null, cont
         if (event.key !== 'Escape') return;
         event.preventDefault();
         if (localHost) event.stopPropagation();
-        close();
+        if (options.canDismiss?.() !== false) close();
     });
     unregister = runtime?.registerCleanup?.(close) || (() => {});
 
     frame = requestAnimationFrame(() => {
         if (closed) return;
         overlay.classList.add('is-visible');
-        const target = overlay.querySelector('[aria-selected="true"]:not(:disabled)') || overlay.querySelector('button:not(:disabled)');
+        const target = options.initialFocus || overlay.querySelector('[aria-selected="true"]:not(:disabled)')
+            || overlay.querySelector('button:not(:disabled)');
         target?.focus?.({ preventScroll: true });
     });
 
@@ -169,6 +170,7 @@ export function showSettingsOptionSheet({
     footer = '',
     className = '',
     onSelect,
+    onClose = null,
     runtime = null,
 } = {}) {
     const flatOptions = [];
@@ -185,7 +187,7 @@ export function showSettingsOptionSheet({
             `;
         }).join('');
 
-    const sheet = showSettingsSheet({ title, subtitle, bodyHtml, footer, className, runtime });
+    const sheet = showSettingsSheet({ title, subtitle, bodyHtml, footer, className, onClose, runtime });
     if (!sheet) return null;
     sheet.overlay.querySelectorAll('[data-option-index]').forEach((button) => {
         sheet.bind(button, 'click', () => {

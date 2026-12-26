@@ -7,6 +7,7 @@ const files = {
     routeRenderer: 'modules/phone-core/route-renderer.js',
     index: 'modules/variable-manager/index.js',
     interactions: 'modules/variable-manager/interactions.js',
+    addDialog: 'modules/variable-manager/add-variable-dialog.js',
 };
 
 function read(relativePath) {
@@ -71,10 +72,11 @@ assertOrdered(createInstanceBody, [
     'if (!isActive(expectedMessageId) || state.loadSequence !== loadId) return;',
     'const result = await getFloorVariablesAsync(expectedMessageId);',
     'if (!isActive(expectedMessageId) || state.loadSequence !== loadId) return;',
-    'renderContent(result);',
+    'renderContent(result, preserveView, scopeKey);',
 ], 'loadAndRenderContent lifecycle');
 assertOrdered(createInstanceBody, [
-    'const refreshView = () => {',
+    'const refreshView = (added) => {',
+    'renderContent(added.result, true, getFloorScopeKey(added.result.messageId), added.path);',
     'void loadAndRenderContent({ showLoading: true });',
 ], 'refreshView lifecycle');
 assertOrdered(createInstanceBody, [
@@ -89,13 +91,13 @@ const bindBody = extractFunctionBody(
     'bindVariableManagerInteractions',
     /export\s+function\s+bindVariableManagerInteractions\s*\([^)]*\)\s*{/
 );
-assert(bindBody.includes('const runtime = createRuntimeAdapter(deps.runtime);'), 'interactions 必须复用传入 runtime');
+assert(bindBody.includes('const runtime = deps.runtime;'), 'interactions 必须复用传入 runtime');
 assert(bindBody.includes('handlePageKeydown(event, page, deps, runtime);'), 'keydown 保存路径必须传入同一 runtime');
 assert(bindBody.includes('bindLongPressDelete(page, deps, runtime, state, clearPress);'), '长按删除必须传入 deps/lifecycle');
 
-assert(interactions.includes('function isVariableManagerPageAlive(page, deps = {}, expectedMessageId = null'), 'interactions 必须定义统一 active guard');
+assert(interactions.includes('function isVariableManagerPageAlive(page, deps, expectedMessageId, runtime)'), 'interactions 必须定义统一 active guard');
 assert(interactions.includes('lifecycle.isActive(expectedMessageId)'), 'active guard 必须调用 deps.lifecycle.isActive(expectedMessageId)');
-assert(interactions.includes('function showToastIfAlive(page, deps, expectedMessageId, message, isError = false'), 'interactions 必须定义 toast active helper');
+assert(interactions.includes('function showToastIfAlive(page, deps, expectedMessageId, message, isError, runtime)'), 'interactions 必须定义 toast active helper');
 assert(interactions.includes('function refreshViewIfAlive(page, deps, expectedMessageId'), 'interactions 必须定义 refresh active helper');
 assert(interactions.includes('function closeDialogIfAlive(overlay, page, deps, expectedMessageId'), 'interactions 必须定义 dialog close active helper');
 
@@ -155,22 +157,19 @@ assert(interactions.includes('function collectSelectedDeleteTargets(page)'), '�
 assert(interactions.includes('function normalizeDeleteTargets(targets)'), '删除态必须做父子删除目标归一化');
 assert(interactions.includes("return t`确认删除${getDeleteTargetKindLabel(target.kind)}「${target.label}」？`;"), '单目标删除确认标题必须包含删除类型与名称');
 
-const addBody = extractFunctionBody(
-    interactions,
-    'confirmAddVariableDialog',
-    /async\s+function\s+confirmAddVariableDialog\s*\([^)]*\)\s*{/
-);
-assertOrdered(addBody, [
-    'if (!isVariableManagerPageAlive(page, deps, null, runtime)) return;',
-    'const ok = await addFloorVariable(messageId, path, value);',
-    'if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;',
-    'closeDialogIfAlive(overlay, page, deps, messageId, runtime);',
-    "showToastIfAlive(page, deps, messageId, t(\"变量已添加\"), false, runtime);",
-    'refreshViewIfAlive(page, deps, messageId, runtime);',
-], 'confirmAddVariableDialog lifecycle');
-assert(!addBody.includes('showToast(page,'), 'confirmAddVariableDialog 不能裸 showToast');
-assert(!addBody.includes('deps.refreshView?.();'), 'confirmAddVariableDialog 不能裸 refreshView');
-assert(!addBody.includes('closeDialog(overlay, runtime);'), 'confirmAddVariableDialog 不能裸 closeDialog');
+assertOrdered(sources.addDialog, [
+    'added = await addFloorVariable(target.messageId, {',
+    'if (!overlay.isConnected) return;',
+    'if (added) {',
+    'layer.close();',
+    'onAdded(added);',
+], 'add dialog only closes after a committed add on the active page');
+assertOrdered(interactions, [
+    'onAdded(added) {',
+    'if (!target.isCurrent()) return;',
+    'deps.refreshView?.(added);',
+    'showToastIfAlive(page, deps, target.messageId, t("变量已添加"), false, runtime);',
+], 'add dialog refresh/toast lifecycle');
 
 const longPressBody = extractFunctionBody(
     interactions,

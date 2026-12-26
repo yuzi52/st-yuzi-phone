@@ -47,12 +47,9 @@ export function buildVariableManagerPageHtml(messageId, isMvu) {
             <div class="phone-app-body vm-body">
                 <div class="vm-content"></div>
             </div>
-            <div class="vm-footer" data-phone-bottom-bar>
-                <button type="button" class="vm-add-btn" data-vm-action="add-variable">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="14" height="14"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    <span>${t`添加变量`}</span>
-                </button>
-            </div>
+            <button type="button" class="phone-entry-fab phone-list-fab vm-add-btn" data-vm-action="add-variable" aria-label="${t`添加变量`}" title="${t`添加变量`}" aria-haspopup="dialog" disabled>
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            </button>
             <div class="vm-delete-bar vm-delete-bar-hidden" data-phone-bottom-bar>
                 <button type="button" class="vm-delete-cancel-btn" data-vm-action="exit-delete-mode">${t`完成`}</button>
                 <button type="button" class="vm-delete-confirm-btn" data-vm-action="confirm-delete">
@@ -76,35 +73,6 @@ export function buildEditCardHtml(path, key, displayValue, valueType) {
                 <div class="vm-edit-actions">
                     <button type="button" class="vm-edit-cancel" data-vm-action="cancel-edit">${t`取消`}</button>
                     <button type="button" class="vm-edit-save" data-vm-action="save-edit">${t`保存`}</button>
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-/**
- * 添加变量弹窗 HTML
- */
-export function buildAddVariableDialogHtml() {
-    return `
-        <div class="vm-dialog-overlay">
-            <div class="vm-dialog">
-                <div class="vm-dialog-title">${t`添加变量`}</div>
-                <div class="vm-dialog-body">
-                    <div class="vm-dialog-field">
-                        <label class="vm-dialog-label">${t`变量路径`}</label>
-                        <input type="text" class="vm-dialog-input vm-add-path-input" placeholder="${t`例如: 角色.络络.好感度`}" autocomplete="off" spellcheck="false">
-                        <div class="vm-dialog-hint">${t`使用 . 分隔层级`}</div>
-                    </div>
-                    <div class="vm-dialog-field">
-                        <label class="vm-dialog-label">${t`变量值`}</label>
-                        <input type="text" class="vm-dialog-input vm-add-value-input" placeholder="${t`例如: 30`}" autocomplete="off" spellcheck="false">
-                        <div class="vm-dialog-hint">${t`数字、字符串、true/false、null、JSON数组/对象`}</div>
-                    </div>
-                </div>
-                <div class="vm-dialog-buttons">
-                    <button type="button" class="vm-dialog-btn vm-dialog-cancel" data-vm-dialog-action="cancel">${t`取消`}</button>
-                    <button type="button" class="vm-dialog-btn vm-dialog-confirm" data-vm-dialog-action="confirm">${t`添加`}</button>
                 </div>
             </div>
         </div>

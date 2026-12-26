@@ -1075,7 +1075,7 @@ Variable Manager 是系统 App，不依赖表格 sheet。它从 SillyTavern 当�
 - [`buildHomeScreenViewModel()`](../modules/phone-home/view-model.js)：把 `VARIABLE_MANAGER_APP` 注入 Home App 列表。
 - [`loadRouteRenderer()`](../modules/phone-core/route-renderer.js)：识别 `variable-manager` route 并动态加载页面渲染器。
 - [`createVariableManagerPageInstance()`](../modules/variable-manager/index.js)：创建页面实例、runtime、页面状态和 dispose 逻辑。
-- [`getFloorVariables()`](../modules/variable-manager/variable-api.js)：读取楼层变量。
+- [`getFloorVariablesAsync()`](../modules/variable-manager/variable-api.js)：异步读取楼层变量。
 - [`flattenToGroups()`](../modules/variable-manager/flat-view.js)：把嵌套对象转换为分组卡片模型。
 - [`bindVariableManagerInteractions()`](../modules/variable-manager/interactions.js)：绑定刷新、编辑、新增、删除、长按进入删除态等交互。
 
@@ -1117,7 +1117,7 @@ graph TD
 读取路径：
 
 1. [`getLastMessageId()`](../modules/variable-manager/variable-api.js) 通过 TavernHelper 获取最新楼层号。
-2. [`getFloorVariables()`](../modules/variable-manager/variable-api.js) 把 `latest` 解析成实际 message id。
+2. [`getFloorVariablesAsync()`](../modules/variable-manager/variable-api.js) 按传入的楼层号读取；传入 `latest` 时解析为实际 message id。
 3. [`isMvuAvailable()`](../modules/variable-manager/variable-api.js) 检测 `window.Mvu.getMvuData`。
 4. MVU 路径读取 `window.Mvu.getMvuData({ type: 'message', message_id })` 的 `stat_data`。
 5. TavernHelper 路径读取 [`getVariables()`](../modules/integration/tavern-helper-bridge.js) 对应的楼层变量。
@@ -1125,7 +1125,7 @@ graph TD
 写入路径：
 
 - 编辑变量：[`setFloorVariable()`](../modules/variable-manager/variable-api.js)。
-- 新增变量：[`addFloorVariable()`](../modules/variable-manager/variable-api.js)，当前复用 `setFloorVariable`。
+- 新增变量：[`addFloorVariable()`](../modules/variable-manager/variable-api.js)，只在当前可见数据源和指定的现有分组中创建，拒绝重名覆盖。MVU 在新快照的 `stat_data` 插入后调用 `replaceMvuData`，TavernHelper 用 `updateVariablesWith`；回读确认后才返回新快照，不在失败后换数据源写入。
 - 删除变量：[`deleteFloorVariable()`](../modules/variable-manager/variable-api.js)。
 
 MVU 写入流程：
@@ -1157,11 +1157,11 @@ sequenceDiagram
 
 #### 6.7.3 扁平化视图与值类型
 
-[`renderVariableContent()`](../modules/variable-manager/index.js) 的渲染顺序固定为：
+[`renderVariableContent()`](../modules/variable-manager/index.js) 根据页面通过 [`getFloorVariablesAsync()`](../modules/variable-manager/variable-api.js) 取得的结果渲染：
 
 1. 无有效 message id 时显示“当前没有聊天消息”。
-2. [`getFloorVariables()`](../modules/variable-manager/variable-api.js) 读取变量数据。
-3. 空数据时显示“当前楼层没有变量数据”。
+2. 接口不可用或读取失败时，显示对应提示。
+3. 楼层已就绪但没有变量时，提示点右下角「＋」添加第一项。
 4. [`flattenToGroups()`](../modules/variable-manager/flat-view.js) 生成分组结构。
 5. [`renderGroupsHtml()`](../modules/variable-manager/flat-view.js) 生成卡片 HTML。
 
@@ -1178,7 +1178,7 @@ sequenceDiagram
 
 - 页面 shell：[`buildVariableManagerPageHtml()`](../modules/variable-manager/templates.js)。
 - 编辑卡片：[`buildEditCardHtml()`](../modules/variable-manager/templates.js)。
-- 新增变量弹窗：[`buildAddVariableDialogHtml()`](../modules/variable-manager/templates.js)。
+- 新增变量弹窗：[`add-variable-dialog.js`](../modules/variable-manager/add-variable-dialog.js)，维护草稿、可选的分组路径和内容类型。
 - 确认弹窗：[`buildConfirmDialogHtml()`](../modules/variable-manager/templates.js)。
 
 维护规则：
@@ -1196,7 +1196,7 @@ sequenceDiagram
 - 点击一级分组标题或任意非空对象标题：复用 [`toggleVariableSectionCollapse()`](../modules/variable-manager/interactions.js) 切换当前节点的展开状态；折叠状态只属于当前 DOM 渲染周期，不写入变量数据。
 - 点击变量卡片：进入编辑态。
 - 编辑保存：[`handleSaveEdit()`](../modules/variable-manager/interactions.js) 解析输入并弹出确认框。
-- 新增变量：[`showAddVariableDialog()`](../modules/variable-manager/interactions.js) 打开弹窗，确认后调用 [`addFloorVariable()`](../modules/variable-manager/variable-api.js)。
+- 新增变量：右下角「＋」打开 [`showAddVariableDialog()`](../modules/variable-manager/add-variable-dialog.js)。默认「其他」写入根层；分组方块用公共单选面板换同级，末尾可选现有子分组，× 只清掉位置选择。失败保留草稿，成功后定位新变量。
 - 长按删除：[`bindLongPressDelete()`](../modules/variable-manager/interactions.js) 在 500ms 后进入删除态。
 - 删除确认：[`doDeleteVariables()`](../modules/variable-manager/interactions.js) 逐个调用 [`deleteFloorVariable()`](../modules/variable-manager/variable-api.js)。
 
@@ -1205,19 +1205,19 @@ sequenceDiagram
 维护规则：
 
 - 新增交互优先走容器级委托；只有需要局部状态的 DOM 才单独处理。
-- 弹窗和 toast 必须挂在 `.vm-page` 内，避免脱离手机容器层级。
-- 异步写入完成后统一通过 `refreshView()` 重读数据，不要只改当前 DOM 卡片制造“看起来成功”的假象。
+- 表单和 toast 挂在 `.vm-page` 内，表单用壳内公共单选面板时保留底下的草稿。
+- 异步写入完成后通过 `refreshView()` 使用回读的数据重绘；新增操作已确认的快照可直接交给同一渲染路径。
 - 删除、保存、新增都以 message id 和 path 为最小操作单位；如果未来支持跨楼层变量，必须先扩展 API 契约，再改 UI。
 
 #### 6.7.5 样式边界与能力边界
 
-Variable Manager 样式集中在 [`styles/12-variable-manager.css`](../styles/12-variable-manager.css)，作用域根是 `.vm-page` 与 `.vm-*` 类。页面布局包含导航栏、滚动主体、底部新增栏、删除栏、弹窗和 toast。
+Variable Manager 样式集中在 [`styles/12-variable-manager.css`](../styles/12-variable-manager.css)，作用域根是 `.vm-page` 与 `.vm-*` 类。页面布局包含导航栏、滚动主体、浮动新增按钮、删除栏、弹窗和 toast。
 
 样式关键点：
 
 - `.vm-page` 定义底栏高度变量 `--yuzi-variable-manager-bottom-bar-height`。
-- [`syncBottomBarInset()`](../modules/variable-manager/index.js) 根据 `.vm-footer` 与 `.vm-delete-bar` 实测高度更新底部留白。
-- `.vm-body.phone-app-body` 使用 `padding-bottom` 和 `scroll-padding-bottom` 避免底栏遮挡内容。
+- 普通态沿用列表浮动按钮与 Home 的尺寸 token；删除态由 [`syncBottomBarInset()`](../modules/variable-manager/index.js) 实测 `.vm-delete-bar` 高度。
+- `.vm-body.phone-app-body` 使用 `padding-bottom` 和 `scroll-padding-bottom` 避免按钮或删除栏遮挡内容。
 - `.vm-group-collapsed` 与 `.vm-object-collapsed` 分别控制一级分组和递归对象节点的视图折叠，箭头跟随对应折叠 class 表达当前状态。
 - `.vm-dialog-overlay` 和 `.vm-toast` 都在 `.vm-page` 内呈现。
 

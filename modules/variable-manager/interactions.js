@@ -6,79 +6,19 @@ import { t } from '../i18n/index.js';
 
 import { escapeHtml } from '../utils/dom-escape.js';
 import { Logger } from '../error-handler.js';
-import { setFloorVariable, deleteFloorVariable, addFloorVariable } from './variable-api.js';
+import { setFloorVariable, deleteFloorVariable } from './variable-api.js';
 import { parseInputValue } from './flat-view.js';
-import { buildEditCardHtml, buildAddVariableDialogHtml, buildConfirmDialogHtml } from './templates.js';
+import { buildEditCardHtml, buildConfirmDialogHtml } from './templates.js';
+import { showAddVariableDialog } from './add-variable-dialog.js';
 
 const logger = Logger.withScope ? Logger.withScope({ scope: 'variable-manager/interactions' }) : Logger;
 const LONG_PRESS_MS = 500;
 const SELECTABLE_DELETE_SELECTOR = '.vm-card[data-delete-path], .vm-group-header[data-delete-path], .vm-object-title[data-delete-path]';
 const COLLAPSIBLE_TRIGGER_SELECTOR = '.vm-group-header, .vm-object-title';
 
-function createRuntimeAdapter(runtime) {
-    const cleanups = new Set();
-    const safeRuntime = runtime && typeof runtime === 'object' ? runtime : null;
-
-    const registerCleanup = (cleanup) => {
-        if (typeof cleanup !== 'function') return () => {};
-        if (safeRuntime?.registerCleanup) {
-            return safeRuntime.registerCleanup(cleanup);
-        }
-        cleanups.add(cleanup);
-        return () => cleanups.delete(cleanup);
-    };
-
-    return {
-        addEventListener(target, type, handler, options) {
-            if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') {
-                return () => {};
-            }
-            if (safeRuntime?.addEventListener) {
-                return safeRuntime.addEventListener(target, type, handler, options);
-            }
-            target.addEventListener(type, handler, options);
-            return registerCleanup(() => target.removeEventListener(type, handler, options));
-        },
-        setTimeout(callback, delay) {
-            if (safeRuntime?.setTimeout) {
-                return safeRuntime.setTimeout(callback, delay);
-            }
-            const id = window.setTimeout(callback, delay);
-            registerCleanup(() => window.clearTimeout(id));
-            return id;
-        },
-        clearTimeout(id) {
-            if (id === undefined || id === null) return;
-            if (safeRuntime?.clearTimeout) {
-                safeRuntime.clearTimeout(id);
-                return;
-            }
-            window.clearTimeout(id);
-        },
-        requestAnimationFrame(callback) {
-            if (safeRuntime?.requestAnimationFrame) {
-                return safeRuntime.requestAnimationFrame(callback);
-            }
-            const id = window.requestAnimationFrame(callback);
-            registerCleanup(() => window.cancelAnimationFrame(id));
-            return id;
-        },
-        isDisposed() {
-            return typeof safeRuntime?.isDisposed === 'function' ? safeRuntime.isDisposed() : false;
-        },
-        registerCleanup,
-        disposeFallback() {
-            Array.from(cleanups).forEach((cleanup) => {
-                try { cleanup(); } catch {}
-            });
-            cleanups.clear();
-        },
-    };
-}
-
-function isVariableManagerPageAlive(page, deps = {}, expectedMessageId = null, runtime = createRuntimeAdapter(deps.runtime)) {
+function isVariableManagerPageAlive(page, deps, expectedMessageId, runtime) {
     if (!(page instanceof HTMLElement) || !page.isConnected) return false;
-    if (runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed()) return false;
+    if (runtime.isDisposed()) return false;
 
     const lifecycle = deps.lifecycle;
     if (lifecycle && typeof lifecycle.isActive === 'function') {
@@ -92,35 +32,33 @@ function isVariableManagerPageAlive(page, deps = {}, expectedMessageId = null, r
     return true;
 }
 
-function showToastIfAlive(page, deps, expectedMessageId, message, isError = false, runtime = createRuntimeAdapter(deps.runtime)) {
+function showToastIfAlive(page, deps, expectedMessageId, message, isError, runtime) {
     if (!isVariableManagerPageAlive(page, deps, expectedMessageId, runtime)) return false;
     showToast(page, message, isError, runtime);
     return true;
 }
 
-function refreshViewIfAlive(page, deps, expectedMessageId, runtime = createRuntimeAdapter(deps.runtime)) {
+function refreshViewIfAlive(page, deps, expectedMessageId, runtime) {
     if (!isVariableManagerPageAlive(page, deps, expectedMessageId, runtime)) return false;
     deps.refreshView?.();
     return true;
 }
 
-function closeDialogIfAlive(overlay, page, deps, expectedMessageId, runtime = createRuntimeAdapter(deps.runtime)) {
+function closeDialogIfAlive(overlay, page, deps, expectedMessageId, runtime) {
     if (!isVariableManagerPageAlive(page, deps, expectedMessageId, runtime)) return false;
     closeDialog(overlay, runtime);
     return true;
 }
 
-export function bindVariableManagerInteractions(page, deps = {}) {
-    if (!(page instanceof HTMLElement)) return () => {};
+export function bindVariableManagerInteractions(page, deps) {
+    if (!(page instanceof HTMLElement)) return;
 
-    const runtime = createRuntimeAdapter(deps.runtime);
+    const runtime = deps.runtime;
     const state = {
         longPressTimer: null,
         pressTarget: null,
         startX: 0,
         startY: 0,
-        activeDialogs: new Set(),
-        disposed: false,
     };
 
     const clearPress = () => {
@@ -132,17 +70,14 @@ export function bindVariableManagerInteractions(page, deps = {}) {
     };
 
     runtime.addEventListener(page, 'click', (event) => {
-        if (state.disposed) return;
         handlePageClick(event, page, deps, runtime);
     });
 
     runtime.addEventListener(page, 'keydown', (event) => {
-        if (state.disposed) return;
         handlePageKeydown(event, page, deps, runtime);
     });
 
     runtime.addEventListener(page, 'input', (event) => {
-        if (state.disposed) return;
         const input = event.target instanceof HTMLTextAreaElement ? event.target : null;
         if (!input?.classList.contains('vm-edit-input')) return;
         autoResizeTextarea(input);
@@ -150,21 +85,7 @@ export function bindVariableManagerInteractions(page, deps = {}) {
 
     bindLongPressDelete(page, deps, runtime, state, clearPress);
 
-    const cleanup = () => {
-        if (state.disposed) return;
-        state.disposed = true;
-        clearPress();
-        Array.from(state.activeDialogs).forEach((overlay) => {
-            if (overlay instanceof HTMLElement) {
-                overlay.remove();
-            }
-        });
-        state.activeDialogs.clear();
-        runtime.disposeFallback();
-    };
-
-    runtime.registerCleanup(cleanup);
-    return cleanup;
+    runtime.registerCleanup(clearPress);
 }
 
 function handlePageClick(event, page, deps, runtime) {
@@ -175,7 +96,7 @@ function handlePageClick(event, page, deps, runtime) {
 
     const dialogOverlay = target.closest('.vm-dialog-overlay');
     if (dialogOverlay instanceof HTMLElement) {
-        handleDialogClick(event, dialogOverlay, page, deps, runtime);
+        if (dialogOverlay.dataset.vmDialogType === 'confirm') handleDialogClick(event, dialogOverlay, page, deps, runtime);
         return;
     }
 
@@ -220,9 +141,22 @@ function handlePageAction(action, actionEl, page, deps, runtime) {
         case 'refresh':
             if (typeof deps.refreshView === 'function') deps.refreshView();
             return true;
-        case 'add-variable':
-            showAddVariableDialog(page, deps, runtime);
+        case 'add-variable': {
+            const target = deps.getAddTarget?.();
+            if (!target?.isCurrent()) {
+                showToast(page, t("聊天或楼层已变化，请刷新变量列表。"), true, runtime);
+                return true;
+            }
+            showAddVariableDialog(page, {
+                target, runtime,
+                onAdded(added) {
+                    if (!target.isCurrent()) return;
+                    deps.refreshView?.(added);
+                    showToastIfAlive(page, deps, target.messageId, t("变量已添加"), false, runtime);
+                },
+            });
             return true;
+        }
         case 'exit-delete-mode':
             exitDeleteMode(page);
             return true;
@@ -250,7 +184,7 @@ function handlePageAction(action, actionEl, page, deps, runtime) {
     }
 }
 
-function handlePageKeydown(event, page, deps, runtime = createRuntimeAdapter(deps.runtime)) {
+function handlePageKeydown(event, page, deps, runtime) {
     if (!isVariableManagerPageAlive(page, deps, null, runtime)) return;
 
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -292,17 +226,10 @@ function handleDialogClick(event, overlay, page, deps, runtime) {
     }
     if (action !== 'confirm') return;
 
-    const dialogType = String(overlay.dataset.vmDialogType || '').trim();
-    if (dialogType === 'add-variable') {
-        void confirmAddVariableDialog(overlay, page, deps, runtime);
-        return;
-    }
-    if (dialogType === 'confirm') {
-        const messageId = typeof deps.getMessageId === 'function' ? deps.getMessageId() : null;
-        if (!closeDialogIfAlive(overlay, page, deps, messageId, runtime)) return;
-        const onConfirm = overlay.__yuziVmConfirm;
-        if (typeof onConfirm === 'function' && isVariableManagerPageAlive(page, deps, messageId, runtime)) onConfirm();
-    }
+    const messageId = typeof deps.getMessageId === 'function' ? deps.getMessageId() : null;
+    if (!closeDialogIfAlive(overlay, page, deps, messageId, runtime)) return;
+    const onConfirm = overlay.__yuziVmConfirm;
+    if (typeof onConfirm === 'function' && isVariableManagerPageAlive(page, deps, messageId, runtime)) onConfirm();
 }
 
 function toggleVariableSectionCollapse(trigger) {
@@ -377,7 +304,7 @@ function autoResizeTextarea(textarea) {
     textarea.style.height = `${Math.max(72, textarea.scrollHeight)}px`;
 }
 
-async function handleSaveEdit(editCard, page, deps, runtime = createRuntimeAdapter(deps.runtime)) {
+async function handleSaveEdit(editCard, page, deps, runtime) {
     const path = editCard.dataset.varPath || '';
     const valueType = editCard.dataset.varType || 'string';
     const input = editCard.querySelector('.vm-edit-input');
@@ -463,7 +390,6 @@ function enterDeleteMode(page, initialTarget) {
     page.classList.add('vm-delete-mode');
 
     page.querySelector('.vm-delete-bar')?.classList.remove('vm-delete-bar-hidden');
-    page.querySelector('.vm-footer')?.classList.add('vm-footer-hidden');
 
     decorateDeleteTargets(page);
 
@@ -510,7 +436,6 @@ function ensureCheckbox(element, position = 'prepend') {
 function exitDeleteMode(page) {
     page.classList.remove('vm-delete-mode');
     page.querySelector('.vm-delete-bar')?.classList.add('vm-delete-bar-hidden');
-    page.querySelector('.vm-footer')?.classList.remove('vm-footer-hidden');
 
     page.querySelectorAll('.vm-delete-selectable').forEach((el) => {
         el.classList.remove('vm-delete-selectable', 'vm-delete-selected', 'vm-card-delete-mode', 'vm-card-selected', 'vm-group-header-delete-mode', 'vm-object-title-delete-mode');
@@ -674,60 +599,6 @@ async function doDeleteVariables(page, targets, deps, runtime) {
     }
 }
 
-function showAddVariableDialog(page, deps, runtime) {
-    const tempDiv = document.createElement('div');
-    tempDiv.innerHTML = buildAddVariableDialogHtml();
-    const overlay = tempDiv.firstElementChild;
-    if (!(overlay instanceof HTMLElement)) return;
-
-    overlay.dataset.vmDialogType = 'add-variable';
-    mountDialog(page, overlay, runtime);
-
-    const pathInput = overlay.querySelector('.vm-add-path-input');
-    if (pathInput instanceof HTMLInputElement) pathInput.focus();
-}
-
-async function confirmAddVariableDialog(overlay, page, deps, runtime) {
-    if (!isVariableManagerPageAlive(page, deps, null, runtime)) return;
-
-    const pathInput = overlay.querySelector('.vm-add-path-input');
-    const valueInput = overlay.querySelector('.vm-add-value-input');
-    const path = pathInput instanceof HTMLInputElement ? pathInput.value.trim() : '';
-    const valueStr = valueInput instanceof HTMLInputElement ? valueInput.value.trim() : '';
-
-    if (!path) {
-        pathInput?.classList.add('vm-input-error');
-        return;
-    }
-
-    const messageId = typeof deps.getMessageId === 'function' ? deps.getMessageId() : -1;
-    if (messageId < 0) {
-        showToastIfAlive(page, deps, null, t("无法获取楼层号"), true, runtime);
-        closeDialogIfAlive(overlay, page, deps, null, runtime);
-        return;
-    }
-    if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;
-
-    const value = parseInputValue(valueStr, 'string');
-    try {
-        const ok = await addFloorVariable(messageId, path, value);
-        if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;
-
-        closeDialogIfAlive(overlay, page, deps, messageId, runtime);
-        if (ok) {
-            showToastIfAlive(page, deps, messageId, t("变量已添加"), false, runtime);
-            refreshViewIfAlive(page, deps, messageId, runtime);
-        } else {
-            showToastIfAlive(page, deps, messageId, t("添加失败"), true, runtime);
-        }
-    } catch (error) {
-        if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;
-
-        closeDialogIfAlive(overlay, page, deps, messageId, runtime);
-        showToastIfAlive(page, deps, messageId, t`添加失败: ${error?.message || t("未知错误")}`, true, runtime);
-    }
-}
-
 function showDialog(page, title, bodyHtml, confirmText, confirmClass, onConfirm, runtime) {
     const tempDiv = document.createElement('div');
     tempDiv.innerHTML = buildConfirmDialogHtml(title, bodyHtml, confirmText, confirmClass);
@@ -742,16 +613,16 @@ function showDialog(page, title, bodyHtml, confirmText, confirmClass, onConfirm,
 function mountDialog(page, overlay, runtime) {
     const mountRoot = page.querySelector('.vm-page') || page;
     mountRoot.appendChild(overlay);
-    runtime?.registerCleanup?.(() => overlay.remove());
-    runtime?.requestAnimationFrame?.(() => overlay.classList.add('vm-dialog-show'));
+    runtime.registerCleanup(() => overlay.remove());
+    runtime.requestAnimationFrame(() => overlay.classList.add('vm-dialog-show'));
 }
 
 function closeDialog(overlay, runtime) {
     overlay.classList.remove('vm-dialog-show');
-    runtime?.setTimeout?.(() => overlay.remove(), 180);
+    runtime.setTimeout(() => overlay.remove(), 180);
 }
 
-function showToast(page, message, isError = false, runtime = null) {
+function showToast(page, message, isError, runtime) {
     const mountRoot = page.querySelector('.vm-page') || page;
     mountRoot.querySelector('.vm-toast')?.remove();
 
@@ -760,10 +631,10 @@ function showToast(page, message, isError = false, runtime = null) {
     toast.textContent = message;
     mountRoot.appendChild(toast);
 
-    runtime?.registerCleanup?.(() => toast.remove());
-    runtime?.requestAnimationFrame?.(() => toast.classList.add('vm-toast-show'));
-    runtime?.setTimeout?.(() => {
+    runtime.registerCleanup(() => toast.remove());
+    runtime.requestAnimationFrame(() => toast.classList.add('vm-toast-show'));
+    runtime.setTimeout(() => {
         toast.classList.remove('vm-toast-show');
-        runtime?.setTimeout?.(() => toast.remove(), 180);
+        runtime.setTimeout(() => toast.remove(), 180);
     }, 1800);
 }

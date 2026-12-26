@@ -6,6 +6,7 @@ import { t } from '../i18n/index.js';
 
 import { Logger } from '../error-handler.js';
 import { getTavernHelper } from '../integration/tavern-helper-bridge.js';
+import { findVariableGroup, isVariableGroup, isVariableKey } from './variable-path.js';
 
 const logger = Logger.withScope ? Logger.withScope({ scope: 'variable-manager/api' }) : Logger;
 
@@ -185,37 +186,6 @@ function readTavernHelperVariables(messageId, fallbackError = null, meta = {}) {
 }
 
 /**
- * 获取指定楼层的变量数据
- * @param {number|'latest'} messageId 楼层号
- * @returns {{ data: object, isMvu: boolean, raw: object }}
- */
-export function getFloorVariables(messageId = 'latest') {
-    const resolvedId = normalizeMessageId(messageId);
-    if (resolvedId < 0) {
-        return { data: {}, isMvu: false, raw: {}, status: 'unavailable', messageId: resolvedId };
-    }
-
-    if (isMvuAvailable()) {
-        try {
-            const mvuData = window.Mvu.getMvuData({ type: 'message', message_id: resolvedId });
-            const data = normalizePlainObject(mvuData?.stat_data);
-            return {
-                data,
-                isMvu: true,
-                raw: mvuData || {},
-                messageId: resolvedId,
-                status: Object.keys(data).length > 0 ? 'ready' : 'empty',
-                meta: { source: 'mvu', waitedMvu: false, attempts: 1 },
-            };
-        } catch (error) {
-            logger.warn?.({ action: 'getFloorVariables.mvu', message: 'MVU 获取失败，降级到通用接口', error });
-        }
-    }
-
-    return readTavernHelperVariables(resolvedId);
-}
-
-/**
  * 异步获取指定楼层变量数据。
  * 首次打开变量管理器时必须走该入口，以等待 MVU 初始化或有限重试，避免把瞬时空数据当成最终状态。
  * @param {number|'latest'} messageId 楼层号
@@ -265,7 +235,8 @@ export async function getFloorVariablesAsync(messageId = 'latest', options = {})
             }
 
             const fallback = readTavernHelperVariables(resolvedId, result.error, availabilityMeta);
-            if (fallback.status === 'ready') return fallback;
+            // TavernHelper may expose the MVU envelope itself, even before there are any variables.
+            if (fallback.status === 'ready' && !isVariableGroup(fallback.data.stat_data)) return fallback;
 
             return buildReadResult('empty', data, true, result.mvuData, resolvedId, {
                 source: 'mvu',
@@ -311,7 +282,8 @@ export async function setFloorVariable(messageId, path, newValue) {
                     ? oldValue[1]
                     : '';
 
-                await window.Mvu.setMvuVariable(mvuData, path, newValue, { reason: '变量管理器手动修改' });
+                const updated = await window.Mvu.setMvuVariable(mvuData, path, newValue, { reason: '变量管理器手动修改' });
+                if (updated === false) return false;
 
                 if (oldDescription) {
                     const updatedValue = getNestedValue(mvuData.stat_data, path);
@@ -320,8 +292,8 @@ export async function setFloorVariable(messageId, path, newValue) {
                     }
                 }
 
-                await window.Mvu.replaceMvuData(mvuData, { type: 'message', message_id: messageId });
-                return true;
+                const written = await window.Mvu.replaceMvuData(mvuData, { type: 'message', message_id: messageId });
+                return written !== false;
             }
         } catch (error) {
             logger.warn?.({ action: 'setFloorVariable.mvu', message: 'MVU 设置失败，降级到通用接口', error });
@@ -394,15 +366,78 @@ export async function deleteFloorVariable(messageId, path) {
     }
 }
 
-/**
- * 添加新变量到指定楼层
- * @param {number} messageId 楼层号
- * @param {string} path 变量路径
- * @param {any} value 值
- * @returns {Promise<boolean>}
- */
-export async function addFloorVariable(messageId, path, value) {
-    return setFloorVariable(messageId, path, value);
+/** 在显示给用户的楼层及数据源内新增，成功时返回经过回读的页面快照。 */
+export async function addFloorVariable(messageId, { source, location, name, value, isCurrent }) {
+    if (!isVariableKey(name) || !location.every(isVariableKey)) {
+        throw new Error(t("变量名称不能含有点号、方括号、换行或使用保留名称。"));
+    }
+
+    const assertCurrent = () => {
+        if (!isCurrent()) throw new Error(t("聊天或楼层已变化，请关闭弹窗并刷新。"));
+    };
+    const read = () => getFloorVariablesAsync(messageId, { waitMvu: false, timeoutMs: 0 });
+    const scope = { type: 'message', message_id: messageId };
+    const insert = (data) => {
+        assertCurrent();
+        const next = { ...data };
+        let parent = next;
+        for (const key of location) {
+            if (!Object.hasOwn(parent, key) || !isVariableGroup(parent[key])) {
+                throw new Error(t("所选分组已不存在，请换个位置或刷新。"));
+            }
+            parent[key] = { ...parent[key] };
+            parent = parent[key];
+        }
+        if (Object.hasOwn(parent, name)) {
+            throw Object.assign(new Error(t`「${name}」已存在，请换个名字。`), { code: 'duplicate' });
+        }
+        parent[name] = value;
+        return next;
+    };
+
+    assertCurrent();
+    const current = await read();
+    assertCurrent();
+    if (current.meta?.source !== source || !['ready', 'empty'].includes(current.status)) {
+        throw new Error(t("变量来源已变化或无法读取，请关闭弹窗并刷新。"));
+    }
+
+    const helper = source === 'tavern-helper' ? getTavernHelper() : null;
+    let written;
+    if (source === 'mvu' && typeof window.Mvu?.replaceMvuData === 'function') {
+        // MVU 的 setMvuVariable 不一定能创建新键；保留原数据的其它层和元数据。
+        written = await window.Mvu.replaceMvuData({
+            initialized_lorebooks: {},
+            ...current.raw,
+            stat_data: insert(current.data),
+        }, scope);
+    } else if (typeof helper?.updateVariablesWith === 'function') {
+        written = await helper.updateVariablesWith(insert, scope);
+    } else {
+        throw new Error(t("当前变量来源不支持新增。"));
+    }
+    assertCurrent();
+    if (written === false) throw new Error(t("当前变量来源拒绝了新增。"));
+
+    const result = await read();
+    assertCurrent();
+    const group = findVariableGroup(result.data, location);
+    if (result.meta?.source !== source || !group || !Object.hasOwn(group, name)) {
+        throw new Error(t("没有读到新变量。当前角色卡可能不允许新增。"));
+    }
+    if (!hasAddedValue(group[name], value)) {
+        throw new Error(t("新变量的内容和填写的不一致，请刷新核对。"));
+    }
+    return { result, path: [...location, name].join('.') };
+}
+
+function hasAddedValue(actual, expected) {
+    if (actual === expected) return true;
+    if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object'
+        || Array.isArray(actual) !== Array.isArray(expected)) return false;
+    const keys = Object.keys(expected);
+    return Object.keys(actual).length === keys.length
+        && keys.every(key => Object.hasOwn(actual, key) && hasAddedValue(actual[key], expected[key]));
 }
 
 // ---- 辅助函数 ----

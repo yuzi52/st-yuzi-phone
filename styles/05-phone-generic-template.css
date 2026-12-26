@@ -409,8 +409,9 @@
     background: linear-gradient(to bottom, var(--yuzi-generic-template-resolved-body-bg) 70%, transparent);
 }
 
-/* List and detail share one primary action; management uses the shared action sheet. */
-.phone-generic-root.phone-generic-template-scope .phone-entry-fab.phone-generic-slot-actions {
+/* List, detail and Variable Manager share the shell's floating primary action. */
+.phone-generic-root.phone-generic-template-scope .phone-entry-fab.phone-generic-slot-actions,
+.vm-page .phone-entry-fab {
     position: absolute;
     inset: auto var(--yuzi-phone-list-fab-inset) calc(var(--yuzi-phone-home-indicator-hit-height) + var(--yuzi-phone-list-fab-inset)) auto;
     z-index: var(--yuzi-phone-list-fab-z-index);
@@ -423,24 +424,24 @@
     padding: 0;
     border: 0;
     border-radius: var(--yuzi-phone-radius-pill);
-    background: var(--yuzi-generic-template-resolved-accent);
-    color: var(--yuzi-generic-template-resolved-accent-contrast);
+    background: var(--yuzi-generic-template-resolved-accent, var(--yuzi-theme-accent));
+    color: var(--yuzi-generic-template-resolved-accent-contrast, var(--yuzi-theme-text-inverse));
     box-shadow: var(--yuzi-phone-shadow-soft);
     font-size: var(--yuzi-phone-list-fab-icon-size);
     cursor: pointer;
     touch-action: manipulation;
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-entry-fab:is(:hover, :active):not(:disabled) {
-    background: var(--yuzi-generic-template-resolved-accent-strong);
+:is(.phone-generic-root.phone-generic-template-scope, .vm-page) .phone-entry-fab:is(:hover, :active):not(:disabled) {
+    background: var(--yuzi-generic-template-resolved-accent-strong, var(--yuzi-theme-accent-strong));
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-entry-fab:focus-visible {
-    outline: var(--yuzi-phone-nav-focus-ring-width) solid var(--yuzi-generic-template-resolved-accent);
-    outline-offset: var(--yuzi-generic-template-resolved-gap-xs);
+:is(.phone-generic-root.phone-generic-template-scope, .vm-page) .phone-entry-fab:focus-visible {
+    outline: var(--yuzi-phone-nav-focus-ring-width) solid var(--yuzi-generic-template-resolved-accent, var(--yuzi-theme-accent));
+    outline-offset: var(--yuzi-generic-template-resolved-gap-xs, var(--yuzi-phone-form-focus-ring-offset));
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-entry-fab:disabled {
+:is(.phone-generic-root.phone-generic-template-scope, .vm-page) .phone-entry-fab:disabled {
     opacity: var(--yuzi-phone-nav-disabled-opacity);
     cursor: default;
 }
