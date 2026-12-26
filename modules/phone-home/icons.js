@@ -11,6 +11,7 @@ function resolveExtensionAssetUrl(assetPath) {
 const PHONE_STATUS_SIGNAL_ICON = resolveExtensionAssetUrl('assets/phone-status-signal.svg');
 const PHONE_STATUS_WIFI_ICON = resolveExtensionAssetUrl('assets/phone-status-wifi.svg');
 const PHONE_STATUS_BATTERY_ICON = resolveExtensionAssetUrl('assets/phone-status-battery.svg');
+const QQ_APP_DEFAULT_ICON = resolveExtensionAssetUrl('assets/app-icon-qq.jpg');
 
 export const PHONE_NAV_ICON_PATHS = Object.freeze({
     back: 'M16 19L8 12L16 5',
@@ -26,12 +27,8 @@ function buildAppIcon(content, colorA, colorB) {
 }
 
 export function getQQAppIcon(customIcon = '') {
-    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="QQ">`;
-    return `<div class="phone-app-icon-svg">${getTextIcon(
-        'Q',
-        'var(--yuzi-phone-home-qq-icon-start)',
-        'var(--yuzi-phone-home-qq-icon-end)',
-    )}</div>`;
+    const src = customIcon || QQ_APP_DEFAULT_ICON;
+    return `<img src="${escapeHtmlAttr(src)}" class="phone-app-icon-img" alt="QQ">`;
 }
 
 export function getWeChatAppIcon(customIcon = '') {
@@ -43,6 +40,34 @@ export function getWeChatAppIcon(customIcon = '') {
         + '<circle cx="27.3" cy="26.8" r="1.2" fill="#07C160"/><circle cx="33.5" cy="26.8" r="1.2" fill="#07C160"/>'
         + '</svg>';
     return `<div class="phone-app-icon-svg">${buildAppIcon(svg, '#09CA65', '#07C160')}</div>`;
+}
+
+export function getLineAppIcon(customIcon = '') {
+    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="LINE">`;
+    const svg = '<svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">'
+        + '<path d="M24 10.5C15.5 10.5 8.6 16.1 8.6 23c0 6.2 5.5 11.4 12.9 12.4.5.1 1.2.3 1.4.8.1.4.1 1.1.1 1.5l-.2 1.3c-.1.4-.3 1.5 1.3.8 1.6-.7 8.5-5 11.6-8.6 2.2-2.4 3.7-5.1 3.7-8.2 0-6.9-6.9-12.5-15.4-12.5Z" fill="#FFFFFF"/>'
+        + '<text x="24" y="26.1" text-anchor="middle" fill="#06C755" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="9.4" font-weight="900" letter-spacing="0.2">LINE</text>'
+        + '</svg>';
+    return `<div class="phone-app-icon-svg">${buildAppIcon(svg, '#06D15A', '#06C755')}</div>`;
+}
+
+export function getWhatsAppAppIcon(customIcon = '') {
+    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="WhatsApp">`;
+    const svg = '<svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">'
+        + '<path d="M24.2 9.5c-7.8 0-14.2 6.3-14.2 14.1 0 2.6.7 5.2 2.1 7.4l-2.2 8 8.2-2.1c2.1 1.1 4.4 1.7 6.8 1.7h.1c7.8 0 14.2-6.3 14.2-14.1 0-3.8-1.5-7.3-4.2-10-2.7-2.7-6.3-4.2-10.8-5Z" fill="#FFFFFF"/>'
+        + '<path d="M24.2 12.1c-6.4 0-11.6 5.2-11.6 11.5 0 2.3.7 4.6 2 6.5l.3.5-1.3 4.7 4.8-1.3.5.3c1.8 1.1 3.9 1.7 6 1.7 6.4 0 11.6-5.2 11.6-11.5 0-3.1-1.2-6-3.4-8.1-2.2-2.2-5.1-3.4-8.9-4.3Z" fill="#25D366"/>'
+        + '<path d="M20.4 17.8c-.3-.6-.6-.6-.9-.6h-.7c-.3 0-.7.1-1 .5-.4.4-1.4 1.3-1.4 3.2s1.4 3.7 1.6 4c.2.3 2.7 4.3 6.7 5.8 3.3 1.3 4 1 4.7 1 .7-.1 2.3-.9 2.6-1.8.3-.9.3-1.7.2-1.8-.1-.2-.4-.3-.8-.5s-2.3-1.1-2.6-1.3c-.4-.1-.6-.2-.9.2-.3.4-1 1.3-1.2 1.5-.2.3-.4.3-.8.1-.4-.2-1.6-.6-3.1-1.9-1.1-1-1.9-2.3-2.1-2.7-.2-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.2.3-.4.4-.7.1-.3.1-.5 0-.7-.1-.2-.9-2.1-1.2-2.9Z" fill="#FFFFFF"/>'
+        + '</svg>';
+    return `<div class="phone-app-icon-svg">${buildAppIcon(svg, '#4CF076', '#25D366')}</div>`;
+}
+
+export function getKakaoTalkAppIcon(customIcon = '') {
+    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="KakaoTalk">`;
+    const svg = '<svg viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">'
+        + '<path d="M24 10.5C15.5 10.5 8.6 15.8 8.6 22.3c0 4.2 2.8 7.9 7 10l-1.5 5.4c-.1.5.4.9.9.6l6.4-4.2c.8.1 1.7.2 2.6.2 8.5 0 15.4-5.3 15.4-11.8S32.5 10.5 24 10.5Z" fill="#3C1E1E"/>'
+        + '<text x="24" y="25.2" text-anchor="middle" fill="#FEE500" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="8.6" font-weight="900" letter-spacing="0.2">TALK</text>'
+        + '</svg>';
+    return `<div class="phone-app-icon-svg">${buildAppIcon(svg, '#FFEB00', '#FEE500')}</div>`;
 }
 
 function buildDockIcon(name, shapes) {

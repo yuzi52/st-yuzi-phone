@@ -27,8 +27,11 @@ function extractUnreadCounts(result) {
         ? {
             qq: normalizeQQHomeUnreadTotal(result.unread.byPlatform.qq),
             wechat: normalizeQQHomeUnreadTotal(result.unread.byPlatform.wechat),
+            line: normalizeQQHomeUnreadTotal(result.unread.byPlatform.line),
+            whatsapp: normalizeQQHomeUnreadTotal(result.unread.byPlatform.whatsapp),
+            kakaotalk: normalizeQQHomeUnreadTotal(result.unread.byPlatform.kakaotalk),
         }
-        : { qq: total, wechat: 0 };
+        : { qq: total, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
     return { total, byPlatform };
 }
 
@@ -42,7 +45,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
     let activeScopeId = '';
     let subscribedScopeId = '';
     let total = 0;
-    let byPlatform = { qq: 0, wechat: 0 };
+    let byPlatform = { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
     let unsubscribe = null;
     let readVersion = 0;
     let subscriptionVersion = 0;
@@ -64,11 +67,17 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             ? {
                 qq: normalizeQQHomeUnreadTotal(nextByPlatform.qq),
                 wechat: normalizeQQHomeUnreadTotal(nextByPlatform.wechat),
+                line: normalizeQQHomeUnreadTotal(nextByPlatform.line),
+                whatsapp: normalizeQQHomeUnreadTotal(nextByPlatform.whatsapp),
+                kakaotalk: normalizeQQHomeUnreadTotal(nextByPlatform.kakaotalk),
             }
-            : { qq: normalizedTotal, wechat: 0 };
+            : { qq: normalizedTotal, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
         if (total === normalizedTotal
             && byPlatform.qq === normalizedPlatform.qq
-            && byPlatform.wechat === normalizedPlatform.wechat) return false;
+            && byPlatform.wechat === normalizedPlatform.wechat
+            && byPlatform.line === normalizedPlatform.line
+            && byPlatform.whatsapp === normalizedPlatform.whatsapp
+            && byPlatform.kakaotalk === normalizedPlatform.kakaotalk) return false;
         total = normalizedTotal;
         byPlatform = normalizedPlatform;
         notify();
@@ -133,7 +142,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
         const normalizedScopeId = asScopeId(nextScopeId);
         const changed = activeScopeId !== normalizedScopeId;
         activeScopeId = normalizedScopeId;
-        if (changed) setCounts(0, { qq: 0, wechat: 0 });
+        if (changed) setCounts(0, { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 });
         if (subscribedScopeId !== normalizedScopeId) {
             await bindSubscription(normalizedScopeId);
         }

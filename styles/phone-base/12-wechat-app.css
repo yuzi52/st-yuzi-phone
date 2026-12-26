@@ -191,6 +191,30 @@ html[data-yuzi-phone-theme='dark'] .yuzi-wx-app,
     animation: yuziWxScrimOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
+.yuzi-wx-scene.is-drag-top {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+}
+
+.yuzi-wx-scene.is-drag-under {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.yuzi-wx-scene.is-drag-under::after {
+    opacity: var(--yuzi-wx-drag-scrim, 0.14);
+}
+
+.yuzi-wx-scene.is-drag-settling {
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.yuzi-wx-scene.is-drag-settling::after {
+    transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @keyframes yuziWxPushIn {
     0% { transform: translate3d(100%, 0, 0); }
     100% { transform: translate3d(0, 0, 0); }
@@ -1403,11 +1427,22 @@ html[data-yuzi-phone-theme='dark'] .yuzi-wx-avatar.is-group-grid,
 }
 
 .yuzi-wx-location-map {
-    block-size: 76px;
-    background: linear-gradient(135deg, #DCE8DF 0%, #EBF2EC 48%, #D6E4F0 100%);
+    position: relative;
+    block-size: 82px;
+    overflow: hidden;
+    background:
+        linear-gradient(90deg, transparent 36%, rgba(255, 255, 255, 0.72) 36%, rgba(255, 255, 255, 0.72) 40%, transparent 40%),
+        linear-gradient(0deg, transparent 48%, rgba(255, 255, 255, 0.78) 48%, rgba(255, 255, 255, 0.78) 54%, transparent 54%),
+        linear-gradient(135deg, #DCE8DF 0%, #EBF2EC 48%, #D6E4F0 100%);
     display: grid;
     place-items: center;
     color: var(--yuzi-wx-green);
+}
+
+.yuzi-wx-location-map svg {
+    inline-size: 28px;
+    block-size: 28px;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
 }
 
 /* 图片 & 贴图 */

@@ -5,10 +5,11 @@ import { resolveContentPresetRouteTarget } from '../content-presets/route-target
 import { discardPendingTableReviewNavigationIntent } from '../table-update-review/navigation-intent.js';
 import { isTheaterRoute, normalizeTheaterSceneId } from '../phone-theater/config.js';
 import { registerRoutePageCleanup, removeRoutePage } from './route-page-lifecycle.js';
+import { consumeLaunchOrigin } from './route-motion.js';
 import { clearRouteHistory } from './routing.js';
 import { bindPhoneScrollGuards, hardenPhoneInteractionDefaults, logRouteScrollDebugSnapshot } from './scroll-guards.js';
 import { getPhoneCoreState, markPhoneRouteRefreshPending, phoneRuntime, subscribePhoneActivity } from './state.js';
-import { resolveMessagingPlatformFromRoute, WECHAT_PLATFORM_ID } from '../qq-v2/platforms.js';
+import { KAKAOTALK_PLATFORM_ID, LINE_PLATFORM_ID, resolveMessagingPlatformFromRoute, WECHAT_PLATFORM_ID, WHATSAPP_PLATFORM_ID } from '../qq-v2/platforms.js';
 
 const logger = Logger.withScope({ scope: 'phone-core/route-renderer', feature: 'route' });
 const TABLE_GENERIC_ROUTE_PREFIX = 'table-generic:';
@@ -108,12 +109,26 @@ async function loadQQRouteDependencies(deps = {}, platform = 'qq') {
     const [appModule, { createQQRouteLifecycle }, { getQQV2Facade }] = await Promise.all([
         platform === WECHAT_PLATFORM_ID
             ? import('../qq-v2/ui/wechat-app.js')
-            : import('../qq-v2/ui/app.js'),
+            : platform === LINE_PLATFORM_ID
+                ? import('../qq-v2/ui/line-app.js')
+                : platform === WHATSAPP_PLATFORM_ID
+                    ? import('../qq-v2/ui/whatsapp-app.js')
+                    : platform === KAKAOTALK_PLATFORM_ID
+                        ? import('../qq-v2/ui/kakaotalk-app.js')
+                        : import('../qq-v2/ui/app.js'),
         import('../qq-v2/ui/route-lifecycle.js'),
         import('../qq-v2/runtime/default-runtime.js'),
     ]);
     return {
-        createQQApp: platform === WECHAT_PLATFORM_ID ? appModule.createWeChatApp : appModule.createQQApp,
+        createQQApp: platform === WECHAT_PLATFORM_ID
+            ? appModule.createWeChatApp
+            : platform === LINE_PLATFORM_ID
+                ? appModule.createLineApp
+                : platform === WHATSAPP_PLATFORM_ID
+                    ? appModule.createWhatsAppApp
+                    : platform === KAKAOTALK_PLATFORM_ID
+                        ? appModule.createKakaoTalkApp
+                        : appModule.createQQApp,
         createQQRouteLifecycle,
         getQQV2Facade,
     };
@@ -519,6 +534,25 @@ function commitRoutePage({ screen, page, route, renderToken, opts }) {
             __test__discardReviewNavigationAttemptForRoute(route, opts);
         }
         return false;
+    }
+
+    const previousPage = getRoutePages(screen).find((existing) => existing !== page) || null;
+    const previousRoute = String(previousPage?.dataset?.yuziPhoneRoute || opts?.fromRoute || '').trim();
+    const launchOrigin = consumeLaunchOrigin();
+    if (previousRoute && previousRoute !== route) {
+        if (previousRoute === 'home' && route !== 'home') {
+            page.dataset.yuziRouteMotion = 'launch';
+            if (launchOrigin) {
+                page.style.setProperty('--yuzi-phone-launch-origin-x', `${launchOrigin.xPercent}%`);
+                page.style.setProperty('--yuzi-phone-launch-origin-y', `${launchOrigin.yPercent}%`);
+            }
+        } else if (route === 'home') {
+            page.dataset.yuziRouteMotion = 'home';
+        } else if (opts?.isBack === true) {
+            page.dataset.yuziRouteMotion = 'back';
+        } else {
+            page.dataset.yuziRouteMotion = 'push';
+        }
     }
 
     if (pendingQQRoute?.page === page) pendingQQRoute.release();

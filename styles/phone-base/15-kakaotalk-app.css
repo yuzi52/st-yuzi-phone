@@ -1,0 +1,1861 @@
+/* ========================================
+   1:1 iOS 26 KakaoTalk (v26.11) App Styles
+   Prefix: .yuzi-kt-* / --yuzi-kt-*
+   Zero interference with QQ / WeChat / LINE / WhatsApp styles.
+   ======================================== */
+
+.yuzi-kt-app {
+    --yuzi-kt-yellow: #FEE500;
+    --yuzi-kt-yellow-deep: #F7D600;
+    --yuzi-kt-brown: #3C1E1E;
+    --yuzi-kt-orange-badge: #F25430;
+    --yuzi-kt-bg: #FFFFFF;
+    --yuzi-kt-bg-grouped: #F4F5F7;
+    --yuzi-kt-surface: #FFFFFF;
+    --yuzi-kt-surface-elevated: #FFFFFF;
+    --yuzi-kt-text: #191919;
+    --yuzi-kt-text-secondary: #6E747B;
+    --yuzi-kt-text-muted: #98A0A8;
+    --yuzi-kt-separator: rgba(25, 25, 25, 0.08);
+    --yuzi-kt-press: rgba(25, 25, 25, 0.05);
+    --yuzi-kt-tabbar-bg: rgba(250, 250, 251, 0.96);
+    --yuzi-kt-tab-active: #191919;
+    --yuzi-kt-tab-inactive: #98A0A8;
+    --yuzi-kt-chat-bg: #BACEE0;
+    --yuzi-kt-chat-bg-sky: #CBD8F4;
+    --yuzi-kt-chat-bg-lilac: #CAC5DD;
+    --yuzi-kt-glass-bg: rgba(255, 255, 255, 0.56);
+    --yuzi-kt-glass-border: rgba(255, 255, 255, 0.72);
+    --yuzi-kt-glass-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    --yuzi-kt-bubble-self: #FEE500;
+    --yuzi-kt-bubble-self-text: #191919;
+    --yuzi-kt-bubble-other: #FFFFFF;
+    --yuzi-kt-bubble-other-text: #191919;
+    --yuzi-kt-bubble-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.07);
+    --yuzi-kt-meta-text: #4F5D6B;
+    --yuzi-kt-unread-num: #F6CF00;
+    --yuzi-kt-date-bg: rgba(25, 25, 25, 0.16);
+    --yuzi-kt-date-text: #FFFFFF;
+    --yuzi-kt-pill-bg: #F2F3F5;
+    --yuzi-kt-pill-text: #5C6269;
+    --yuzi-kt-pill-active-bg: #191919;
+    --yuzi-kt-pill-active-text: #FFFFFF;
+    --yuzi-kt-composer-glass: rgba(255, 255, 255, 0.88);
+    --yuzi-kt-danger: #F25430;
+    --yuzi-kt-safe-top: 52px;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden;
+    color: var(--yuzi-kt-text);
+    background: var(--yuzi-kt-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+
+.yuzi-kt-app[data-yuzi-phone-theme="dark"] {
+    --yuzi-kt-bg: #18181B;
+    --yuzi-kt-bg-grouped: #121214;
+    --yuzi-kt-surface: #222226;
+    --yuzi-kt-surface-elevated: #2A2A2F;
+    --yuzi-kt-text: #F2F3F5;
+    --yuzi-kt-text-secondary: #9EA4AD;
+    --yuzi-kt-text-muted: #727882;
+    --yuzi-kt-separator: rgba(255, 255, 255, 0.08);
+    --yuzi-kt-press: rgba(255, 255, 255, 0.06);
+    --yuzi-kt-tabbar-bg: rgba(24, 24, 27, 0.96);
+    --yuzi-kt-tab-active: #F2F3F5;
+    --yuzi-kt-tab-inactive: #727882;
+    --yuzi-kt-chat-bg: #1B1C20;
+    --yuzi-kt-chat-bg-sky: #1A2230;
+    --yuzi-kt-chat-bg-lilac: #211D2B;
+    --yuzi-kt-glass-bg: rgba(38, 38, 44, 0.72);
+    --yuzi-kt-glass-border: rgba(255, 255, 255, 0.14);
+    --yuzi-kt-glass-shadow: 0 4px 18px rgba(0, 0, 0, 0.32);
+    --yuzi-kt-bubble-self: #FEE500;
+    --yuzi-kt-bubble-self-text: #191919;
+    --yuzi-kt-bubble-other: #2E2F34;
+    --yuzi-kt-bubble-other-text: #F2F3F5;
+    --yuzi-kt-bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --yuzi-kt-meta-text: #8E959F;
+    --yuzi-kt-unread-num: #FEE500;
+    --yuzi-kt-date-bg: rgba(255, 255, 255, 0.12);
+    --yuzi-kt-pill-bg: #2A2A2F;
+    --yuzi-kt-pill-text: #A1A7B0;
+    --yuzi-kt-pill-active-bg: #FEE500;
+    --yuzi-kt-pill-active-text: #191919;
+    --yuzi-kt-composer-glass: rgba(40, 41, 46, 0.92);
+}
+
+:where(.yuzi-kt-app) *,
+:where(.yuzi-kt-app) *::before,
+:where(.yuzi-kt-app) *::after {
+    box-sizing: border-box;
+}
+
+:where(.yuzi-kt-app button) {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+:where(.yuzi-kt-app input, .yuzi-kt-app textarea) {
+    font: inherit;
+    color: inherit;
+}
+
+/* ---------- Viewport & Scene Parallax Transitions ---------- */
+.yuzi-kt-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--yuzi-kt-bg);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.yuzi-kt-scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 40;
+}
+
+.yuzi-kt-scene.is-push-in {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+    animation: yuziKtPushIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-push-out {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+    animation: yuziKtPushOut 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-push-out::after {
+    animation: yuziKtScrimIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-pop-out {
+    z-index: 4;
+    pointer-events: none;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+    animation: yuziKtPopOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-pop-in {
+    z-index: 1;
+    will-change: transform;
+    animation: yuziKtPopIn 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-pop-in::after {
+    animation: yuziKtScrimOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-kt-scene.is-drag-top {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+}
+
+.yuzi-kt-scene.is-drag-under {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.yuzi-kt-scene.is-drag-under::after {
+    opacity: var(--yuzi-kt-drag-scrim, 0.14);
+}
+
+.yuzi-kt-scene.is-drag-settling {
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.yuzi-kt-scene.is-drag-settling::after {
+    transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes yuziKtPushIn {
+    0% { transform: translate3d(100%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziKtPushOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-28%, 0, 0); }
+}
+
+@keyframes yuziKtPopOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes yuziKtPopIn {
+    0% { transform: translate3d(-28%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziKtScrimIn {
+    0% { opacity: 0; }
+    100% { opacity: 0.14; }
+}
+
+@keyframes yuziKtScrimOut {
+    0% { opacity: 0.14; }
+    100% { opacity: 0; }
+}
+
+/* ---------- Main Root Header ---------- */
+.yuzi-kt-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(var(--yuzi-kt-safe-top) + 4px) 16px 10px;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-big-title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.yuzi-kt-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    color: var(--yuzi-kt-text);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.yuzi-kt-icon-btn:active {
+    opacity: 0.55;
+    transform: scale(0.92);
+}
+
+.yuzi-kt-icon-btn svg {
+    inline-size: 21px;
+    block-size: 21px;
+}
+
+/* ---------- Search & Folder Pills ---------- */
+.yuzi-kt-search-wrap {
+    flex: 0 0 auto;
+    padding: 0 16px 8px;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-search-box {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    block-size: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--yuzi-kt-pill-bg);
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-search-box svg {
+    flex: 0 0 15px;
+    inline-size: 15px;
+    block-size: 15px;
+}
+
+.yuzi-kt-search-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 14.5px;
+}
+
+.yuzi-kt-pill-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 2px 16px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-pill-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-kt-pill {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    block-size: 31px;
+    padding: 0 13px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-pill-bg);
+    color: var(--yuzi-kt-pill-text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.yuzi-kt-pill.is-active {
+    background: var(--yuzi-kt-pill-active-bg);
+    color: var(--yuzi-kt-pill-active-text);
+}
+
+.yuzi-kt-pill-count {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-orange-badge);
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 700;
+}
+
+/* ---------- Scroll Body ---------- */
+.yuzi-kt-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-body.is-grouped {
+    background: var(--yuzi-kt-bg-grouped);
+    padding: 10px 16px 28px;
+}
+
+.yuzi-kt-body::-webkit-scrollbar {
+    display: none;
+}
+
+/* ---------- Iconic KakaoTalk Squircle Avatars (border-radius: 40%) ---------- */
+.yuzi-kt-avatar {
+    position: relative;
+    flex: 0 0 50px;
+    inline-size: 50px;
+    block-size: 50px;
+    border-radius: 40%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+}
+
+.yuzi-kt-avatar.is-self {
+    flex: 0 0 58px;
+    inline-size: 58px;
+    block-size: 58px;
+    font-size: 22px;
+}
+
+.yuzi-kt-avatar.is-friend {
+    flex: 0 0 44px;
+    inline-size: 44px;
+    block-size: 44px;
+    font-size: 16px;
+}
+
+.yuzi-kt-avatar.is-msg {
+    flex: 0 0 36px;
+    inline-size: 36px;
+    block-size: 36px;
+    font-size: 14px;
+}
+
+.yuzi-kt-avatar.is-profile {
+    flex: 0 0 92px;
+    inline-size: 92px;
+    block-size: 92px;
+    font-size: 34px;
+    border-radius: 38%;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.24);
+}
+
+.yuzi-kt-avatar img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.yuzi-kt-avatar.is-mosaic {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    place-items: stretch;
+    gap: 2px;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-avatar.is-mosaic.is-two {
+    grid-template-rows: 1fr;
+}
+
+.yuzi-kt-avatar.is-mosaic.is-three > .yuzi-kt-mosaic-cell:first-child {
+    grid-row: 1 / span 2;
+}
+
+.yuzi-kt-mosaic-cell {
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 30%;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 800;
+    overflow: hidden;
+}
+
+.yuzi-kt-mosaic-cell img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+
+/* ---------- Chat Rows & Bidirectional Swipe ---------- */
+.yuzi-kt-swipe-wrap {
+    position: relative;
+    overflow: hidden;
+    background: var(--yuzi-kt-bg);
+}
+
+.yuzi-kt-swipe-left,
+.yuzi-kt-swipe-right {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+    align-items: stretch;
+    z-index: 1;
+}
+
+.yuzi-kt-swipe-left {
+    inset-inline-start: 0;
+}
+
+.yuzi-kt-swipe-right {
+    inset-inline-end: 0;
+}
+
+.yuzi-kt-swipe-btn {
+    inline-size: 72px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+.yuzi-kt-swipe-btn.is-pin {
+    background: #3C1E1E;
+}
+
+.yuzi-kt-swipe-btn.is-mute {
+    background: #8E959F;
+}
+
+.yuzi-kt-swipe-btn.is-delete {
+    background: var(--yuzi-kt-orange-badge);
+}
+
+.yuzi-kt-chat-row {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 68px;
+    padding: 9px 16px;
+    background: var(--yuzi-kt-bg);
+    text-align: start;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.1s ease;
+}
+
+.yuzi-kt-chat-row.is-tapped,
+.yuzi-kt-chat-row:active {
+    background: var(--yuzi-kt-press);
+}
+
+.yuzi-kt-row-main {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.yuzi-kt-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.yuzi-kt-row-title-group {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.yuzi-kt-row-name {
+    min-inline-size: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--yuzi-kt-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-kt-row-count {
+    flex: 0 0 auto;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text-muted);
+}
+
+.yuzi-kt-row-icon {
+    flex: 0 0 13px;
+    inline-size: 13px;
+    block-size: 13px;
+    color: var(--yuzi-kt-text-muted);
+}
+
+.yuzi-kt-row-time {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    color: var(--yuzi-kt-text-muted);
+}
+
+.yuzi-kt-row-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.yuzi-kt-row-preview {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    font-size: 13.5px;
+    color: var(--yuzi-kt-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-kt-unread-pill {
+    flex: 0 0 auto;
+    min-inline-size: 20px;
+    block-size: 20px;
+    padding: 0 6.5px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-orange-badge);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 20px;
+    text-align: center;
+}
+
+/* ---------- Friends Tab ---------- */
+.yuzi-kt-sec-label {
+    padding: 10px 16px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text-muted);
+}
+
+.yuzi-kt-divider {
+    block-size: 0.5px;
+    margin: 4px 16px;
+    background: var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-friend-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    inline-size: 100%;
+    padding: 8px 16px;
+    text-align: start;
+}
+
+.yuzi-kt-friend-row:active {
+    background: var(--yuzi-kt-press);
+}
+
+.yuzi-kt-music-pill {
+    flex: 0 0 auto;
+    max-inline-size: 126px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid #35C759;
+    color: var(--yuzi-kt-text);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-kt-music-pill span {
+    color: #35C759;
+}
+
+/* ---------- OpenChat & Shopping & More (KakaoPay) ---------- */
+.yuzi-kt-open-cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    padding: 4px 16px 14px;
+}
+
+.yuzi-kt-open-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 14px 8px;
+    border-radius: 14px;
+    border: 1px solid var(--yuzi-kt-separator);
+    background: var(--yuzi-kt-surface);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-open-icon {
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    font-size: 18px;
+}
+
+.yuzi-kt-pay-banner {
+    margin: 4px 16px 14px;
+    padding: 15px 16px;
+    border-radius: 16px;
+    background: var(--yuzi-kt-yellow);
+    color: #191919;
+    box-shadow: 0 4px 14px rgba(254, 229, 0, 0.25);
+}
+
+.yuzi-kt-pay-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-end: 10px;
+}
+
+.yuzi-kt-pay-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: -0.3px;
+}
+
+.yuzi-kt-pay-bal {
+    font-size: 20px;
+    font-weight: 900;
+}
+
+.yuzi-kt-pay-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid rgba(25, 25, 25, 0.12);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.yuzi-kt-more-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px 8px;
+    padding: 10px 14px 20px;
+}
+
+.yuzi-kt-more-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-more-tile svg {
+    inline-size: 24px;
+    block-size: 24px;
+}
+
+/* ---------- 5-Tab Bottom Bar (Exact Official KakaoTalk Order, Above Home Indicator) ---------- */
+.yuzi-kt-tabbar {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 8px 4px 22px;
+    background: var(--yuzi-kt-tabbar-bg);
+    border-block-start: 0.5px solid var(--yuzi-kt-separator);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.yuzi-kt-tab-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--yuzi-kt-tab-inactive);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.yuzi-kt-tab-btn.is-active {
+    color: var(--yuzi-kt-tab-active);
+    font-weight: 800;
+}
+
+.yuzi-kt-tab-icon-wrap {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 26px;
+    block-size: 24px;
+}
+
+.yuzi-kt-tab-icon-wrap svg {
+    inline-size: 23px;
+    block-size: 23px;
+}
+
+.yuzi-kt-tab-badge {
+    position: absolute;
+    inset-block-start: -4px;
+    inset-inline-end: -10px;
+    min-inline-size: 17px;
+    block-size: 17px;
+    padding: 0 4.5px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-orange-badge);
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 17px;
+    text-align: center;
+}
+
+/* ---------- Chat Room (iOS 26 Liquid Glass Header + #BACEE0 Canvas + Floating Glass Input!) ---------- */
+.yuzi-kt-chat-canvas {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--yuzi-kt-chat-bg);
+}
+
+.yuzi-kt-chat-canvas.is-bg-sky {
+    background: var(--yuzi-kt-chat-bg-sky);
+}
+
+.yuzi-kt-chat-canvas.is-bg-lilac {
+    background: var(--yuzi-kt-chat-bg-lilac);
+}
+
+.yuzi-kt-chat-custom-bg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.yuzi-kt-chat-header {
+    position: relative;
+    z-index: 8;
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: calc(var(--yuzi-kt-safe-top) + 4px) 12px 8px;
+}
+
+.yuzi-kt-glass-circle {
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--yuzi-kt-glass-bg);
+    border: 0.8px solid var(--yuzi-kt-glass-border);
+    box-shadow: var(--yuzi-kt-glass-shadow);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-glass-circle svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-kt-chat-title-wrap {
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-align: center;
+}
+
+.yuzi-kt-chat-title {
+    min-inline-size: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--yuzi-kt-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-kt-chat-count {
+    flex: 0 0 auto;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--yuzi-kt-meta-text);
+}
+
+.yuzi-kt-glass-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    block-size: 36px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-glass-bg);
+    border: 0.8px solid var(--yuzi-kt-glass-border);
+    box-shadow: var(--yuzi-kt-glass-shadow);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+.yuzi-kt-glass-pill-btn {
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-glass-pill-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+/* ---------- Message Stream & Signature Yellow Unread `1` ---------- */
+.yuzi-kt-stream {
+    position: relative;
+    z-index: 2;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 6px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    scrollbar-width: none;
+}
+
+.yuzi-kt-stream::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-kt-date-pill {
+    align-self: center;
+    margin: 4px 0 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-date-bg);
+    color: var(--yuzi-kt-date-text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.yuzi-kt-msg-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    max-inline-size: 100%;
+}
+
+.yuzi-kt-msg-row.is-self {
+    justify-content: flex-end;
+}
+
+.yuzi-kt-msg-row.is-cont {
+    margin-block-start: -4px;
+}
+
+.yuzi-kt-avatar-col {
+    flex: 0 0 36px;
+    inline-size: 36px;
+}
+
+.yuzi-kt-msg-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-inline-size: 80%;
+    min-inline-size: 0;
+}
+
+.yuzi-kt-msg-row.is-self .yuzi-kt-msg-col {
+    align-items: flex-end;
+    max-inline-size: 84%;
+}
+
+.yuzi-kt-sender-name {
+    margin: 0 0 4px 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text);
+    opacity: 0.84;
+}
+
+.yuzi-kt-bubble-line {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    max-inline-size: 100%;
+}
+
+.yuzi-kt-msg-row.is-self .yuzi-kt-bubble-line {
+    flex-direction: row-reverse;
+}
+
+.yuzi-kt-bubble {
+    position: relative;
+    padding: 8px 12px;
+    border-radius: 15px;
+    background: var(--yuzi-kt-bubble-other);
+    color: var(--yuzi-kt-bubble-other-text);
+    box-shadow: var(--yuzi-kt-bubble-shadow);
+    font-size: 14.5px;
+    line-height: 1.4;
+    word-break: break-word;
+    user-select: text;
+}
+
+.yuzi-kt-msg-row.is-self .yuzi-kt-bubble {
+    background: var(--yuzi-kt-bubble-self);
+    color: var(--yuzi-kt-bubble-self-text);
+}
+
+/* Signature KakaoTalk TOP-CORNER speech tails (exact match to App Store kt-us-0 & kt-us-1!) */
+.yuzi-kt-msg-row.is-first:not(.is-self) .yuzi-kt-bubble {
+    border-top-left-radius: 4px;
+}
+
+.yuzi-kt-msg-row.is-first.is-self .yuzi-kt-bubble {
+    border-top-right-radius: 4px;
+}
+
+.yuzi-kt-tail {
+    position: absolute;
+    inset-block-start: 0;
+    inline-size: 9px;
+    block-size: 12px;
+    pointer-events: none;
+}
+
+.yuzi-kt-msg-row:not(.is-self) .yuzi-kt-tail {
+    inset-inline-start: -5px;
+    color: var(--yuzi-kt-bubble-other);
+}
+
+.yuzi-kt-msg-row.is-self .yuzi-kt-tail {
+    inset-inline-end: -5px;
+    color: var(--yuzi-kt-bubble-self);
+}
+
+/* Outside Bubble Metadata: Signature Kakao Yellow `1` Unread Counter + Time */
+.yuzi-kt-meta-col {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 1px;
+    padding-block-end: 1px;
+}
+
+.yuzi-kt-msg-row.is-self .yuzi-kt-meta-col {
+    align-items: flex-end;
+    text-align: end;
+}
+
+.yuzi-kt-unread-num {
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--yuzi-kt-unread-num);
+    text-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-kt-time {
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.15;
+    color: var(--yuzi-kt-meta-text);
+    white-space: nowrap;
+}
+
+/* Quoted reply inside Kakao bubble */
+.yuzi-kt-inline-quote {
+    margin-block-end: 6px;
+    padding-block-end: 6px;
+    border-block-end: 1px solid rgba(25, 25, 25, 0.12);
+    font-size: 12px;
+}
+
+.yuzi-kt-inline-quote-title {
+    font-weight: 700;
+    margin-block-end: 1px;
+}
+
+.yuzi-kt-inline-quote-body {
+    opacity: 0.72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Voice Talk Bubble */
+.yuzi-kt-voice-bubble {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 158px;
+}
+
+.yuzi-kt-voice-play {
+    flex: 0 0 28px;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 50%;
+    background: rgba(25, 25, 25, 0.1);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-kt-voice-play svg {
+    inline-size: 14px;
+    block-size: 14px;
+}
+
+.yuzi-kt-voice-transcript {
+    margin-block-start: 6px;
+    padding-block-start: 5px;
+    border-block-start: 1px solid rgba(25, 25, 25, 0.1);
+    font-size: 12.5px;
+    opacity: 0.85;
+}
+
+/* KakaoPay Transfer Card in Chat */
+.yuzi-kt-pay-msg {
+    min-inline-size: 214px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-kt-surface);
+    color: var(--yuzi-kt-text);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.yuzi-kt-pay-msg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    background: var(--yuzi-kt-yellow);
+    color: #191919;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.yuzi-kt-pay-msg-body {
+    padding: 11px 12px;
+}
+
+.yuzi-kt-pay-msg-amount {
+    font-size: 19px;
+    font-weight: 900;
+    margin-block-end: 2px;
+}
+
+.yuzi-kt-pay-msg-note {
+    font-size: 12.5px;
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-pay-msg-actions {
+    display: flex;
+    gap: 7px;
+    margin-block-start: 9px;
+}
+
+.yuzi-kt-pay-msg-btn {
+    flex: 1 1 0;
+    block-size: 30px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 800;
+    background: var(--yuzi-kt-pill-bg);
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-pay-msg-btn.is-primary {
+    background: var(--yuzi-kt-yellow);
+    color: #191919;
+}
+
+/* Large Frameless Kakao Emoticon (Exact match to kt-us-1.jpg!) */
+.yuzi-kt-emoticon-svg {
+    inline-size: 118px;
+    block-size: 118px;
+    display: block;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.12));
+}
+
+/* Reaction Pills Below Bubble (Exact match to kt-us-3.jpg!) */
+.yuzi-kt-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-block-start: 5px;
+}
+
+.yuzi-kt-react-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-glass-bg);
+    border: 0.6px solid var(--yuzi-kt-glass-border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--yuzi-kt-text);
+}
+
+/* ---------- iOS 26 Floating Glass Bottom Input Capsule (Exact match to kt-us-1 & kt-us-3!) ---------- */
+.yuzi-kt-reply-bar {
+    position: relative;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 12px 6px;
+    padding: 7px 12px;
+    border-radius: 12px;
+    background: var(--yuzi-kt-composer-glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    font-size: 12.5px;
+}
+
+.yuzi-kt-composer-wrap {
+    position: relative;
+    z-index: 6;
+    flex: 0 0 auto;
+    padding: 4px 12px 22px;
+}
+
+.yuzi-kt-composer-capsule {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    min-block-size: 42px;
+    padding: 5px 6px 5px 6px;
+    border-radius: 22px;
+    background: var(--yuzi-kt-composer-glass);
+    border: 0.8px solid var(--yuzi-kt-glass-border);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.1);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.yuzi-kt-cap-btn {
+    flex: 0 0 32px;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-cap-btn svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-kt-cap-btn.is-plus {
+    background: var(--yuzi-kt-pill-bg);
+}
+
+.yuzi-kt-cap-btn.is-sharp {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-send-btn {
+    flex: 0 0 32px;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    background: var(--yuzi-kt-yellow);
+    color: #191919;
+    display: grid;
+    place-items: center;
+    animation: yuziKtSendPop 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.yuzi-kt-send-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+@keyframes yuziKtSendPop {
+    0% { transform: scale(0.75); opacity: 0.6; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.yuzi-kt-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    max-block-size: 92px;
+    border: 0;
+    outline: 0;
+    resize: none;
+    background: transparent;
+    padding: 5px 4px;
+    font-size: 15px;
+    line-height: 1.35;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-input::placeholder {
+    color: var(--yuzi-kt-text-muted);
+}
+
+/* ---------- Emoticon & Attachment Drawer (Exact match to kt-us-1.jpg!) ---------- */
+.yuzi-kt-drawer {
+    position: relative;
+    z-index: 6;
+    flex: 0 0 auto;
+    padding: 10px 14px 24px;
+    border-radius: 20px 20px 0 0;
+    background: var(--yuzi-kt-surface);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.1);
+    animation: yuziKtDrawerUp 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes yuziKtDrawerUp {
+    0% { transform: translate3d(0, 22px, 0); opacity: 0.6; }
+    100% { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+.yuzi-kt-drawer-grabber {
+    inline-size: 36px;
+    block-size: 4px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-separator);
+    margin: 0 auto 10px;
+}
+
+.yuzi-kt-emo-seg {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-pill-bg);
+    margin: 0 auto 10px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.yuzi-kt-emo-seg-item {
+    padding: 4px 14px;
+    border-radius: 999px;
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-emo-seg-item.is-active {
+    background: var(--yuzi-kt-surface);
+    color: var(--yuzi-kt-text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.yuzi-kt-emo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.yuzi-kt-emo-btn {
+    aspect-ratio: 1 / 1;
+    border-radius: 14px;
+    padding: 5px;
+    background: var(--yuzi-kt-pill-bg);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-kt-emo-btn:active {
+    transform: scale(0.92);
+}
+
+.yuzi-kt-emo-btn svg {
+    inline-size: 100%;
+    block-size: 100%;
+}
+
+.yuzi-kt-attach-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px 8px;
+}
+
+.yuzi-kt-attach-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-attach-circle {
+    inline-size: 48px;
+    block-size: 48px;
+    border-radius: 18px;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+}
+
+.yuzi-kt-attach-circle svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+/* ---------- Full-Screen KakaoTalk Profile Card (Slide-Up!) ---------- */
+.yuzi-kt-profile-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    color: #FFFFFF;
+    background: linear-gradient(160deg, #2B3A55 0%, #4E6E81 55%, #86A8C5 100%);
+    background-size: cover;
+    background-position: center;
+    animation: yuziKtProfileUp 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yuzi-kt-profile-sheet::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.08) 42%, rgba(0, 0, 0, 0.62) 100%);
+    pointer-events: none;
+}
+
+@keyframes yuziKtProfileUp {
+    0% { transform: translate3d(0, 100%, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+.yuzi-kt-profile-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(var(--yuzi-kt-safe-top) + 6px) 16px 8px;
+}
+
+.yuzi-kt-profile-bottom {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 20px 28px;
+    text-align: center;
+}
+
+.yuzi-kt-profile-music {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.34);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 12px;
+    font-weight: 600;
+    margin-block-end: 18px;
+}
+
+.yuzi-kt-profile-name {
+    margin: 12px 0 4px;
+    font-size: 21px;
+    font-weight: 800;
+}
+
+.yuzi-kt-profile-status {
+    margin: 0 0 22px;
+    font-size: 13.5px;
+    opacity: 0.88;
+}
+
+.yuzi-kt-profile-actions {
+    inline-size: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding-block-start: 16px;
+    border-block-start: 0.8px solid rgba(255, 255, 255, 0.24);
+}
+
+.yuzi-kt-profile-act {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #FFFFFF;
+}
+
+.yuzi-kt-profile-act svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+/* ---------- Room Settings / Sub Pages & Overlays ---------- */
+.yuzi-kt-sub-header {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) 56px;
+    align-items: center;
+    padding: calc(var(--yuzi-kt-safe-top) + 4px) 10px 10px;
+    background: var(--yuzi-kt-bg-grouped);
+    border-block-end: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-sub-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    text-align: center;
+}
+
+.yuzi-kt-card-group {
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-kt-surface);
+    margin-block-end: 14px;
+}
+
+.yuzi-kt-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 48px;
+    padding: 10px 15px;
+    text-align: start;
+    font-size: 15px;
+    color: var(--yuzi-kt-text);
+}
+
+.yuzi-kt-cell + .yuzi-kt-cell::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 15px;
+    inset-inline-end: 0;
+    block-size: 0.5px;
+    background: var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-cell-label {
+    flex: 1 1 auto;
+}
+
+.yuzi-kt-cell-label.is-danger {
+    color: var(--yuzi-kt-danger);
+}
+
+.yuzi-kt-cell-val {
+    font-size: 13.5px;
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-switch {
+    position: relative;
+    flex: 0 0 46px;
+    inline-size: 46px;
+    block-size: 27px;
+}
+
+.yuzi-kt-switch input {
+    position: absolute;
+    opacity: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    cursor: pointer;
+}
+
+.yuzi-kt-switch-track {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.3);
+    transition: background-color 0.2s ease;
+}
+
+.yuzi-kt-switch-track::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 23px;
+    block-size: 23px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yuzi-kt-switch input:checked + .yuzi-kt-switch-track {
+    background: var(--yuzi-kt-yellow);
+}
+
+.yuzi-kt-switch input:checked + .yuzi-kt-switch-track::after {
+    transform: translateX(19px);
+}
+
+/* Overlays, Context Menu, Sheets, Dialogs, Toast */
+.yuzi-kt-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    gap: 10px;
+}
+
+.yuzi-kt-react-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--yuzi-kt-surface-elevated);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
+}
+
+.yuzi-kt-react-btn {
+    inline-size: 38px;
+    block-size: 38px;
+    border-radius: 50%;
+    font-size: 22px;
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-kt-ctx-menu {
+    inline-size: 226px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-kt-surface-elevated);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
+.yuzi-kt-ctx-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    block-size: 44px;
+    padding: 0 16px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text);
+    border-block-end: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-ctx-item:last-child {
+    border-block-end: 0;
+}
+
+.yuzi-kt-ctx-item.is-danger {
+    color: var(--yuzi-kt-danger);
+}
+
+.yuzi-kt-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 70;
+    background: rgba(0, 0, 0, 0.42);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 10px 10px 24px;
+    gap: 8px;
+}
+
+.yuzi-kt-sheet-card {
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-kt-surface-elevated);
+}
+
+.yuzi-kt-sheet-title {
+    padding: 12px 16px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--yuzi-kt-text-secondary);
+    text-align: center;
+    border-block-end: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-sheet-btn {
+    display: block;
+    inline-size: 100%;
+    block-size: 48px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--yuzi-kt-text);
+    text-align: center;
+    border-block-end: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-sheet-btn:last-child {
+    border-block-end: 0;
+}
+
+.yuzi-kt-sheet-btn.is-danger {
+    color: var(--yuzi-kt-danger);
+}
+
+.yuzi-kt-dialog-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 72;
+    background: rgba(0, 0, 0, 0.46);
+    display: grid;
+    place-items: center;
+    padding: 22px;
+}
+
+.yuzi-kt-dialog {
+    inline-size: 100%;
+    max-inline-size: 306px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--yuzi-kt-surface-elevated);
+}
+
+.yuzi-kt-dialog-body {
+    padding: 18px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.yuzi-kt-dialog-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    text-align: center;
+}
+
+.yuzi-kt-dialog-input {
+    inline-size: 100%;
+    block-size: 38px;
+    padding: 0 11px;
+    border-radius: 9px;
+    border: 1px solid var(--yuzi-kt-separator);
+    background: var(--yuzi-kt-pill-bg);
+    font-size: 14.5px;
+    outline: 0;
+}
+
+.yuzi-kt-dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    border-block-start: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-dialog-btn {
+    block-size: 44px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--yuzi-kt-text-secondary);
+}
+
+.yuzi-kt-dialog-btn + .yuzi-kt-dialog-btn {
+    border-inline-start: 0.5px solid var(--yuzi-kt-separator);
+}
+
+.yuzi-kt-dialog-btn.is-primary {
+    color: var(--yuzi-kt-text);
+    background: var(--yuzi-kt-yellow);
+}
+
+.yuzi-kt-dialog-btn.is-danger {
+    color: var(--yuzi-kt-danger);
+}
+
+.yuzi-kt-library-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    max-block-size: 220px;
+    overflow-y: auto;
+}
+
+.yuzi-kt-library-item {
+    aspect-ratio: 1 / 1;
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--yuzi-kt-pill-bg);
+}
+
+.yuzi-kt-library-item img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+
+.yuzi-kt-toast {
+    position: absolute;
+    inset-inline: 24px;
+    inset-block-end: 88px;
+    z-index: 80;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: rgba(25, 25, 25, 0.9);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    pointer-events: none;
+}
+
+.yuzi-kt-empty {
+    padding: 48px 24px;
+    text-align: center;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--yuzi-kt-text-secondary);
+    white-space: pre-line;
+}
+
+.yuzi-phone-shell:has(.yuzi-kt-app[data-kt-cover-open="1"]) .yuzi-phone-status-bar {
+    color: #FFFFFF;
+}

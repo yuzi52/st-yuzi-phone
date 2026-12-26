@@ -1,0 +1,1050 @@
+/* =====================================================================
+   Multi-Platform Chat UX Extensions
+   - Fullscreen Voice / Video Call Overlay (WeChat / LINE / WhatsApp / KakaoTalk)
+   - Shared Social Feed (WeChat Moments / LINE VOOM / WhatsApp Status)
+   - Unified Bookmarks / LINE Keep Notes / KakaoTalk Gift Card / WhatsApp Location Card
+   - LINE Theme Presets & In-Chat Search Bar
+   ===================================================================== */
+
+/* ---------- Fullscreen Voice & Video Call Overlay ---------- */
+.yuzi-ux-call-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 95;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 46px 20px 28px;
+    color: #FFFFFF;
+    background: linear-gradient(165deg, #1E242B 0%, #101419 100%);
+    animation: yuziUxFadeIn 0.22s ease;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.yuzi-ux-call-overlay.is-closing {
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.yuzi-ux-call-overlay.is-wechat {
+    background: radial-gradient(circle at 50% 22%, #2B333C 0%, #15181C 72%);
+}
+
+.yuzi-ux-call-overlay.is-line {
+    background: linear-gradient(165deg, #0A3820 0%, #091E16 100%);
+}
+
+.yuzi-ux-call-overlay.is-whatsapp {
+    background: radial-gradient(circle at 50% 18%, #133B34 0%, #0B141A 75%);
+}
+
+.yuzi-ux-call-overlay.is-kakaotalk {
+    background: linear-gradient(165deg, #2C2719 0%, #181715 100%);
+}
+
+.yuzi-ux-call-top {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.yuzi-ux-call-badge {
+    font-size: 12px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(8px);
+}
+
+.yuzi-ux-call-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-top: 24px;
+    transition: margin 0.25s ease;
+}
+
+.yuzi-ux-call-hero.is-connected {
+    margin-top: 8px;
+}
+
+.yuzi-ux-call-avatar-ring {
+    inline-size: 92px;
+    block-size: 92px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.16);
+    transition: inline-size 0.25s ease, block-size 0.25s ease;
+}
+
+.yuzi-ux-call-avatar-ring.is-compact {
+    inline-size: 62px;
+    block-size: 62px;
+}
+
+.yuzi-ux-call-avatar-ring.is-ringing {
+    animation: yuziUxPulseRing 1.5s infinite ease-out;
+}
+
+.yuzi-ux-call-avatar-ring > * {
+    inline-size: 100% !important;
+    block-size: 100% !important;
+    border-radius: 50% !important;
+}
+
+.yuzi-ux-call-avatar-fallback {
+    inline-size: 100%;
+    block-size: 100%;
+    display: grid;
+    place-items: center;
+    font-size: 30px;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.yuzi-ux-call-name {
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+}
+
+.yuzi-ux-call-status {
+    font-size: 13.5px;
+    color: rgba(255, 255, 255, 0.78);
+    font-variant-numeric: tabular-nums;
+}
+
+.yuzi-ux-call-cam-note {
+    font-size: 12px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 6px 12px;
+    max-inline-size: 92%;
+    text-align: center;
+}
+
+.yuzi-ux-call-subtitles {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    margin: 12px 0 8px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.yuzi-ux-call-line {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+
+.yuzi-ux-call-line.is-self {
+    align-items: flex-end;
+}
+
+.yuzi-ux-call-line-who {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.58);
+}
+
+.yuzi-ux-call-line-text {
+    display: inline-block;
+    max-inline-size: 88%;
+    padding: 7px 11px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+}
+
+.yuzi-ux-call-line.is-self .yuzi-ux-call-line-text {
+    background: rgba(7, 193, 96, 0.38);
+}
+
+.yuzi-ux-call-speak-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.yuzi-ux-call-speak-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding: 9px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    font-size: 14px;
+    outline: none;
+}
+
+.yuzi-ux-call-speak-input::placeholder {
+    color: rgba(255, 255, 255, 0.52);
+}
+
+.yuzi-ux-call-speak-send {
+    flex: 0 0 auto;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: none;
+    background: #07C160;
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.yuzi-ux-call-controls {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding-top: 4px;
+}
+
+.yuzi-ux-call-ctrl {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.9);
+    cursor: pointer;
+}
+
+.yuzi-ux-call-ctrl-circle {
+    inline-size: 56px;
+    block-size: 56px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+    background: rgba(255, 255, 255, 0.16);
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.yuzi-ux-call-ctrl.is-active .yuzi-ux-call-ctrl-circle {
+    background: #FFFFFF;
+    color: #111827;
+}
+
+.yuzi-ux-call-ctrl.is-hangup .yuzi-ux-call-ctrl-circle {
+    background: #FA5151;
+    color: #FFFFFF;
+    transform: rotate(135deg);
+}
+
+.yuzi-ux-call-ctrl-label {
+    font-size: 12px;
+}
+
+/* Call Summary Bubble (clickable to view transcript) */
+.yuzi-ux-call-bubble {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 13px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #191919;
+    font-size: 13.5px;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.yuzi-ux-call-bubble.is-missed {
+    color: #D93025;
+}
+
+/* ---------- Generic Modal Backdrop & Settings / Transcript / Compose ---------- */
+.yuzi-ux-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 98;
+    background: rgba(0, 0, 0, 0.52);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    box-sizing: border-box;
+    animation: yuziUxFadeIn 0.16s ease;
+}
+
+.yuzi-ux-modal-card {
+    inline-size: 100%;
+    max-inline-size: 340px;
+    max-block-size: 82%;
+    overflow-y: auto;
+    border-radius: 16px;
+    background: #FFFFFF;
+    color: #191919;
+    padding: 16px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    box-sizing: border-box;
+}
+
+.yuzi-ux-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.yuzi-ux-modal-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.yuzi-ux-modal-sub {
+    font-size: 12px;
+    color: #6B7280;
+    margin-bottom: 10px;
+}
+
+.yuzi-ux-modal-close {
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 50%;
+    border: none;
+    background: #F3F4F6;
+    color: #374151;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.yuzi-ux-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.yuzi-ux-input,
+.yuzi-ux-textarea {
+    inline-size: 100%;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid #D1D5DB;
+    background: #F9FAFB;
+    color: #111827;
+    font-size: 13.5px;
+    box-sizing: border-box;
+    font-family: inherit;
+    outline: none;
+}
+
+.yuzi-ux-input:focus,
+.yuzi-ux-textarea:focus {
+    border-color: #07C160;
+    background: #FFFFFF;
+}
+
+.yuzi-ux-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #F7F8FA;
+}
+
+.yuzi-ux-setting-info {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.yuzi-ux-setting-label {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #111827;
+}
+
+.yuzi-ux-setting-hint {
+    font-size: 11px;
+    line-height: 1.35;
+    color: #6B7280;
+    margin-top: 2px;
+}
+
+.yuzi-ux-checkbox {
+    inline-size: 18px;
+    block-size: 18px;
+    accent-color: #07C160;
+    flex: 0 0 auto;
+    cursor: pointer;
+}
+
+.yuzi-ux-num-input {
+    inline-size: 66px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid #D1D5DB;
+    background: #FFFFFF;
+    color: #111827;
+    font-size: 13.5px;
+    text-align: center;
+    flex: 0 0 auto;
+}
+
+.yuzi-ux-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.yuzi-ux-btn {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: none;
+    background: #EEF0F3;
+    color: #1F2937;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.yuzi-ux-btn.is-primary {
+    background: #07C160;
+    color: #FFFFFF;
+}
+
+.yuzi-ux-transcript-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-block-size: 320px;
+    overflow-y: auto;
+}
+
+.yuzi-ux-transcript-item {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #F3F4F6;
+}
+
+.yuzi-ux-transcript-item.is-self {
+    background: #E8F8EE;
+}
+
+.yuzi-ux-transcript-who {
+    font-size: 11px;
+    color: #6B7280;
+    margin-bottom: 2px;
+}
+
+.yuzi-ux-transcript-txt {
+    font-size: 13.5px;
+    color: #111827;
+    line-height: 1.45;
+}
+
+.yuzi-ux-empty-tip {
+    padding: 24px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: #6B7280;
+    line-height: 1.5;
+}
+
+/* ---------- Shared Social Feed (Moments / VOOM / Status) ---------- */
+.yuzi-ux-feed-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 24px;
+}
+
+.yuzi-ux-feed-disabled {
+    padding: 28px 16px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: #6B7280;
+    font-size: 13.5px;
+}
+
+.yuzi-ux-feed-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.yuzi-ux-chip-btn {
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    background: #FFFFFF;
+    color: #1F2937;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.yuzi-ux-chip-btn.is-accent {
+    background: #07C160;
+    border-color: #07C160;
+    color: #FFFFFF;
+}
+
+.yuzi-ux-post-card {
+    display: flex;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: #FFFFFF;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    color: #191919;
+}
+
+.yuzi-ux-post-avatar {
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #576B95, #3B82F6);
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+}
+
+.yuzi-ux-post-card.is-line .yuzi-ux-post-avatar {
+    border-radius: 50%;
+    background: linear-gradient(135deg, #06C755, #00B900);
+}
+
+.yuzi-ux-post-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.yuzi-ux-post-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.yuzi-ux-post-author {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #576B95;
+}
+
+.yuzi-ux-post-time {
+    font-size: 11px;
+    color: #9CA3AF;
+}
+
+.yuzi-ux-post-text {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #191919;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.yuzi-ux-post-photo-card {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #F3F6FA 0%, #E7EEF8 100%);
+    color: #374151;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.yuzi-ux-post-loc {
+    font-size: 11.5px;
+    color: #576B95;
+}
+
+.yuzi-ux-post-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 2px;
+}
+
+.yuzi-ux-post-act {
+    background: none;
+    border: none;
+    padding: 2px 4px;
+    font-size: 12px;
+    color: #6B7280;
+    cursor: pointer;
+}
+
+.yuzi-ux-post-act.is-liked {
+    color: #E11D48;
+    font-weight: 600;
+}
+
+.yuzi-ux-post-act.is-danger {
+    color: #DC2626;
+    margin-left: auto;
+}
+
+.yuzi-ux-post-social-box {
+    background: #F7F7F7;
+    border-radius: 6px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.yuzi-ux-post-likes-line {
+    color: #576B95;
+    font-weight: 500;
+}
+
+.yuzi-ux-post-cmt-who {
+    color: #576B95;
+    font-weight: 600;
+}
+
+.yuzi-ux-post-cmt-form {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+/* ---------- Unified Bookmarks / Keep / Notifications / Gift Cards / Location Cards ---------- */
+.yuzi-ux-list-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+}
+
+.yuzi-ux-bookmark-item {
+    background: #FFFFFF;
+    border-radius: 10px;
+    padding: 11px 12px;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    text-align: left;
+    cursor: pointer;
+    color: #191919;
+}
+
+.yuzi-ux-bookmark-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: #6B7280;
+}
+
+.yuzi-ux-bookmark-text {
+    font-size: 14px;
+    line-height: 1.45;
+    color: #191919;
+    word-break: break-word;
+}
+
+/* WhatsApp Authentic Location Card */
+.yuzi-wa-location-card {
+    inline-size: 218px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #FFFFFF;
+    color: #111B21;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+}
+
+.yuzi-wa-location-map {
+    block-size: 86px;
+    background:
+        linear-gradient(90deg, transparent 34%, rgba(255, 255, 255, 0.72) 34%, rgba(255, 255, 255, 0.72) 38%, transparent 38%),
+        linear-gradient(0deg, transparent 48%, rgba(255, 255, 255, 0.78) 48%, rgba(255, 255, 255, 0.78) 54%, transparent 54%),
+        linear-gradient(135deg, #D5EAD8 0%, #E7F2E8 48%, #CFE3F5 100%);
+    display: grid;
+    place-items: center;
+    color: #00A884;
+}
+
+.yuzi-wa-location-map svg {
+    inline-size: 28px;
+    block-size: 28px;
+}
+
+.yuzi-wa-location-info {
+    padding: 8px 10px;
+}
+
+.yuzi-wa-location-name {
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.yuzi-wa-location-sub {
+    font-size: 11px;
+    color: #667781;
+    margin-top: 2px;
+}
+
+/* KakaoTalk Gift Voucher Card (선물하기) */
+.yuzi-kt-gift-card {
+    inline-size: 214px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #FFFFFF;
+    color: #191919;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    text-align: left;
+}
+
+.yuzi-kt-gift-banner {
+    padding: 14px 12px;
+    background: linear-gradient(135deg, #FFE866 0%, #FEE500 100%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.yuzi-kt-gift-emoji {
+    font-size: 28px;
+    line-height: 1;
+}
+
+.yuzi-kt-gift-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #191919;
+}
+
+.yuzi-kt-gift-brand {
+    font-size: 11px;
+    color: rgba(25, 25, 25, 0.68);
+    margin-top: 2px;
+}
+
+.yuzi-kt-gift-body {
+    padding: 10px 12px;
+    font-size: 12.5px;
+    color: #374151;
+    line-height: 1.4;
+}
+
+/* KakaoTalk In-Chat # Search Bar */
+.yuzi-kt-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: rgba(255, 255, 255, 0.92);
+    border-bottom: 0.5px solid rgba(0, 0, 0, 0.08);
+}
+
+.yuzi-kt-search-bar input {
+    flex: 1 1 auto;
+    border: none;
+    background: #F3F4F6;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 13px;
+    outline: none;
+}
+
+.yuzi-kt-search-hit {
+    outline: 2px solid #F59E0B;
+    border-radius: 14px;
+}
+
+/* LINE Theme Presets */
+.yuzi-ln-app.is-theme-sakura .yuzi-ln-chat-room {
+    --yuzi-ln-chat-bg: #F6DCE6;
+    --yuzi-ln-bubble-self: #FFD4E5;
+    --yuzi-ln-green: #E85A8F;
+}
+
+.yuzi-ln-app.is-theme-clean .yuzi-ln-chat-room {
+    --yuzi-ln-chat-bg: #F2F3F5;
+    --yuzi-ln-bubble-self: #C8F4A6;
+}
+
+.yuzi-ln-app.is-theme-night .yuzi-ln-chat-room {
+    --yuzi-ln-chat-bg: #131A24;
+    --yuzi-ln-bubble-self: #1F6F3D;
+    --yuzi-ln-bubble-self-text: #F5F7FA;
+    --yuzi-ln-bubble-other: #222B37;
+    --yuzi-ln-text: #F5F7FA;
+}
+
+/* KakaoTalk & LINE unread / receipt polish */
+.yuzi-wa-ticks.is-gray {
+    color: #8696A0 !important;
+}
+
+@keyframes yuziUxFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes yuziUxPulseRing {
+    0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.42); }
+    70% { box-shadow: 0 0 0 18px rgba(255, 255, 255, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+
+/* Shared AI Image Generation Button (Chat bubbles + Social feeds) */
+.yuzi-ux-imggen-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #2563EB, #7C3AED);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    transition: transform 0.14s ease, opacity 0.14s ease;
+    white-space: nowrap;
+}
+
+.yuzi-ux-imggen-btn:active {
+    transform: scale(0.95);
+}
+
+.yuzi-ux-imggen-btn.is-regen {
+    background: rgba(17, 24, 39, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.yuzi-ux-imggen-btn.is-loading,
+.yuzi-ux-imggen-btn:disabled {
+    opacity: 0.72;
+    cursor: progress;
+}
+
+/* Social Feed Photo & On-Demand AI Generation */
+.yuzi-ux-post-photo-wrap {
+    position: relative;
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.yuzi-ux-post-photo-wrap.has-image {
+    inline-size: 100%;
+    max-inline-size: 240px;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.yuzi-ux-post-photo-img {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 240px;
+    object-fit: cover;
+    border-radius: 10px;
+    cursor: zoom-in;
+}
+
+.yuzi-ux-post-photo-wrap.has-image .yuzi-ux-imggen-btn {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+}
+
+.yuzi-ux-lightbox {
+    position: absolute;
+    inset: 0;
+    z-index: 120;
+    background: rgba(0, 0, 0, 0.88);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    cursor: zoom-out;
+}
+
+.yuzi-ux-lightbox-img {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+    border-radius: 10px;
+    object-fit: contain;
+}
+
+/* Chat image card wrapper with corner AI button */
+.yuzi-ux-media-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.yuzi-ux-media-wrap.has-image .yuzi-ux-imggen-btn {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    z-index: 2;
+}
+
+.yuzi-ux-media-wrap.has-image .yuzi-wx-media-card,
+.yuzi-ux-media-wrap.has-image .yuzi-ln-media-card,
+.yuzi-ux-media-wrap.has-image .yuzi-kt-media-card {
+    min-inline-size: 176px;
+}
+
+.yuzi-ux-media-wrap img {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: 230px;
+    border-radius: 10px;
+    object-fit: cover;
+    cursor: zoom-in;
+}
+
+/* KakaoTalk Photo / Video Card */
+.yuzi-kt-media-card {
+    max-inline-size: 210px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #FFFFFF;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: #191919;
+    font-size: 12.5px;
+}
+
+.yuzi-kt-media-card.has-image {
+    padding: 0;
+}
+
+.yuzi-kt-media-card img {
+    display: block;
+    inline-size: 100%;
+    max-block-size: 220px;
+    object-fit: cover;
+    cursor: zoom-in;
+}
+
+/* Voice synthesizing pulse indicator */
+.is-voice-loading {
+    opacity: 0.72;
+    animation: yuziVoicePulse 0.9s ease-in-out infinite;
+}
+
+@keyframes yuziVoicePulse {
+    0%, 100% { opacity: 0.58; }
+    50% { opacity: 1; }
+}
+
+/* WeChat Moments Clickable Cover */
+.yuzi-wx-moments-cover {
+    position: relative;
+    cursor: pointer;
+    background-size: cover;
+    background-position: center;
+}
+
+.yuzi-wx-moments-cover-hint {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.36);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 11px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    pointer-events: none;
+}
+
+/* Voice transcript mini toggle button */
+.yuzi-ux-transcript-btn {
+    border: 0;
+    background: rgba(0, 0, 0, 0.07);
+    color: inherit;
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 11px;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+/* Multi-select picker for "给正文角色看" */
+.yuzi-ux-story-pick-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-block-size: 270px;
+    overflow-y: auto;
+    padding: 4px 2px;
+}
+
+.yuzi-ux-story-pick-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    background: rgba(15, 23, 42, 0.03);
+    font-size: 12.5px;
+    line-height: 1.45;
+    cursor: pointer;
+}
+
+.yuzi-ux-story-pick-item.is-checked {
+    border-color: rgba(10, 132, 255, 0.45);
+    background: rgba(10, 132, 255, 0.08);
+}
+
+.yuzi-ux-story-pick-item input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: #0A84FF;
+    flex-shrink: 0;
+}
+
+.yuzi-ux-story-pick-text {
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+}

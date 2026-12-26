@@ -5316,3 +5316,352 @@
     overflow-wrap: anywhere;
     background-clip: padding-box;
 }
+
+/* ========================================
+   iOS QQ 9.0 (NTQQ) 真实质感与交互动效升级层
+   （100% 兼容自定义皮肤、头像框、气泡皮肤与现有全部契约）
+   ======================================== */
+
+.yuzi-qq-view,
+.yuzi-qq-message-stream,
+.yuzi-qq-secondary-scroll {
+    scrollbar-width: none;
+}
+
+.yuzi-qq-view::-webkit-scrollbar,
+.yuzi-qq-message-stream::-webkit-scrollbar,
+.yuzi-qq-secondary-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+/* 1. 告别灰蒙蒙幽灵占位头像：QQ 9.0 清爽渐变默认头像（有真图 .has-image 或自定义皮肤自动退让） */
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="0"] {
+    background: linear-gradient(140deg, #38BDF8 0%, #0284C7 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="1"] {
+    background: linear-gradient(140deg, #60A5FA 0%, #4F46E5 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="2"] {
+    background: linear-gradient(140deg, #FB7185 0%, #E11D48 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="3"] {
+    background: linear-gradient(140deg, #34D399 0%, #059669 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="4"] {
+    background: linear-gradient(140deg, #A78BFA 0%, #7C3AED 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="5"] {
+    background: linear-gradient(140deg, #FBBF24 0%, #EA580C 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="6"] {
+    background: linear-gradient(140deg, #2DD4BF 0%, #0D9488 100%);
+    color: #FFFFFF;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-avatar:not(.has-image):not(.yuzi-qq-group-avatar)[data-qq-avatar-tone="7"] {
+    background: linear-gradient(140deg, #F472B6 0%, #DB2777 100%);
+    color: #FFFFFF;
+}
+
+/* 2. 智能群头像布局（2 人居中并排，3~4 人 2×2 四格，5~9 人维持 3×3） */
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1fr;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+}
+
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="2"] > .yuzi-qq-group-avatar-member {
+    aspect-ratio: 1 / 1;
+    block-size: auto;
+    align-self: center;
+    font-size: 0.68em;
+    border-radius: 50%;
+}
+
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="3"],
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+}
+
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="3"] > .yuzi-qq-group-avatar-member,
+.yuzi-qq-group-avatar[data-qq-group-avatar-count="4"] > .yuzi-qq-group-avatar-member {
+    font-size: 0.68em;
+    border-radius: 50%;
+}
+
+/* 3. QQ 9.0 精致 20px 未读红点 + 清爽渐变顶栏 + 底部安全区避开 Home Indicator */
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-badge {
+    min-inline-size: 20px;
+    min-block-size: 20px;
+    block-size: 20px;
+    padding-inline: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 20px;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-identity-header {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--yuzi-qq-accent) 9%, var(--yuzi-qq-surface)) 0%, var(--yuzi-qq-surface) 100%);
+}
+
+.yuzi-qq-identity-status {
+    cursor: pointer;
+    border-radius: 999px;
+    transition: opacity 0.14s ease;
+}
+
+.yuzi-qq-identity-status:active {
+    opacity: 0.65;
+}
+
+.yuzi-qq-root-tabbar {
+    flex: 0 0 auto;
+    block-size: auto;
+    min-block-size: calc(var(--yuzi-qq-nav-height) + 14px);
+    padding-block-start: 6px;
+    padding-block-end: 20px;
+}
+
+.yuzi-qq-composer,
+.yuzi-qq-chat-composer {
+    padding-block-end: 24px;
+}
+
+.yuzi-qq-online-status-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 12px 18px;
+}
+
+.yuzi-qq-online-status-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    color: var(--yuzi-qq-text);
+    background: var(--yuzi-qq-content-surface);
+    font-size: 14.5px;
+    font-weight: 500;
+    text-align: start;
+}
+
+.yuzi-qq-online-status-option.is-selected {
+    background: color-mix(in srgb, var(--yuzi-qq-accent) 12%, var(--yuzi-qq-content-surface));
+    color: var(--yuzi-qq-accent);
+    font-weight: 600;
+}
+
+.yuzi-qq-online-status-dot {
+    flex: 0 0 10px;
+    inline-size: 10px;
+    block-size: 10px;
+    border-radius: 50%;
+}
+
+.yuzi-qq-online-status-label {
+    flex: 1 1 auto;
+}
+
+.yuzi-qq-online-status-check {
+    flex: 0 0 auto;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+/* 4. 默认 QQ 9.0 蓝白圆角微尾气泡质感（有自定义 [data-qq-bubble] 皮肤时不干预） */
+.yuzi-qq-app:not([data-qq-skin]) :is(.yuzi-qq-message-bubble, .yuzi-qq-voice-message):not([data-qq-bubble]) {
+    border-radius: 15px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-message:not(.is-self):not(.yuzi-qq-system-message-row) :is(.yuzi-qq-message-bubble, .yuzi-qq-voice-message):not([data-qq-bubble]) {
+    border-top-left-radius: 5px;
+}
+
+.yuzi-qq-app:not([data-qq-skin]) .yuzi-qq-message.is-self :is(.yuzi-qq-message-bubble, .yuzi-qq-voice-message):not([data-qq-bubble]) {
+    border-top-right-radius: 5px;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--yuzi-qq-accent) 22%, transparent);
+}
+
+/* 5. 点击瞬时按压高亮 & 双击头像「戳一戳」弹跳动效 */
+.yuzi-qq-conversation-row.is-qq-tapped,
+.yuzi-qq-contact-row.is-qq-tapped,
+.yuzi-qq-setting-row.is-qq-tapped {
+    background: var(--yuzi-qq-control);
+}
+
+.yuzi-qq-avatar.is-qq-nudged {
+    animation: yuziQqNudge 440ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.yuzi-qq-nudge-tip {
+    align-self: center;
+    padding: 3px 10px;
+    margin: 2px 0;
+    border-radius: 999px;
+    font-size: 11.5px;
+    color: var(--yuzi-qq-muted);
+    background: color-mix(in srgb, var(--yuzi-qq-control) 75%, transparent);
+    text-align: center;
+}
+
+/* 6. 真机级 iOS QQ 视差推屏 / 退屏 + 左边缘跟手侧滑返回 */
+.yuzi-qq-transition-ghost {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--yuzi-qq-surface);
+    pointer-events: none;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.yuzi-qq-transition-ghost::after,
+.yuzi-qq-view.is-qq-pop-in::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 45;
+}
+
+.yuzi-qq-view.is-qq-push-in {
+    position: relative;
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+    will-change: transform;
+    animation: yuziQqPushIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-transition-ghost.is-qq-push-out {
+    z-index: 1;
+    will-change: transform;
+    animation: yuziQqPushOut 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-transition-ghost.is-qq-push-out::after {
+    animation: yuziQqScrimIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-transition-ghost.is-qq-pop-out {
+    z-index: 4;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+    will-change: transform;
+    animation: yuziQqPopOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-view.is-qq-pop-in,
+.yuzi-qq-root-tabbar.is-qq-pop-in {
+    z-index: 1;
+    will-change: transform;
+    animation: yuziQqPopIn 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-view.is-qq-pop-in::after {
+    animation: yuziQqScrimOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-qq-view.is-qq-drag-top {
+    position: relative;
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+}
+
+.yuzi-qq-transition-ghost.is-qq-drag-under {
+    z-index: 1;
+    will-change: transform;
+}
+
+.yuzi-qq-transition-ghost.is-qq-drag-under::after {
+    opacity: var(--yuzi-qq-drag-scrim, 0.14);
+}
+
+.yuzi-qq-drag-settling {
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.yuzi-qq-drag-settling::after {
+    transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 7. 菜单 / 表情面板 / 弹窗轻量弹入微动效 */
+.yuzi-qq-message-quick-menu {
+    animation: yuziQqPopScale 150ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.yuzi-qq-emoji-panel {
+    animation: yuziQqDrawerUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes yuziQqPushIn {
+    0% { transform: translate3d(100%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziQqPushOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-28%, 0, 0); }
+}
+
+@keyframes yuziQqPopOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes yuziQqPopIn {
+    0% { transform: translate3d(-28%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziQqScrimIn {
+    0% { opacity: 0; }
+    100% { opacity: 0.14; }
+}
+
+@keyframes yuziQqScrimOut {
+    0% { opacity: 0.14; }
+    100% { opacity: 0; }
+}
+
+@keyframes yuziQqPopScale {
+    0% { opacity: 0; transform: scale(0.92); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes yuziQqDrawerUp {
+    0% { opacity: 0.5; transform: translate3d(0, 24px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziQqNudge {
+    0%, 100% { transform: translateX(0) rotate(0deg); }
+    20% { transform: translateX(-4px) rotate(-8deg); }
+    45% { transform: translateX(4px) rotate(8deg); }
+    70% { transform: translateX(-2px) rotate(-4deg); }
+}
