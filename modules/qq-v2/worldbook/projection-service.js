@@ -3,8 +3,21 @@ import { formatQQV2MessageSemantic } from '../domain/message-semantics.js';
 import { parseQQVoiceText } from '../voice/emotion-tags.js';
 import { qqV2WorldbookPlacement } from './placement.js';
 import { resolveMessagingPlatformLabel } from '../platforms.js';
+import {
+    getConversationPresence,
+    getCurrentStoryFloor,
+    getGlobalUxSettings,
+    getMessageFloor,
+    summarizeCallRecordById,
+} from '../ui/client-store.js';
+import {
+    buildConversationStatusMeta,
+    UNREAD_DIVIDER_LINE,
+} from './live-status-worldbook.js';
 
 const MARKER_KEY = 'yuziPhoneQQV2';
+const SOCIAL_FEED_MARKER_CONVERSATION_ID = '__social_feed__';
+const LIVE_STATUS_MARKER_CONVERSATION_ID = '__live_status__';
 const COMMENT_PREFIX = 'YuziQQ｜';
 const SELF_ID = '__self__';
 const DEFAULT_WORLDBOOK_INJECTION_COUNT = 30;
@@ -140,6 +153,22 @@ function selectProjectionMessages(data, storyTime) {
     const manualMessageIds = new Set();
     const automaticMessages = [];
     let inAutomaticWindow;
+    const maxStoryTurns = Number(data.settings?.maxStoryTurns) > 0
+        ? Number(data.settings.maxStoryTurns)
+        : Math.max(0, Number(getGlobalUxSettings().chatWorldbookMaxTurns) || 0);
+    const currentFloor = getCurrentStoryFloor();
+    const floorPruningActive = maxStoryTurns > 0 && currentFloor > 0;
+
+    const isWithinStoryFloorWindow = (message) => {
+        if (!floorPruningActive) return true;
+        const rawFloor = Number.isInteger(Number(message?.storyFloor))
+            ? Number(message.storyFloor)
+            : getMessageFloor(data.scopeId, message?.messageId);
+        if (!Number.isInteger(rawFloor) || rawFloor <= 0) return true;
+        if (rawFloor > currentFloor) return true; // save rewound tolerance
+        return (currentFloor - rawFloor) <= maxStoryTurns;
+    };
+
     for (const message of uniqueMessages.values()) {
         const manuallySelected = message.selectedForInjection === true || selectedIds.has(message.messageId);
         if (manuallySelected) {
@@ -147,6 +176,7 @@ function selectProjectionMessages(data, storyTime) {
             manualMessageIds.add(message.messageId);
             continue;
         }
+        if (!isWithinStoryFloorWindow(message)) continue;
         inAutomaticWindow ||= createAutomaticWindowMatcher(data.settings, storyTime);
         if (inAutomaticWindow(message)) {
             automaticMessages.push(message);
@@ -160,7 +190,9 @@ function selectProjectionMessages(data, storyTime) {
     if (normalizedInjectionCount > 0) {
         const automaticSource = automaticMessages.length > 0
             ? automaticMessages
-            : [...uniqueMessages.values()].filter((message) => !manualMessageIds.has(message.messageId));
+            : (floorPruningActive
+                ? []
+                : [...uniqueMessages.values()].filter((message) => !manualMessageIds.has(message.messageId)));
         selectedAutomaticMessages = sortProjectionMessages(automaticSource).slice(-normalizedInjectionCount);
     }
     return sortProjectionMessages([...manualMessages, ...selectedAutomaticMessages]);
@@ -327,6 +359,18 @@ function buildProjectionContent(data, userName, storyTime) {
         : [`【${channelName}群聊：${resolveEntryName(data)}】`, `当前成员：${participants.join('、') || '无'}`];
     const messages = selectProjectionMessages(data, storyTime);
     if (!messages.length) return { content: '', hasMessages: false };
+    const ux = getGlobalUxSettings();
+    const sid = data.scopeId || data.conversation?.scopeId || '';
+    const statusMeta = ux.liveStatusWorldbookEnabled === true
+        ? buildConversationStatusMeta({
+            conversation: data.conversation,
+            messages,
+            presence: sid && data.conversation?.conversationId
+                ? getConversationPresence(sid, data.conversation.conversationId)
+                : null,
+            liveStatusEnabled: true,
+        })
+        : { statusLine: '', unreadDividerIndex: -1, unreadSliceCount: 0 };
     const quoteCount = data.conversation.kind === 'group'
         ? messages.reduce((count, message) => count + Boolean(message.quoteMessageId), 0)
         : 0;
@@ -334,8 +378,12 @@ function buildProjectionContent(data, userName, storyTime) {
         ? new Set((data.messages || []).map((message) => message.messageId))
         : null;
     let lastDate = '';
-    const lines = ['<yuzi>', ...header, ''];
-    for (const message of messages) {
+    const lines = ['<yuzi>', ...header, ...(statusMeta.statusLine ? [statusMeta.statusLine] : []), ''];
+    for (let index = 0; index < messages.length; index += 1) {
+        const message = messages[index];
+        if (statusMeta.unreadDividerIndex === index) {
+            lines.push(UNREAD_DIVIDER_LINE);
+        }
         const parsedTime = parseStoryTime(message.storyTime);
         const date = dateLabel(parsedTime);
         if (date !== lastDate) {
@@ -355,6 +403,7 @@ function buildProjectionContent(data, userName, storyTime) {
         lines.push(`${time ? `[${time}] ` : ''}${senderName(message, people, userName)}：${formatQQV2MessageSemantic(projectedMessage, {
             selfName: userName,
             resolvePersonName: (personId) => people.get(personId),
+            resolveCallSummary: sid ? (callId) => summarizeCallRecordById(sid, callId) : null,
         })}${suffix}`);
     }
     lines.push('</yuzi>');
@@ -514,13 +563,13 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             scopeSession,
             allowInactiveScope,
         );
-        if (typeof worldbookSettings.get !== 'function') return data;
+        if (typeof worldbookSettings.get !== 'function') return { ...data, scopeId };
         const settings = await runScoped(
             () => worldbookSettings.get(scopeId, { scopeSession, allowInactiveScope }),
             scopeSession,
             allowInactiveScope,
         );
-        return { ...data, settings: clone(settings) };
+        return { ...data, scopeId, settings: clone(settings) };
     };
 
     const loadBook = async (name, scopeId, allowInactiveScope = false, scopeSession = null) => {
@@ -1078,6 +1127,103 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             const data = await getProjectionData(scopeId, conversationId, scopeSession);
             if (data.conversation.assistantCharacterId) return { status: 'removed' };
             return removeProjection(scopeId, conversationId, data, { scopeSession });
+        },
+        async syncSocialFeedEntry({ scopeId, scopeSession = null, enabled = false, content = '' } = {}) {
+            const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
+            const bookName = asText(global?.bookName, 256);
+            if (!bookName) return { status: 'skipped' };
+            const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
+            if (!book) return { status: 'skipped' };
+            if (!book.entries || typeof book.entries !== 'object') book.entries = {};
+            const isSocialEntry = (entry) => (
+                entry?.extensions?.[MARKER_KEY]?.conversationId === SOCIAL_FEED_MARKER_CONVERSATION_ID
+                || asText(entry?.comment) === `${COMMENT_PREFIX}社交动态`
+            );
+            const existing = Object.entries(book.entries).filter(([, entry]) => isSocialEntry(entry));
+            const trimmed = asText(content, 24000);
+            if (!enabled || !trimmed) {
+                if (existing.length) {
+                    for (const [k] of existing) delete book.entries[k];
+                    await saveBook(bookName, book, scopeId, false, scopeSession);
+                    worldbookGateway.refreshEditors?.([bookName]);
+                }
+                return { status: 'removed' };
+            }
+            const firstEntry = existing[0]?.[1] || null;
+            const uid = firstEntry ? Number(firstEntry.uid) : nextUid(book.entries);
+            const key = String(uid);
+            for (const [k] of existing) {
+                if (k !== key) delete book.entries[k];
+            }
+            book.entries[key] = {
+                ...(firstEntry ? clone(firstEntry) : {}),
+                uid,
+                key: [],
+                keysecondary: [],
+                comment: `${COMMENT_PREFIX}社交动态`,
+                content: trimmed,
+                constant: true,
+                selective: false,
+                addMemo: true,
+                disable: false,
+                ...qqV2WorldbookPlacement(global?.depth ?? 999),
+                extensions: {
+                    ...(firstEntry?.extensions || {}),
+                    [MARKER_KEY]: markerFor(scopeId, SOCIAL_FEED_MARKER_CONVERSATION_ID),
+                },
+            };
+            await saveBook(bookName, book, scopeId, false, scopeSession);
+            worldbookGateway.refreshEditors?.([bookName]);
+            return { status: 'saved', uid };
+        },
+        async syncLiveStatusEntry({ scopeId, scopeSession = null, bookName: overrideBookName = '', enabled = false, content = '' } = {}) {
+            const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
+            const bookName = asText(overrideBookName, 256) || asText(global?.bookName, 256);
+            if (!bookName) return { status: 'skipped' };
+            const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
+            if (!book) return { status: 'skipped' };
+            if (!book.entries || typeof book.entries !== 'object') book.entries = {};
+            const isLiveStatusEntry = (entry) => (
+                entry?.extensions?.[MARKER_KEY]?.conversationId === LIVE_STATUS_MARKER_CONVERSATION_ID
+                || asText(entry?.comment) === `${COMMENT_PREFIX}手机实时状态与防全知`
+            );
+            const existing = Object.entries(book.entries).filter(([, entry]) => isLiveStatusEntry(entry));
+            const trimmed = asText(content, 12000);
+            if (!enabled || !trimmed) {
+                if (existing.length) {
+                    for (const [k] of existing) delete book.entries[k];
+                    await saveBook(bookName, book, scopeId, false, scopeSession);
+                    worldbookGateway.refreshEditors?.([bookName]);
+                }
+                return { status: 'removed' };
+            }
+            const firstEntry = existing[0]?.[1] || null;
+            const uid = firstEntry ? Number(firstEntry.uid) : nextUid(book.entries);
+            const key = String(uid);
+            for (const [k] of existing) {
+                if (k !== key) delete book.entries[k];
+            }
+            const depth = Number.isFinite(Number(global?.depth)) ? Math.max(0, Math.trunc(Number(global.depth))) : 4;
+            book.entries[key] = {
+                ...(firstEntry || {}),
+                uid,
+                comment: `${COMMENT_PREFIX}手机实时状态与防全知`,
+                content: trimmed,
+                key: [],
+                keysecondary: [],
+                constant: true,
+                disable: false,
+                selective: false,
+                order: 98,
+                ...qqV2WorldbookPlacement(depth),
+                extensions: {
+                    ...(firstEntry?.extensions || {}),
+                    [MARKER_KEY]: markerFor(scopeId, LIVE_STATUS_MARKER_CONVERSATION_ID),
+                },
+            };
+            await saveBook(bookName, book, scopeId, false, scopeSession);
+            worldbookGateway.refreshEditors?.([bookName]);
+            return { status: 'saved', uid };
         },
         async retryPending({ scopeId, scopeSession = null, userName = '', storyTime = '' } = {}) {
             const conversations = await scopeConversations(scopeId, scopeSession);

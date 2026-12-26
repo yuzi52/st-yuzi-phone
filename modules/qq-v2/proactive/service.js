@@ -2,7 +2,7 @@ import { t } from '../../i18n/index.js';
 import { buildProactiveQQV2Request, buildQQV2ProactiveSections } from '../prompt/materializer.js';
 import { createQQMessageReferences } from '../prompt/history.js';
 import { buildQQV2StickerCatalog } from '../prompt/sticker-catalog.js';
-import { normalizeMessagingPlatform, resolveMessagingPlatformLabel, WECHAT_PLATFORM_ID } from '../platforms.js';
+import { MESSAGING_PLATFORMS, normalizeMessagingPlatform, QQ_PLATFORM_ID, resolveMessagingPlatformLabel } from '../platforms.js';
 
 function asText(value, maxLength = 0) {
     const text = String(value ?? '').trim();
@@ -18,10 +18,26 @@ function requireRepository(repository) {
 
 function cloneState(state) {
     const everyTurns = Number(state?.everyTurns);
-    return Object.freeze({
+    const out = {
         enabled: state?.enabled === true,
         everyTurns: Number.isInteger(everyTurns) && everyTurns > 0 ? everyTurns : 5,
-    });
+    };
+    if (state?.triggerMode === 'probability') out.triggerMode = 'probability';
+    if (Object.hasOwn(state || {}, 'probabilityPercent')) {
+        const prob = Number(state.probabilityPercent);
+        out.probabilityPercent = Number.isFinite(prob) ? Math.max(1, Math.min(100, Math.round(prob))) : 25;
+    }
+    if (Number.isInteger(Number(state?.minTurns)) && Number(state.minTurns) > 0) {
+        out.minTurns = Number(state.minTurns);
+    }
+    if (Number.isInteger(Number(state?.maxTurns)) && Number(state.maxTurns) > 0) {
+        out.maxTurns = Number(state.maxTurns);
+    }
+    if (state?.kindMode === 'random') out.kindMode = 'random';
+    if (Array.isArray(state?.enabledPlatforms)) {
+        out.enabledPlatforms = Object.freeze([...state.enabledPlatforms]);
+    }
+    return Object.freeze(out);
 }
 
 
@@ -47,8 +63,8 @@ function createProactiveMessageReferences(candidates) {
 
 function buildPrivateProactiveIdentity(candidates) {
     return candidates.map((candidate) => (
-        candidate.platform === WECHAT_PLATFORM_ID
-            ? `${candidate.referenceId}：${candidate.title}（微信）`
+        candidate.platform && candidate.platform !== QQ_PLATFORM_ID
+            ? `${candidate.referenceId}：${candidate.title}（${resolveMessagingPlatformLabel(candidate.platform)}）`
             : `${candidate.referenceId}：${candidate.title}`
     )).join('\n') || '无';
 }
@@ -57,10 +73,22 @@ function personLabel(reference) {
     return `${reference.referenceId}：${reference.title}`;
 }
 
+function friendLabelWithPlatform(reference, hasNonQq = false) {
+    if (!reference) return '';
+    const pf = reference.platform ? normalizeMessagingPlatform(reference.platform) : '';
+    if (pf && (pf !== QQ_PLATFORM_ID || hasNonQq)) {
+        return `${reference.referenceId}：${reference.title}（${resolveMessagingPlatformLabel(pf)}）`;
+    }
+    return personLabel(reference);
+}
+
 function buildGroupIdentity(candidates, friendReferences = []) {
     const groups = candidates.map((candidate) => {
+        const heading = candidate.platform && candidate.platform !== QQ_PLATFORM_ID
+            ? `${candidate.referenceId}：${candidate.title}（${resolveMessagingPlatformLabel(candidate.platform)}）`
+            : `${candidate.referenceId}：${candidate.title}`;
         const lines = [
-            `${candidate.referenceId}：${candidate.title}`,
+            heading,
             `成员：${candidate.members.join('、') || '无'}`,
             `群主：${candidate.ownerName || '无'}`,
             `管理员：${candidate.adminNames.join('、') || '无'}`,
@@ -70,7 +98,8 @@ function buildGroupIdentity(candidates, friendReferences = []) {
         if (candidate.reinviteOnly) lines.push('当前用户已退出；只能先重新邀请用户，再发送后续消息。');
         return lines.join('\n');
     }).join('\n\n') || '无';
-    const friends = friendReferences.map(personLabel).join('、') || '无';
+    const hasNonQq = friendReferences.some((ref) => ref?.platform && normalizeMessagingPlatform(ref.platform) !== QQ_PLATFORM_ID);
+    const friends = friendReferences.map((ref) => friendLabelWithPlatform(ref, hasNonQq)).join('、') || '无';
     return `${groups}\n\n可用于新建群聊的已有好友：${friends}`;
 }
 
@@ -150,6 +179,9 @@ export function createQQV2ProactiveService(options = {}) {
         ? options.onMessagesCommitted
         : null;
     const onProjectionError = typeof options.onProjectionError === 'function' ? options.onProjectionError : () => {};
+    const isConversationMuted = typeof options.isConversationMuted === 'function'
+        ? options.isConversationMuted
+        : () => false;
 
     const resolveCommitActions = () => {
         if (typeof options.commitActions === 'function') return options.commitActions;
@@ -168,6 +200,7 @@ export function createQQV2ProactiveService(options = {}) {
                 stickerReferences: input.stickerReferences,
                 stickerDescriptions: input.stickerDescriptions,
                 storyTime: input.storyTime,
+                parseOptions: input.parseOptions,
                 scopeSession: input.scopeSession,
                 isCurrent: input.isCurrent,
             });
@@ -175,9 +208,10 @@ export function createQQV2ProactiveService(options = {}) {
         return null;
     };
 
-    const resolveCandidates = async (scopeId, kind, historyLimit, sendButtonEnabled = false) => {
+    const resolveCandidates = async (scopeId, kind, historyLimit, sendButtonEnabled = false, enabledPlatformSet = null) => {
         const conversations = await requireFunction(repository.listConversations, 'repository.listConversations')(scopeId);
         const candidates = [];
+        let filteredOutCount = 0;
         const getPerson = requireFunction(repository.getPerson, 'repository.getPerson');
         const listMessages = requireFunction(repository.listMessages, 'repository.listMessages');
         const waitingForSend = (conversation, messages) => sendButtonEnabled && messages.some(message => (
@@ -187,6 +221,15 @@ export function createQQV2ProactiveService(options = {}) {
         for (const conversation of conversations) {
             if (kind === 'private') {
                 if (conversation.assistantCharacterId || conversation.kind !== 'private' || conversation.status !== 'active') continue;
+                const platform = normalizeMessagingPlatform(conversation.platform);
+                if (enabledPlatformSet && !enabledPlatformSet.has(platform)) {
+                    filteredOutCount += 1;
+                    continue;
+                }
+                if (isConversationMuted(scopeId, conversation.conversationId) === true) {
+                    filteredOutCount += 1;
+                    continue;
+                }
                 const person = await getPerson(scopeId, conversation.personId);
                 if (!person) continue;
                 const history = await listMessages(scopeId, conversation.conversationId);
@@ -195,7 +238,7 @@ export function createQQV2ProactiveService(options = {}) {
                 candidates.push({
                     referenceId: `P${candidates.length + 1}`,
                     conversationId: conversation.conversationId,
-                    platform: normalizeMessagingPlatform(conversation.platform),
+                    platform,
                     personId: person.personId,
                     title: asText(person.formalName, 120),
                     members: [],
@@ -210,6 +253,7 @@ export function createQQV2ProactiveService(options = {}) {
         if (kind === 'private') {
             return {
                 candidates,
+                filteredOutCount,
                 personReferences: Object.fromEntries(candidates.map((candidate) => [candidate.referenceId, candidate.personId])),
                 friendReferences: [],
             };
@@ -217,11 +261,15 @@ export function createQQV2ProactiveService(options = {}) {
 
         const peopleById = new Map();
         const privateFriends = [];
+        const friendPlatformByPersonId = new Map();
         for (const conversation of conversations) {
             if (conversation.assistantCharacterId || conversation.kind !== 'private' || !['active', 'contact'].includes(conversation.status)) continue;
+            const convPlatform = normalizeMessagingPlatform(conversation.platform);
+            if (enabledPlatformSet && !enabledPlatformSet.has(convPlatform)) continue;
             const person = await getPerson(scopeId, conversation.personId);
             if (!person || peopleById.has(person.personId)) continue;
             peopleById.set(person.personId, person);
+            friendPlatformByPersonId.set(person.personId, convPlatform);
             privateFriends.push(person);
         }
         const referenceByPersonId = new Map();
@@ -248,6 +296,15 @@ export function createQQV2ProactiveService(options = {}) {
         };
         for (const conversation of conversations) {
             if (conversation.kind !== 'group') continue;
+            const platform = normalizeMessagingPlatform(conversation.platform);
+            if (enabledPlatformSet && !enabledPlatformSet.has(platform)) {
+                filteredOutCount += 1;
+                continue;
+            }
+            if (isConversationMuted(scopeId, conversation.conversationId) === true) {
+                filteredOutCount += 1;
+                continue;
+            }
             const group = await requireFunction(repository.getGroup, 'repository.getGroup')(scopeId, conversation.groupId);
             if (!group || group.status !== 'active') continue;
             const memberPeople = await Promise.all((group.memberIds || []).map(resolveGroupPerson));
@@ -263,6 +320,7 @@ export function createQQV2ProactiveService(options = {}) {
             candidates.push({
                 referenceId: `G${candidates.length + 1}`,
                 conversationId: conversation.conversationId,
+                platform,
                 personId: '',
                 title: asText(group.name, 120),
                 members: (group.memberIds || []).map(labelFor),
@@ -279,17 +337,28 @@ export function createQQV2ProactiveService(options = {}) {
                 messages,
             });
         }
-        const friendReferences = privateFriends.map(assignPersonReference).filter(Boolean);
+        const friendReferences = privateFriends
+            .map((person) => {
+                const ref = assignPersonReference(person);
+                if (!ref) return null;
+                return {
+                    ...ref,
+                    platform: friendPlatformByPersonId.get(person.personId) || QQ_PLATFORM_ID,
+                };
+            })
+            .filter(Boolean);
         return {
             candidates,
+            filteredOutCount,
             personReferences: Object.fromEntries(referencedPeople.map((person) => [person.referenceId, person.personId])),
             friendReferences,
         };
     };
 
-    const executeCycle = async ({ scopeId, kind, configRevision, scopeSession, signal, isCurrent, diagnostic = {} }) => {
-        diagnostic.source = kind === 'group' ? 'QQ · 群聊主动消息' : 'QQ · 私聊主动消息';
-        if (privateOnly && kind !== 'private') return { status: 'cancelled' };
+    const executeCycle = async ({ scopeId, kind, explicitKind = false, configRevision, scopeSession, signal, isCurrent, diagnostic = {} }) => {
+        let activeKind = kind;
+        diagnostic.source = activeKind === 'group' ? 'QQ · 群聊主动消息' : 'QQ · 私聊主动消息';
+        if (privateOnly && activeKind !== 'private') return { status: 'cancelled' };
         const current = () => configRevisionByScope.get(scopeId) === configRevision
             && !signal?.aborted
             && isUsableScopeSession(scopeSession)
@@ -299,9 +368,15 @@ export function createQQV2ProactiveService(options = {}) {
         if (!scope || !current()) return { status: 'cancelled' };
         const runtimeSettings = await runtimeSettingsResolver(scopeId, scope, { scopeSession }) || scope.settings || {};
         if (!current()) return { status: 'cancelled' };
+        const enabledPlatformSet = Array.isArray(runtimeSettings?.proactive?.enabledPlatforms)
+            ? new Set(runtimeSettings.proactive.enabledPlatforms.map((id) => normalizeMessagingPlatform(id)))
+            : null;
+        if (enabledPlatformSet && enabledPlatformSet.size === 0) {
+            return { status: 'succeeded', skipped: 'no-enabled-platforms' };
+        }
         const apiPresetId = asText(runtimeSettings.activeApiPresetId, 256);
-        const promptPresetId = asText(
-            kind === 'group' ? runtimeSettings.groupProactivePresetId : runtimeSettings.privateProactivePresetId,
+        let promptPresetId = asText(
+            activeKind === 'group' ? runtimeSettings.groupProactivePresetId : runtimeSettings.privateProactivePresetId,
             256,
         );
         if (!apiPresetId || !promptPresetId) {
@@ -315,17 +390,56 @@ export function createQQV2ProactiveService(options = {}) {
         }
         const commitActions = resolveCommitActions();
         if (!commitActions) throw new QQV2ProactiveError('QQ 主动周期缺少动作提交入口', 'dependency_missing');
-        const [apiPreset, promptPreset, candidateData, stickers] = await Promise.all([
+        let [apiPreset, promptPreset, candidateData, stickers] = await Promise.all([
             apiPresetResolver(apiPresetId),
             promptPresetResolver(promptPresetId),
-            resolveCandidates(scopeId, kind, runtimeSettings.conversationHistoryLimit, runtimeSettings.sendButtonEnabled),
+            resolveCandidates(scopeId, activeKind, runtimeSettings.conversationHistoryLimit, runtimeSettings.sendButtonEnabled, enabledPlatformSet),
             listStickers(),
         ]);
         if (!apiPreset || !promptPreset) {
             throw new QQV2ProactiveError('所选 QQ API 或主动消息指令预设已不存在', 'preset_missing');
         }
         if (!current()) return { status: 'cancelled' };
+        const shouldFallbackRandomKind = candidateData.candidates.length === 0
+            && !explicitKind
+            && !privateOnly
+            && runtimeSettings?.proactive?.kindMode === 'random';
+        if (shouldFallbackRandomKind) {
+            const fallbackKind = activeKind === 'private' ? 'group' : 'private';
+            const fallbackPresetId = asText(
+                fallbackKind === 'group' ? runtimeSettings.groupProactivePresetId : runtimeSettings.privateProactivePresetId,
+                256,
+            );
+            const fallbackData = await resolveCandidates(
+                scopeId,
+                fallbackKind,
+                runtimeSettings.conversationHistoryLimit,
+                runtimeSettings.sendButtonEnabled,
+                enabledPlatformSet,
+            );
+            if (!current()) return { status: 'cancelled' };
+            const canUseFallback = fallbackData.candidates.length > 0
+                || (activeKind === 'group' && candidateData.friendReferences.length < 2 && fallbackKind === 'private');
+            if (canUseFallback && fallbackPresetId) {
+                const fallbackPreset = await promptPresetResolver(fallbackPresetId);
+                if (!current()) return { status: 'cancelled' };
+                if (fallbackPreset) {
+                    activeKind = fallbackKind;
+                    promptPresetId = fallbackPresetId;
+                    promptPreset = fallbackPreset;
+                    candidateData = fallbackData;
+                    diagnostic.source = activeKind === 'group' ? 'QQ · 群聊主动消息' : 'QQ · 私聊主动消息';
+                }
+            }
+        }
         const { candidates, personReferences, friendReferences } = candidateData;
+        // Group proactive needs either an existing group or >=2 existing private friends to create a new group.
+        // Private proactive remains allowed even with 0 existing candidates (as long as >=1 platform is enabled)
+        // so AI can automatically add brand-new contacts met in the story via [new-private|name|platform].
+        if (activeKind === 'group' && candidates.length === 0 && friendReferences.length < 2) {
+            return { status: 'succeeded', skipped: 'no-eligible-candidates' };
+        }
+        kind = activeKind;
         Object.assign(diagnostic, {
             apiKey: apiPreset.apiKey, model: apiPreset.model,
             conversation: candidates.map(item => item.title || item.name || item.conversationId).join('、'),
@@ -348,13 +462,16 @@ export function createQQV2ProactiveService(options = {}) {
             storyTime,
         }) || {};
         if (!current()) return { status: 'cancelled' };
-        const hasWeChat = candidates.some((candidate) => candidate.platform === WECHAT_PLATFORM_ID);
-        const hasQQ = candidates.some((candidate) => candidate.platform !== WECHAT_PLATFORM_ID);
-        const platformName = hasWeChat && hasQQ
-            ? 'QQ／微信'
-            : hasWeChat
-                ? '微信'
-                : resolveMessagingPlatformLabel('qq', runtimeSettings.worldbook?.channelName || 'QQ');
+        const fallbackChannel = runtimeSettings.worldbook?.channelName || 'QQ';
+        const activePlatformIds = enabledPlatformSet
+            ? MESSAGING_PLATFORMS.map((p) => p.id).filter((id) => enabledPlatformSet.has(id))
+            : MESSAGING_PLATFORMS.map((p) => p.id);
+        const activePlatformLabels = activePlatformIds.map((id) => resolveMessagingPlatformLabel(id, fallbackChannel));
+        const platformName = activePlatformLabels.join('／')
+            || resolveMessagingPlatformLabel(QQ_PLATFORM_ID, fallbackChannel);
+        const defaultNewPlatform = enabledPlatformSet && !enabledPlatformSet.has(QQ_PLATFORM_ID)
+            ? (activePlatformIds[0] || '')
+            : '';
         const variables = {
             ...promptContext,
             platformName,
@@ -405,6 +522,7 @@ export function createQQV2ProactiveService(options = {}) {
             stickerReferences: stickerCatalog.references,
             stickerDescriptions: stickerCatalog.descriptions,
             storyTime,
+            ...(defaultNewPlatform ? { parseOptions: { defaultPlatform: defaultNewPlatform } } : {}),
             scopeSession,
             isCurrent: current,
         });
@@ -558,16 +676,25 @@ export function createQQV2ProactiveService(options = {}) {
             if (input.manual !== true && runtimeSettings?.proactive?.enabled !== true) {
                 return Object.freeze({ triggered: false, queued: false, skipped: 'disabled' });
             }
+            if (Array.isArray(runtimeSettings?.proactive?.enabledPlatforms)
+                && runtimeSettings.proactive.enabledPlatforms.length === 0) {
+                return Object.freeze({ triggered: false, queued: false, skipped: 'no-enabled-platforms' });
+            }
             const requestedKind = ['private', 'group'].includes(input.kind) ? input.kind : '';
+            const kindMode = runtimeSettings?.proactive?.kindMode === 'random' ? 'random' : 'ratio';
             const privateWeight = Math.max(0, Math.min(100, Number(runtimeSettings?.proactive?.privateWeight) || 0));
             const cycleKind = privateOnly
                 ? 'private'
-                : requestedKind || (Number(random()) < privateWeight / 100 ? 'private' : 'group');
+                : requestedKind
+                    || (kindMode === 'random'
+                        ? (Number(random()) < 0.5 ? 'private' : 'group')
+                        : (Number(random()) < privateWeight / 100 ? 'private' : 'group'));
             const queued = await requestService.enqueueProactive({
                 scopeId,
                 execute: (request) => executeCycle({
                     ...request,
                     kind: cycleKind,
+                    explicitKind: Boolean(requestedKind),
                     configRevision,
                     scopeSession,
                 }),

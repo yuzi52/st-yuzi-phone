@@ -230,6 +230,7 @@ export function validateQQV2ActionBatch(actions, options = {}) {
     const created = new Map();
     let hasMessage = false;
     let hasRead = false;
+    let hasUnread = false;
     let hasNone = false;
     let hasTransfer = false;
 
@@ -260,6 +261,19 @@ export function validateQQV2ActionBatch(actions, options = {}) {
                 throw new QQV2ProtocolError('read 只允许用于私聊');
             }
             hasRead = true;
+            return;
+        }
+        if (action.type === 'unread') {
+            if (!['private-reply', 'private-proactive'].includes(scenario) || (conversationKind(conversations, action.conversation) || created.get(action.conversation)) !== 'private') {
+                throw new QQV2ProtocolError('unread 只允许用于私聊');
+            }
+            hasUnread = true;
+            return;
+        }
+        if (action.type === 'pace') {
+            if (!['private-reply', 'private-proactive'].includes(scenario) || (conversationKind(conversations, action.conversation) || created.get(action.conversation)) !== 'private') {
+                throw new QQV2ProtocolError('pace 只允许用于私聊');
+            }
             return;
         }
         if (action.type === 'transfer') {
@@ -296,10 +310,11 @@ export function validateQQV2ActionBatch(actions, options = {}) {
     }
     if (hasNone && actions.length !== 1) throw new QQV2ProtocolError('none 必须是唯一动作');
     if (scenario === 'private-reply' && (
-        (!hasMessage && !hasRead && !hasTransfer)
-        || (hasRead && (hasMessage || hasTransfer))
+        (!hasMessage && !hasRead && !hasUnread && !hasTransfer)
+        || ((hasRead || hasUnread) && (hasMessage || hasTransfer))
+        || (hasRead && hasUnread)
     )) {
-        throw new QQV2ProtocolError('私聊回复必须返回消息、转账处理或 read，且 read 不能与其他回复并存');
+        throw new QQV2ProtocolError('私聊回复必须返回消息、转账处理、read 或 unread，且 read/unread 不能与其他回复并存');
     }
     return actions.map((action) => ({ ...action }));
 }

@@ -1,6 +1,27 @@
 import { t } from '../../i18n/index.js';
 import { createQQV2Facade } from './facade.js';
 import { resolveMessagingPlatformLabel } from '../platforms.js';
+import {
+    deleteScopeUxState,
+    getConvPrefs,
+    getConversationPresence,
+    getCurrentStoryFloor,
+    getGlobalUxSettings,
+    listCallRecords,
+    listConversationActivities,
+    listDeferredConversations,
+    patchConversationActivity,
+    patchConversationPresence,
+    summarizeCallRecordById,
+} from '../ui/client-store.js';
+import {
+    applyReplyPacingResult,
+    buildRealisticPacingPromptRule,
+    stampMessageStoryFloor,
+} from '../ui/pacing-engine.js';
+import { playPlatformNotificationChime } from '../ui/sound-effects.js';
+import { buildLiveStatusWorldbookContent } from '../worldbook/live-status-worldbook.js';
+import { buildSocialFeedWorldbookProjection } from '../ui/social-feed.js';
 import { getDB } from '../../phone-core/db-bridge.js';
 import {
     createQQV2DatabaseCurrentApiPreset,
@@ -239,6 +260,20 @@ function cloneGlobalSettings(settings) {
                 && Number(source.proactive.privateWeight) <= 100
                 ? Number(source.proactive.privateWeight)
                 : defaults.proactive.privateWeight,
+            ...(source.proactive?.triggerMode === 'probability' ? { triggerMode: 'probability' } : {}),
+            ...(Object.hasOwn(asObject(source.proactive), 'probabilityPercent')
+                ? { probabilityPercent: Math.max(1, Math.min(100, Math.round(Number(source.proactive.probabilityPercent) || 25))) }
+                : {}),
+            ...(Number.isInteger(Number(source.proactive?.minTurns)) && Number(source.proactive.minTurns) > 0
+                ? { minTurns: Number(source.proactive.minTurns) }
+                : {}),
+            ...(Number.isInteger(Number(source.proactive?.maxTurns)) && Number(source.proactive.maxTurns) > 0
+                ? { maxTurns: Number(source.proactive.maxTurns) }
+                : {}),
+            ...(source.proactive?.kindMode === 'random' ? { kindMode: 'random' } : {}),
+            ...(Array.isArray(source.proactive?.enabledPlatforms)
+                ? { enabledPlatforms: [...source.proactive.enabledPlatforms] }
+                : {}),
         },
         voice: normalizeQQVoiceSettings({
             ...defaults.voice,
@@ -777,12 +812,107 @@ export function createQQV2ProductionRuntime(options = {}) {
         }));
     };
 
+    const syncLiveStatusForScope = async (scopeId, {
+        scopeSession = null,
+        currentFloor = getCurrentStoryFloor(),
+        storyTime = '',
+        forceCleanup = false,
+        bookName = '',
+    } = {}) => {
+        if (typeof projectionService.syncLiveStatusEntry !== 'function') return { status: 'skipped' };
+        const uxNow = getGlobalUxSettings();
+        if (!uxNow.liveStatusWorldbookEnabled && !forceCleanup) {
+            return { status: 'skipped' };
+        }
+        const wbSettings = await repository.getWorldbookSettings(scopeId).catch(() => null);
+        const anySyncActive = wbSettings?.enabled === true || uxNow.socialFeedSyncWorldbook === true;
+        if (!uxNow.liveStatusWorldbookEnabled || !anySyncActive) {
+            return runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.syncLiveStatusEntry({
+                scopeId,
+                scopeSession: activeSession,
+                bookName,
+                enabled: false,
+                content: '',
+            }), { scopeSession }).catch(() => ({ status: 'skipped' }));
+        }
+        const conversations = await repository.listConversations(scopeId).catch(() => []);
+        const enriched = await Promise.all(conversations.map(async (conv) => {
+            let title = '';
+            if (conv.kind === 'group') {
+                const group = await repository.getGroup(scopeId, conv.groupId).catch(() => null);
+                title = asText(group?.name, 120);
+            } else {
+                const person = await repository.getPerson(scopeId, conv.personId).catch(() => null);
+                title = asText(person?.formalName, 120);
+            }
+            return { ...conv, title };
+        }));
+        const presenceByConv = {};
+        const convPrefsByConv = {};
+        for (const c of enriched) {
+            presenceByConv[c.conversationId] = getConversationPresence(scopeId, c.conversationId);
+            convPrefsByConv[c.conversationId] = getConvPrefs(scopeId, c.conversationId);
+        }
+        const content = buildLiveStatusWorldbookContent({
+            conversations: enriched,
+            presenceByConv,
+            activityByConv: listConversationActivities(scopeId),
+            convPrefsByConv,
+            callRecords: listCallRecords(scopeId),
+            currentFloor,
+            currentStoryTime: storyTime || getStoryTime(),
+            quietTurns: uxNow.liveStatusQuietTurns,
+            dndMuted: uxNow.dndMuted,
+            fallbackChannelName: wbSettings?.channelName || 'QQ',
+        });
+        return runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.syncLiveStatusEntry({
+            scopeId,
+            scopeSession: activeSession,
+            bookName,
+            enabled: true,
+            content,
+        }), { scopeSession }).catch(() => ({ status: 'skipped' }));
+    };
+
     const notifyProactiveMessageSubscribers = async (details = {}) => {
         const scopeId = asText(details.scopeId, 512);
         const conversationIds = [...new Set(asArray(details.conversationIds)
             .map((conversationId) => asText(conversationId, 256))
             .filter(Boolean))];
         if (!scopeId || conversationIds.length === 0) return;
+        const floorNow = getCurrentStoryFloor();
+        const storyTimeNow = getStoryTime();
+        const openedCid = openedConversationByScope.get(scopeId) || '';
+        let chimePlayed = false;
+        for (const cid of conversationIds) {
+            const isCurrentlyOpen = cid === openedCid;
+            const conv = await repository.getConversation(scopeId, cid).catch(() => null);
+            if (isCurrentlyOpen) {
+                patchConversationActivity(scopeId, cid, {
+                    readUnrepliedFloor: floorNow,
+                    readUnrepliedMentionedSelf: false,
+                    deferredFloor: null,
+                    lastOnlineReplyAt: Date.now(),
+                    lastOnlineReplyFloor: floorNow,
+                });
+            } else {
+                patchConversationActivity(scopeId, cid, {
+                    arrivedFloor: floorNow,
+                    arrivedStoryTime: storyTimeNow,
+                    readUnrepliedFloor: null,
+                    deferredFloor: null,
+                    lastOnlineReplyAt: Date.now(),
+                    lastOnlineReplyFloor: floorNow,
+                });
+                if (!chimePlayed) {
+                    const isMuted = getConvPrefs(scopeId, cid).muted === true;
+                    if (conv && playPlatformNotificationChime(conv.platform, { conversationMuted: isMuted })) {
+                        chimePlayed = true;
+                    }
+                }
+            }
+        }
+        void syncLiveStatusForScope(scopeId, { currentFloor: floorNow, storyTime: storyTimeNow });
         const event = Object.freeze({
             scopeId,
             conversationIds: Object.freeze(conversationIds),
@@ -1205,7 +1335,11 @@ export function createQQV2ProductionRuntime(options = {}) {
         const { personReferences, referenceByPersonId } = createPersonReferences(referencedPeople);
         const { messageReferences, visibleMessageRefs } = createMessageReferences(visibleHistory);
         const historyLines = formatQQHistory(visibleHistory, {
-            kind: conversation.kind, peopleById: facts.peopleById, referenceByPersonId, numbered: true,
+            kind: conversation.kind,
+            peopleById: facts.peopleById,
+            referenceByPersonId,
+            numbered: true,
+            resolveCallSummary: (callId) => summarizeCallRecordById(scopeId, callId),
         });
         const storyMessages = safeRead(() => host.readStoryMessages(), []);
         const people = facts.people.map((person) => person.formalName);
@@ -1384,13 +1518,20 @@ export function createQQV2ProductionRuntime(options = {}) {
         getStoryTime,
         async buildManualRequest(input) {
             const context = await resolvePromptContext(input);
+            const messages = Array.from(buildManualQQV2Request({
+                preset: input.preset,
+                variables: context.variables,
+                history: context.history,
+                currentMessage: input.currentMessage,
+            }));
+            if (getGlobalUxSettings().pacingEnabled === true && input.conversation?.kind === 'private' && !input.conversation?.assistantCharacterId) {
+                messages.unshift(Object.freeze({
+                    role: 'system',
+                    content: buildRealisticPacingPromptRule(input.scopeId, input.conversation.conversationId),
+                }));
+            }
             return {
-                messages: buildManualQQV2Request({
-                    preset: input.preset,
-                    variables: context.variables,
-                    history: context.history,
-                    currentMessage: input.currentMessage,
-                }),
+                messages: Object.freeze(messages),
                 references: {
                     [input.conversation.kind === 'group' ? 'G1' : 'P1']: input.conversation.conversationId,
                 },
@@ -1414,6 +1555,72 @@ export function createQQV2ProductionRuntime(options = {}) {
         },
         async afterManualMutation(input) {
             const conversationIds = [input.conversationId, ...asArray(input.actionResult?.createdConversationIds)];
+            if (input.kind === 'user-message' && input.message?.messageId) {
+                stampMessageStoryFloor(input.scopeId, input.message.messageId);
+            }
+            if (input.kind !== 'user-message' && input.actionResult) {
+                const applied = asArray(input.actionResult.applied);
+                const unreadAct = applied.find((a) => a?.type === 'unread');
+                const readAct = applied.find((a) => a?.type === 'read');
+                const paceAct = applied.find((a) => a?.type === 'pace');
+                const msgList = await repository.listMessages(input.scopeId, input.conversationId).catch(() => []);
+                const latestSelf = msgList.filter((m) => m.senderId === SELF_ID).sort((a, b) => b.sequence - a.sequence)[0];
+                const newIds = new Set(applied.filter((a) => a?.type === 'message' && a.messageId).map((a) => a.messageId));
+                const replyMessages = msgList.filter((m) => newIds.has(m.messageId));
+                if (unreadAct) {
+                    applyReplyPacingResult(input.scopeId, input.conversationId, {
+                        outcome: 'unread',
+                        statusText: unreadAct.statusText,
+                        deferTurns: unreadAct.deferTurns,
+                        storyTime: input.storyTime,
+                        latestSelfSeq: latestSelf?.sequence || 0,
+                    });
+                } else if (readAct) {
+                    applyReplyPacingResult(input.scopeId, input.conversationId, {
+                        outcome: 'read',
+                        storyTime: input.storyTime,
+                        latestSelfSeq: latestSelf?.sequence || 0,
+                    });
+                } else if (replyMessages.length) {
+                    applyReplyPacingResult(input.scopeId, input.conversationId, {
+                        outcome: 'reply',
+                        tier: paceAct?.tier || 'normal',
+                        statusText: paceAct?.statusText || '',
+                        replyMessages,
+                        storyTime: input.storyTime,
+                        latestSelfSeq: latestSelf?.sequence || 0,
+                    });
+                    const floorNow = getCurrentStoryFloor();
+                    const isCurrentlyOpen = openedConversationByScope.get(input.scopeId) === input.conversationId;
+                    const convObj = await repository.getConversation(input.scopeId, input.conversationId).catch(() => null);
+                    if (isCurrentlyOpen) {
+                        const mentionedSelf = Boolean(
+                            convObj?.kind === 'group'
+                            && replyMessages.some((m) => (
+                                (Array.isArray(m?.mentionIds) && m.mentionIds.includes(SELF_ID))
+                                || m?.mentionAll === true
+                            )),
+                        );
+                        patchConversationActivity(input.scopeId, input.conversationId, {
+                            readUnrepliedFloor: floorNow,
+                            readUnrepliedMentionedSelf: mentionedSelf,
+                            deferredFloor: null,
+                        });
+                    } else {
+                        patchConversationActivity(input.scopeId, input.conversationId, {
+                            arrivedFloor: floorNow,
+                            arrivedStoryTime: input.storyTime || getStoryTime(),
+                            readUnrepliedFloor: null,
+                            deferredFloor: null,
+                        });
+                        if (convObj) {
+                            playPlatformNotificationChime(convObj.platform, {
+                                conversationMuted: getConvPrefs(input.scopeId, input.conversationId).muted === true,
+                            });
+                        }
+                    }
+                }
+            }
             await markIncomingActionMessagesUnread({
                 scopeId: input.scopeId,
                 scopeSession: input.scopeSession,
@@ -1424,6 +1631,13 @@ export function createQQV2ProductionRuntime(options = {}) {
                 scopeId: input.scopeId,
                 scopeSession: input.scopeSession,
                 conversationIds,
+                storyTime: input.storyTime,
+            });
+            if (input.kind === 'user-message' && input.conversationId) {
+                patchConversationActivity(input.scopeId, input.conversationId, { readUnrepliedFloor: null });
+            }
+            await syncLiveStatusForScope(input.scopeId, {
+                scopeSession: input.scopeSession,
                 storyTime: input.storyTime,
             });
             if (input.scopeSession?.isReady?.()) await notifySubscribers(input.scopeId,
@@ -1446,6 +1660,7 @@ export function createQQV2ProductionRuntime(options = {}) {
         getStoryTime,
         getUserName,
         actionService,
+        isConversationMuted: (scopeId, conversationId) => getConvPrefs(scopeId, conversationId).muted === true,
         onMessagesCommitted: notifyProactiveMessageSubscribers,
         async getPromptContext({ scopeId, scopeSession, scope, kind, candidates, runtimeSettings, storyTime }) {
             const people = [...new Set(candidates.flatMap((candidate) => [
@@ -1547,6 +1762,25 @@ export function createQQV2ProductionRuntime(options = {}) {
         proactiveRetryTasks.set(scopeId, { token: retryToken, task: retryTask });
     };
 
+    const proactiveRandom = typeof options.random === 'function' ? options.random : Math.random;
+
+    const resolveIntervalBounds = (settings) => {
+        const base = Number(settings?.everyTurns);
+        const fallback = Number.isInteger(base) && base > 0 ? base : 5;
+        const rawMin = Number(settings?.minTurns);
+        const rawMax = Number(settings?.maxTurns);
+        const minTurns = Number.isInteger(rawMin) && rawMin > 0 ? rawMin : fallback;
+        const maxTurns = Number.isInteger(rawMax) && rawMax > 0 ? Math.max(minTurns, rawMax) : Math.max(minTurns, fallback);
+        return { minTurns, maxTurns };
+    };
+
+    const pickTargetTurns = (minTurns, maxTurns) => {
+        if (minTurns >= maxTurns) return minTurns;
+        const span = maxTurns - minTurns + 1;
+        const roll = Math.max(0, Math.min(0.999999, Number(proactiveRandom()) || 0));
+        return minTurns + Math.floor(roll * span);
+    };
+
     async function enqueuePersistedDueProactive(scopeId, scopeSession, { retryWhenBusy = true } = {}) {
         if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
         const [progress, settings] = await Promise.all([
@@ -1554,14 +1788,19 @@ export function createQQV2ProductionRuntime(options = {}) {
             proactiveService.getState(scopeId, { scopeSession }),
         ]);
         if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
-        const everyTurns = Number(settings?.everyTurns);
+        if (settings?.enabled !== true) return;
         const counter = Number.isInteger(Number(progress?.counter))
             ? Math.max(0, Number(progress.counter))
             : 0;
-        if (settings?.enabled !== true
-            || !Number.isInteger(everyTurns)
-            || everyTurns <= 0
-            || counter < everyTurns) {
+        const isProbabilityMode = settings?.triggerMode === 'probability';
+        const { minTurns, maxTurns } = resolveIntervalBounds(settings);
+        const savedTarget = Number(progress?.targetTurns);
+        const requiredTurns = isProbabilityMode
+            ? 1
+            : (minTurns < maxTurns && Number.isInteger(savedTarget) && savedTarget >= minTurns && savedTarget <= maxTurns
+                ? savedTarget
+                : minTurns);
+        if (!Number.isInteger(requiredTurns) || requiredTurns <= 0 || counter < requiredTurns) {
             return;
         }
 
@@ -1573,7 +1812,8 @@ export function createQQV2ProductionRuntime(options = {}) {
             context: {
                 scopeId,
                 counter,
-                everyTurns,
+                everyTurns: requiredTurns,
+                triggerMode: isProbabilityMode ? 'probability' : 'interval',
                 queued: enqueueResult?.queued === true,
                 skipped: asText(enqueueResult?.skipped, 80),
             },
@@ -1586,11 +1826,17 @@ export function createQQV2ProductionRuntime(options = {}) {
             return;
         }
 
-        const remainingCounter = Math.max(0, counter - everyTurns);
+        const remainingCounter = isProbabilityMode ? 0 : Math.max(0, counter - requiredTurns);
+        const nextTarget = !isProbabilityMode && minTurns < maxTurns
+            ? pickTargetTurns(minTurns, maxTurns)
+            : null;
         await repository.updateProactiveProgress(scopeId, {
             counter: remainingCounter,
+            targetTurns: nextTarget,
         }, { scopeSession });
-        if (remainingCounter >= everyTurns) schedulePendingProactiveRetry(scopeId);
+        if (!isProbabilityMode && remainingCounter >= (nextTarget || minTurns)) {
+            schedulePendingProactiveRetry(scopeId);
+        }
     }
 
     const scheduleProactiveStoryReply = (facts) => {
@@ -1613,15 +1859,75 @@ export function createQQV2ProductionRuntime(options = {}) {
             const progress = await repository.getProactiveProgress(scopeId);
             if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
             if (asText(progress?.lastStoryMessageKey, 512) === storyMessageKey) return;
+            const storyFloorNow = getCurrentStoryFloor() || countEligibleStoryAiFloors(storyMessages);
+            const deferredDue = listDeferredConversations(scopeId)
+                .filter((item) => storyFloorNow >= Number(item.presence?.deferred?.unlockAtFloor || 0));
+            for (const item of deferredDue) {
+                patchConversationPresence(scopeId, item.conversationId, {
+                    status: 'online',
+                    statusText: '刚刚上线',
+                    deferred: null,
+                });
+                patchConversationActivity(scopeId, item.conversationId, { deferredFloor: null });
+                try {
+                    await requestService.retry({ scopeId, conversationId: item.conversationId });
+                } catch { /* ignore if nothing pending */ }
+            }
+            const uxNow = getGlobalUxSettings();
+            if (uxNow.socialFeedSyncWorldbook && typeof projectionService.syncSocialFeedEntry === 'function') {
+                const feedProj = buildSocialFeedWorldbookProjection(scopeId, storyFloorNow);
+                await runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.syncSocialFeedEntry({
+                    scopeId,
+                    scopeSession: activeSession,
+                    enabled: feedProj.enabled,
+                    content: feedProj.content,
+                }), { scopeSession }).catch(() => {});
+            }
+            if (uxNow.chatWorldbookMaxTurns > 0) {
+                await runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.reconcileScope({
+                    scopeId,
+                    scopeSession: activeSession,
+                    userName: getUserName(),
+                    storyTime: getStoryTime(),
+                }), { scopeSession }).catch(() => {});
+            }
+            if (uxNow.liveStatusWorldbookEnabled) {
+                await syncLiveStatusForScope(scopeId, {
+                    scopeSession,
+                    currentFloor: storyFloorNow,
+                    storyTime: getStoryTime(),
+                });
+            }
+            if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
             const settings = await proactiveService.getState(scopeId, { scopeSession });
             if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
-            const everyTurns = Number(settings?.everyTurns);
-            if (settings?.enabled !== true || !Number.isInteger(everyTurns) || everyTurns <= 0) {
+            if (settings?.enabled !== true) {
                 await repository.updateProactiveProgress(scopeId, {
                     lastStoryMessageKey: storyMessageKey,
                 }, { scopeSession });
                 return;
             }
+            if (settings?.triggerMode === 'probability') {
+                const prob = Math.max(1, Math.min(100, Number(settings.probabilityPercent) || 25));
+                const hit = (Number(proactiveRandom()) || 0) * 100 < prob;
+                await repository.updateProactiveProgress(scopeId, {
+                    counter: hit ? 1 : 0,
+                    lastStoryMessageKey: storyMessageKey,
+                    targetTurns: null,
+                }, { scopeSession });
+                if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
+                if (hit) {
+                    await enqueuePersistedDueProactive(scopeId, scopeSession);
+                }
+                return;
+            }
+            const { minTurns, maxTurns } = resolveIntervalBounds(settings);
+            const savedTarget = Number(progress?.targetTurns);
+            const activeTarget = minTurns < maxTurns
+                ? (Number.isInteger(savedTarget) && savedTarget >= minTurns && savedTarget <= maxTurns
+                    ? savedTarget
+                    : pickTargetTurns(minTurns, maxTurns))
+                : minTurns;
             const currentCounter = Number.isInteger(Number(progress?.counter))
                 ? Math.max(0, Number(progress.counter))
                 : 0;
@@ -1629,6 +1935,7 @@ export function createQQV2ProductionRuntime(options = {}) {
             await repository.updateProactiveProgress(scopeId, {
                 counter: nextCounter,
                 lastStoryMessageKey: storyMessageKey,
+                ...(minTurns < maxTurns ? { targetTurns: activeTarget } : { targetTurns: null }),
             }, { scopeSession });
             options.logger?.debug?.({
                 action: 'proactive.counter.advanced',
@@ -1637,12 +1944,12 @@ export function createQQV2ProductionRuntime(options = {}) {
                     scopeId,
                     messageId,
                     counter: nextCounter,
-                    everyTurns,
-                    due: nextCounter >= everyTurns,
+                    everyTurns: activeTarget,
+                    due: nextCounter >= activeTarget,
                 },
             });
             if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
-            if (nextCounter >= everyTurns) {
+            if (nextCounter >= activeTarget) {
                 await enqueuePersistedDueProactive(scopeId, scopeSession);
             }
         });
@@ -1658,6 +1965,7 @@ export function createQQV2ProductionRuntime(options = {}) {
         const projection = await runWorldbookMutation(() => removeInactiveScopeProjections(scopeId));
         if (projection?.status !== 'removed') return { status: 'pending', scopeId };
         const deletion = await repository.deleteScope(scopeId);
+        deleteScopeUxState(scopeId);
         clearScopeRuntimeState(scopeId);
         await deleteStoredImages(deletion?.releasedGeneratedImagePaths);
         return { status: 'deleted', scopeId };
@@ -1704,6 +2012,12 @@ export function createQQV2ProductionRuntime(options = {}) {
                     userName: getUserName(),
                     storyTime: getStoryTime(),
                 }), { scopeSession, allowTransition: true });
+            }
+            if (getGlobalUxSettings().liveStatusWorldbookEnabled === true) {
+                await syncLiveStatusForScope(scope.scopeId, {
+                    scopeSession,
+                    forceCleanup: true,
+                });
             }
         },
         async onScopeReady(scopeSession) {
@@ -2178,7 +2492,7 @@ export function createQQV2ProductionRuntime(options = {}) {
             const scopeSession = captureReadyScopeSession(scopeId);
             const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
             assertConversationWritable(normalizedScopeId, conversationId);
-            await repository.getConversation(normalizedScopeId, asText(conversationId, 256));
+            const beforeConv = await repository.getConversation(normalizedScopeId, asText(conversationId, 256));
             assertReadyScopeSession(scopeSession);
             const result = await repository.openConversation(
                 normalizedScopeId,
@@ -2188,6 +2502,32 @@ export function createQQV2ProductionRuntime(options = {}) {
             assertReadyScopeSession(scopeSession);
             openedConversationByScope.set(normalizedScopeId, result.conversationId);
             assertReadyScopeSession(scopeSession);
+            if (getGlobalUxSettings().liveStatusWorldbookEnabled) {
+                const messages = await repository.listMessages(normalizedScopeId, result.conversationId).catch(() => []);
+                const lastNonSystem = [...messages].reverse().find(
+                    (m) => m && m.senderType !== 'system' && m.senderId !== '__system__',
+                );
+                const lastIsNpc = Boolean(lastNonSystem && lastNonSystem.senderType !== 'self' && lastNonSystem.senderId !== SELF_ID);
+                if (lastIsNpc && Number(beforeConv?.unreadCount || 0) > 0) {
+                    const mentionedSelf = Boolean(
+                        beforeConv?.kind === 'group'
+                        && ((Array.isArray(lastNonSystem.mentionIds) && lastNonSystem.mentionIds.includes(SELF_ID))
+                            || lastNonSystem.mentionAll === true),
+                    );
+                    patchConversationActivity(normalizedScopeId, result.conversationId, {
+                        readUnrepliedFloor: getCurrentStoryFloor(),
+                        readUnrepliedMentionedSelf: mentionedSelf,
+                    });
+                }
+                if (Number(beforeConv?.unreadCount || 0) > 0) {
+                    void syncConversations({
+                        scopeId: normalizedScopeId,
+                        scopeSession,
+                        conversationIds: [result.conversationId],
+                    }).catch(() => {});
+                    void syncLiveStatusForScope(normalizedScopeId, { scopeSession });
+                }
+            }
             await notifySubscribers(normalizedScopeId, {
                 reason: 'conversation-opened',
                 conversationId: result.conversationId,
@@ -2285,6 +2625,7 @@ export function createQQV2ProductionRuntime(options = {}) {
                 storyTime: asText(storyTime, 128),
             }, { scopeSession });
             await requestService.cancelConversation?.({ scopeId: normalizedScopeId, conversationId });
+            await syncLiveStatusForScope(normalizedScopeId, { scopeSession });
             await notifySubscribers(normalizedScopeId);
             return result;
         },
@@ -2301,6 +2642,12 @@ export function createQQV2ProductionRuntime(options = {}) {
                 asText(storyTime, 128),
                 { scopeSession },
             );
+            await syncConversations({
+                scopeId: normalizedScopeId,
+                scopeSession,
+                conversationIds: [asText(conversationId, 256)],
+                storyTime: asText(storyTime, 128),
+            }).catch(() => {});
             await notifySubscribers(normalizedScopeId, { reason: 'transfer-handled', conversationId });
             return result;
         },
@@ -2404,6 +2751,23 @@ export function createQQV2ProductionRuntime(options = {}) {
                 manual: true,
             });
         },
+        async triggerProactiveCycle({ scopeId, kind = '' } = {}) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const queue = requestService.getQueueState?.();
+            if (queue?.active || queue?.queued?.length) {
+                return Object.freeze({ queued: false, skipped: 'request-pending' });
+            }
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            if (!scopeSessionIsCurrent(scopeSession)) {
+                return Object.freeze({ queued: false, skipped: 'scope-session-inactive' });
+            }
+            return proactiveService.enqueueProactiveCycle({
+                scopeId: normalizedScopeId,
+                scopeSession,
+                ...(kind === 'private' || kind === 'group' ? { kind } : {}),
+                manual: true,
+            });
+        },
         async updateGlobalSettings({ scopeId, settings = {}, userName = getUserName(), storyTime = getStoryTime() }) {
             const scopeSession = captureReadyScopeSession(scopeId);
             const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
@@ -2433,6 +2797,12 @@ export function createQQV2ProductionRuntime(options = {}) {
                     ...(hasOwn(proactive, 'enabled') ? { enabled: proactive.enabled === true } : {}),
                     ...(hasOwn(proactive, 'everyTurns') ? { everyTurns: proactive.everyTurns } : {}),
                     ...(hasOwn(proactive, 'privateWeight') ? { privateWeight: proactive.privateWeight } : {}),
+                    ...(hasOwn(proactive, 'triggerMode') ? { triggerMode: proactive.triggerMode } : {}),
+                    ...(hasOwn(proactive, 'probabilityPercent') ? { probabilityPercent: proactive.probabilityPercent } : {}),
+                    ...(hasOwn(proactive, 'minTurns') ? { minTurns: proactive.minTurns } : {}),
+                    ...(hasOwn(proactive, 'maxTurns') ? { maxTurns: proactive.maxTurns } : {}),
+                    ...(hasOwn(proactive, 'kindMode') ? { kindMode: proactive.kindMode } : {}),
+                    ...(hasOwn(proactive, 'enabledPlatforms') ? { enabledPlatforms: proactive.enabledPlatforms } : {}),
                 };
             }
             // 语音设置跨聊天共享，必须和 proactive 一样走共享设置；写进
@@ -2443,6 +2813,10 @@ export function createQQV2ProductionRuntime(options = {}) {
                 delete scalarPatch.voice;
             }
             if (hasOwn(source, 'worldbook')) {
+                const previousBookName = asText(
+                    (await repository.getWorldbookSettings(normalizedScopeId).catch(() => null))?.bookName,
+                    256,
+                );
                 requireWorldbookMutationResult(await runActiveWorldbookMutation(normalizedScopeId, (scopeSession) => projectionService.setGlobalSettings({
                     scopeId: normalizedScopeId,
                     scopeSession,
@@ -2450,6 +2824,22 @@ export function createQQV2ProductionRuntime(options = {}) {
                     userName: asText(userName, 256),
                     storyTime: asText(storyTime, 128),
                 }), { scopeSession }));
+                if (getGlobalUxSettings().liveStatusWorldbookEnabled === true) {
+                    const nextBookName = asText(
+                        (await repository.getWorldbookSettings(normalizedScopeId).catch(() => null))?.bookName,
+                        256,
+                    );
+                    if (previousBookName && previousBookName !== nextBookName) {
+                        await runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.syncLiveStatusEntry({
+                            scopeId: normalizedScopeId,
+                            scopeSession: activeSession,
+                            bookName: previousBookName,
+                            enabled: false,
+                            content: '',
+                        }), { scopeSession }).catch(() => {});
+                    }
+                    await syncLiveStatusForScope(normalizedScopeId, { scopeSession, forceCleanup: true });
+                }
             }
             if (Object.keys(sharedPatch).length > 0) {
                 await updateSharedRuntimeSettings(normalizedScopeId, sharedPatch, { scopeSession });
@@ -2629,7 +3019,7 @@ export function createQQV2ProductionRuntime(options = {}) {
             await notifySubscribers(normalizedScopeId);
             return result;
         },
-        async sendManual({ scopeId, conversationId, message }) {
+        async sendManual({ scopeId, conversationId, message, silent = false }) {
             assertConversationWritable(scopeId, conversationId);
             const conversation = await getConversation(scopeId, conversationId);
             const messageWithStoryTime = {
@@ -2646,9 +3036,98 @@ export function createQQV2ProductionRuntime(options = {}) {
                     },
                 }
                 : messageWithStoryTime;
-            const result = await requestService.sendManual({ scopeId, conversationId, message: normalizedMessage });
+            const ux = getGlobalUxSettings();
+            const isDeferredOffline = ux.pacingEnabled === true
+                && conversation?.kind === 'private'
+                && !conversation?.assistantCharacterId
+                && Boolean(getConversationPresence(scopeId, conversationId)?.deferred);
+            const coalesceDelayMs = ux.pacingEnabled === true ? 2500 : undefined;
+            const result = await requestService.sendManual({
+                scopeId,
+                conversationId,
+                message: normalizedMessage,
+                silent: silent === true || isDeferredOffline,
+                coalesceDelayMs,
+            });
             await notifySubscribers(scopeId, { reason: 'manual-send-accepted', conversationId });
             return result;
+        },
+        async runAuxPrompt({ scopeId, conversationId = '', userPrompt = '' } = {}) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            const scope = await repository.getScope(normalizedScopeId);
+            const settings = await resolveRuntimeSettings(normalizedScopeId, scope, { scopeSession });
+            const apiPreset = await resolveApiPreset(settings.activeApiPresetId);
+            if (!apiPreset) throw new Error(t("请先在设置中配置聊天 API"));
+            const storyMessages = safeRead(() => host.readStoryMessages(), []);
+            const people = Object.values(scope?.people || {}).map((p) => asText(p?.formalName, 120)).filter(Boolean);
+            const recentMsgs = conversationId
+                ? (await repository.listMessages(normalizedScopeId, conversationId).catch(() => [])).slice(-12)
+                : [];
+            let worldbookText = '';
+            try {
+                const wb = await resolveWorldbookContent({
+                    scopeId: normalizedScopeId,
+                    scopeSession,
+                    hostMessages: storyMessages,
+                    people,
+                    conversations: recentMsgs.length
+                        ? [{ messages: recentMsgs.map((m) => asText(m?.content, 500)).filter(Boolean) }]
+                        : [],
+                });
+                worldbookText = asText(typeof wb === 'string' ? wb : wb?.content, 16000);
+            } catch { /* worldbook optional */ }
+            const storyContext = asText(buildQQV2StoryContext(
+                storyMessages,
+                settings.hostContextTurns,
+                {
+                    extractTag: settings.hostContextExtractTag,
+                    excludeTags: settings.hostContextExcludeTags,
+                },
+            ), 8000);
+            const sysParts = [
+                '你是角色扮演手机通讯系统的真实角色响应器，严格遵循指令格式输出简洁、自然、高代入感的内容。',
+                worldbookText ? `【世界书设定】\n${worldbookText}` : '',
+                storyContext ? `【近期正文上下文】\n${storyContext}` : '',
+                getStoryTime() ? `【当前故事时间】${getStoryTime()}` : '',
+            ].filter(Boolean);
+            const response = await backend.generate({
+                preset: apiPreset,
+                messages: [
+                    { role: 'system', content: sysParts.join('\n\n') },
+                    { role: 'user', content: asText(userPrompt, 8000) },
+                ],
+            });
+            return { ok: true, text: asText(response?.content ?? response, 8000) };
+        },
+        async syncSocialFeedWorldbook({ scopeId, enabled = false, content = '' } = {}) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            if (typeof projectionService.syncSocialFeedEntry !== 'function') {
+                return { status: 'skipped' };
+            }
+            return runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.syncSocialFeedEntry({
+                scopeId: normalizedScopeId,
+                scopeSession: activeSession,
+                enabled: enabled === true,
+                content: asText(content, 24000),
+            }), { scopeSession });
+        },
+        async syncLiveStatusWorldbook({ scopeId, reconcileConversations = false } = {}) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            if (reconcileConversations) {
+                await runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.reconcileScope({
+                    scopeId: normalizedScopeId,
+                    scopeSession: activeSession,
+                    userName: getUserName(),
+                    storyTime: getStoryTime(),
+                }), { scopeSession }).catch(() => {});
+            }
+            return syncLiveStatusForScope(normalizedScopeId, {
+                scopeSession,
+                forceCleanup: reconcileConversations === true,
+            });
         },
         async translateImagePrompt(input = {}) {
             return resolveImagePromptTranslation(input);
@@ -2751,6 +3230,70 @@ export function createQQV2ProductionRuntime(options = {}) {
                 if (generatedPath && !committed) await deleteStoredImage(generatedPath);
                 throw error;
             }
+        },
+        async generateSocialPostImage({ scopeId, postId, authorName = '', isSelf = false, description = '' } = {}) {
+            if (!composeCharacterImagePrompt) {
+                throw imageGenerationError('人物提示词服务不可用', 'image_prompt_composer_unavailable');
+            }
+            if (typeof imageGenerationService?.generateAndStore !== 'function') {
+                throw imageGenerationError('生图服务不可用', 'image_generation_unavailable');
+            }
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            const safePostId = asText(postId, 128) || 'post';
+            const rawDescription = asText(description, 2000);
+            if (!rawDescription) {
+                throw imageGenerationError('配图描述为空，无法生成图片', 'image_prompt_empty');
+            }
+            const resolvedAuthor = isSelf
+                ? (await getPersonaName({ scopeId: normalizedScopeId, postId: safePostId })) || asText(authorName, 120)
+                : asText(authorName, 120);
+            assertReadyScopeSession(scopeSession);
+            const promptResult = await composeCharacterImagePrompt({
+                explicitNames: resolvedAuthor ? [resolvedAuthor] : [],
+                description: rawDescription,
+                scanDescription: true,
+            });
+            const naturalPrompt = asText(
+                typeof promptResult === 'string' ? promptResult : promptResult?.prompt,
+            ) || rawDescription;
+            assertReadyScopeSession(scopeSession);
+
+            const imageGenerationConfig = normalizeImageGenerationSettings(
+                safeRead(getImageGenerationConfig, {}),
+            );
+            const generated = asObject(await imageGenerationOrchestrator.generate({
+                naturalPrompt,
+                timeoutMs: imageGenerationConfig.timeoutMs,
+                ...(imageGenerationConfig.promptTranslationEnabled
+                    ? {
+                        translation: {
+                            apiPresetId: imageGenerationConfig.promptTranslationApiPresetId,
+                            imageGenerationPresetId: imageGenerationConfig.promptTranslationPresetId,
+                        },
+                    }
+                    : {}),
+                filterSettings: imageGenerationConfig,
+                width: null,
+                height: null,
+                folder: 'yuzi-phone-generated',
+                filename: `social-${safePostId}-${Math.trunc(Number(now()) || Date.now())}`,
+                signal: scopeSession.signal,
+            }));
+            const generatedPath = asText(generated.path, 2048);
+            if (generated.ok === false || !generatedPath) {
+                throw imageGenerationError(
+                    asText(generated.error?.message || generated.message, 1000) || '动态配图生成失败',
+                    asText(generated.error?.code || generated.status, 128) || 'image_generation_failed',
+                );
+            }
+            assertReadyScopeSession(scopeSession);
+            return {
+                path: generatedPath,
+                generatedAt: Number.isFinite(Number(generated.generatedAt)) && Number(generated.generatedAt) > 0
+                    ? Math.trunc(Number(generated.generatedAt))
+                    : Math.trunc(Number(now()) || Date.now()),
+            };
         },
         /**
          * Turn one voice message into playable audio. Nothing is generated until
@@ -3154,6 +3697,7 @@ export function createQQV2ProductionRuntime(options = {}) {
                 userName: asText(userName, 256),
                 storyTime: asText(storyTime, 128),
             });
+            await syncLiveStatusForScope(normalizedScopeId, { scopeSession });
             assertReadyScopeSession(scopeSession);
             await notifySubscribers(normalizedScopeId, { reason: 'messages-deleted', conversationId });
             return result;
@@ -3224,6 +3768,7 @@ export function createQQV2ProductionRuntime(options = {}) {
                 if (openedConversationByScope.get(normalizedScopeId) === conversationId) {
                     openedConversationByScope.delete(normalizedScopeId);
                 }
+                await syncLiveStatusForScope(normalizedScopeId, { scopeSession });
                 await notifySubscribers(normalizedScopeId);
                 return { deleted: true, mode: asText(deleted?.mode, 32) || 'deleted' };
             } finally {
