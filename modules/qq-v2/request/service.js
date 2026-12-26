@@ -123,7 +123,7 @@ function assertManualActionsTargetConversation(actions, conversationId) {
             throw new QQV2RequestError('QQ action batch is invalid', 'invalid_action_batch');
         }
         if (action.type === 'none') continue;
-        if (!['message', 'read', 'transfer', 'group'].includes(action.type)) {
+        if (!['message', 'read', 'unread', 'pace', 'transfer', 'group'].includes(action.type)) {
             throw new QQV2RequestError('Manual QQ response contains an unsupported action', 'manual_action_invalid');
         }
         if (asText(action.conversation, 256) !== conversationId) {
@@ -580,7 +580,10 @@ export function createQQV2RequestService(options = {}) {
     const enqueue = (scopeId, conversationId, scopeSession, options = {}) => {
         if (!scopeSessionIsReady(scopeSession)) throw staleScopeError();
         const key = requestKey(scopeId, conversationId);
-        const readyAt = Date.now() + (options.coalesce === false ? 0 : MANUAL_COALESCING_DELAY_MS);
+        const coalesceDelay = Number.isInteger(options.coalesceDelayMs) && options.coalesceDelayMs >= 0
+            ? options.coalesceDelayMs
+            : MANUAL_COALESCING_DELAY_MS;
+        const readyAt = Date.now() + (options.coalesce === false ? 0 : coalesceDelay);
         let entry = queued.get(key);
         if (!entry) {
             entry = {
@@ -782,9 +785,10 @@ export function createQQV2RequestService(options = {}) {
             const settings = await runtimeSettingsResolver(scopeId, scope, { scopeSession });
             const key = requestKey(scopeId, conversationId);
             const runningEntry = active?.key === key && !active.controller.signal.aborted ? active : null;
-            const shouldRequest = settings.sendButtonEnabled !== true || queued.has(key) || Boolean(runningEntry);
-            preemptProactiveForManual();
-            if (runningEntry) superseding.add(key);
+            const silent = input.silent === true;
+            const shouldRequest = !silent && (settings.sendButtonEnabled !== true || queued.has(key) || Boolean(runningEntry));
+            if (!silent) preemptProactiveForManual();
+            if (!silent && runningEntry) superseding.add(key);
             const message = input.message && typeof input.message === 'object' ? input.message : {};
             let created;
             try {
@@ -811,11 +815,12 @@ export function createQQV2RequestService(options = {}) {
                 return Object.freeze({ message: created });
             }
             if (!shouldRequest) return Object.freeze({ message: created });
+            const coalesceDelayMs = Number.isInteger(input.coalesceDelayMs) ? input.coalesceDelayMs : undefined;
             if (runningEntry && active === runningEntry) {
-                enqueue(scopeId, conversationId, scopeSession, { serial: runningEntry.serial });
+                enqueue(scopeId, conversationId, scopeSession, { serial: runningEntry.serial, coalesceDelayMs });
                 abortEntry(runningEntry, 'new-manual-message');
             } else {
-                enqueue(scopeId, conversationId, scopeSession);
+                enqueue(scopeId, conversationId, scopeSession, { coalesceDelayMs });
             }
             superseding.delete(key);
             return Object.freeze({ message: created });

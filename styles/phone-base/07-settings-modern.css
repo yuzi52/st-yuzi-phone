@@ -1958,3 +1958,1005 @@
     white-space: normal;
     overflow-wrap: anywhere;
 }
+
+/* Silky iOS push/pop slide transition when navigating between Settings Home and sub-pages. */
+#yuzi-phone-standalone .phone-settings-page[data-yuzi-settings-motion="push"] {
+    will-change: transform, opacity;
+    animation: yuziSettingsSlidePush 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+#yuzi-phone-standalone .phone-settings-page[data-yuzi-settings-motion="pop"] {
+    will-change: transform, opacity;
+    animation: yuziSettingsSlidePop 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes yuziSettingsSlidePush {
+    0% {
+        opacity: 0.56;
+        transform: translate3d(26%, 0, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@keyframes yuziSettingsSlidePop {
+    0% {
+        opacity: 0.66;
+        transform: translate3d(-18%, 0, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #yuzi-phone-standalone .phone-settings-page[data-yuzi-settings-motion] {
+        animation: none !important;
+    }
+}
+
+/* 窗口大小一键切换（小窗 / 正常手机 / 平板）：窄屏 280px 也不换行挤压。 */
+#yuzi-phone-standalone .phone-ios-window-size-row,
+#yuzi-phone-standalone .phone-settings-window-size-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 11px;
+    padding-bottom: 11px;
+}
+
+#yuzi-phone-standalone .phone-ios-window-size-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+}
+
+#yuzi-phone-standalone .phone-ios-window-size-meta {
+    font-size: 12px;
+    color: var(--yuzi-theme-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+#yuzi-phone-standalone .phone-ios-window-size-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#yuzi-phone-standalone .phone-ios-window-size-seg .phone-ios-seg-item {
+    min-width: 0;
+    padding-inline: 6px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* 通讯与社交统一设置页（2 个顶置总开关 + 4 个子页 + 素材库网格） */
+#yuzi-phone-standalone .phone-comm-switch-row,
+#yuzi-phone-standalone .phone-comm-entry-row {
+    align-items: center;
+    gap: 10px;
+}
+
+#yuzi-phone-standalone .phone-comm-row-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+#yuzi-phone-standalone .phone-comm-row-sub {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--yuzi-settings-text-secondary, #7A7772);
+    white-space: normal;
+}
+
+#yuzi-phone-standalone .phone-comm-select-row {
+    justify-content: space-between;
+    gap: 10px;
+}
+
+#yuzi-phone-standalone .phone-comm-native-select {
+    max-width: 58%;
+    min-width: 84px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #3A3731) 14%, transparent);
+    background: var(--yuzi-settings-surface-soft, rgba(255, 255, 255, 0.72));
+    color: var(--yuzi-settings-text-primary, #3A3731);
+    font-size: 13px;
+}
+
+#yuzi-phone-standalone .phone-comm-num-input {
+    width: 72px;
+    flex: 0 0 auto;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+#yuzi-phone-standalone .phone-comm-seg-row {
+    padding-block: 10px;
+}
+
+#yuzi-phone-standalone .phone-comm-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#yuzi-phone-standalone .phone-comm-range-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-range-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#yuzi-phone-standalone .phone-comm-range {
+    width: 100%;
+    accent-color: var(--yuzi-settings-accent, #0A84FF);
+}
+
+#yuzi-phone-standalone .phone-comm-timewindow-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-actions {
+    padding: 14px 2px 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-save-btn {
+    width: 100%;
+    min-height: 40px;
+    border-radius: 11px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-nav-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-nav-pill {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 12%, transparent);
+    color: var(--yuzi-settings-accent, #0A84FF);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+#yuzi-phone-standalone .phone-comm-nav-pill.is-danger {
+    background: color-mix(in srgb, var(--yuzi-settings-danger, #E5484D) 14%, transparent);
+    color: var(--yuzi-settings-danger, #E5484D);
+}
+
+#yuzi-phone-standalone .phone-comm-sound-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-mini-pill {
+    padding: 4px 9px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 35%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 10%, transparent);
+    color: var(--yuzi-settings-accent, #0A84FF);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+#yuzi-phone-standalone .phone-comm-mini-pill:active {
+    opacity: 0.72;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-sel-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 10%, transparent);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-card {
+    padding: 10px;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-cell {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #3A3731) 12%, transparent);
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #3A3731) 5%, transparent);
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-cell.is-selected {
+    outline: 2px solid var(--yuzi-settings-accent, #0A84FF);
+    outline-offset: -2px;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-thumb {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: var(--yuzi-settings-text-secondary, #7A7772);
+}
+
+#yuzi-phone-standalone .phone-comm-lib-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-check {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-cell.is-selected .phone-comm-lib-check {
+    background: var(--yuzi-settings-accent, #0A84FF);
+}
+
+#yuzi-phone-standalone .phone-comm-lib-cell.is-upload {
+    border-style: dashed;
+    gap: 2px;
+    color: var(--yuzi-settings-text-secondary, #7A7772);
+}
+
+#yuzi-phone-standalone .phone-comm-lib-plus {
+    font-size: 18px;
+    line-height: 1;
+}
+
+#yuzi-phone-standalone .phone-comm-lib-upload-txt {
+    font-size: 10.5px;
+}
+
+#yuzi-phone-standalone .phone-comm-sheet-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+/* ---------- Comm Settings: API Alert, Welcome Banner, Inline ? Tips & Onboarding Guide ---------- */
+#yuzi-phone-standalone .phone-comm-api-alert {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin: 4px 0 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(217, 119, 6, 0.28);
+    background: rgba(254, 243, 199, 0.72);
+    color: #92400E;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 0.14s ease, background 0.16s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-api-alert:active {
+    transform: scale(0.985);
+}
+
+#yuzi-phone-standalone .phone-comm-api-alert-ico {
+    font-size: 16px;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-api-alert-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#yuzi-phone-standalone .phone-comm-api-alert-copy strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-api-alert-copy small {
+    font-size: 11.5px;
+    opacity: 0.85;
+    line-height: 1.35;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner {
+    display: flex;
+    align-items: stretch;
+    margin: 4px 0 10px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 26%, transparent);
+    background: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 12%, var(--yuzi-settings-surface, #FFFFFF)),
+        color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 5%, var(--yuzi-settings-surface, #FFFFFF))
+    );
+    overflow: hidden;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-main {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-settings-text-primary, #1C1C1E);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px 10px 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 16%, transparent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-copy strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-copy small {
+    font-size: 11.5px;
+    color: var(--yuzi-settings-text-secondary, #6E6E73);
+    line-height: 1.35;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-banner-close {
+    width: 34px;
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-label-with-tip,
+#yuzi-phone-standalone .phone-comm-header-with-tip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-help-btn {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-secondary, #8E8E93) 45%, transparent);
+    background: transparent;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-help-btn.is-active {
+    background: var(--yuzi-settings-accent, #0A84FF);
+    border-color: var(--yuzi-settings-accent, #0A84FF);
+    color: #FFFFFF;
+}
+
+#yuzi-phone-standalone .phone-comm-tip-panel {
+    margin: 0 12px 10px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 9%, var(--yuzi-settings-surface, #F2F2F7));
+    color: var(--yuzi-settings-text-primary, #3A3A3C);
+    font-size: 12px;
+    line-height: 1.5;
+    border-left: 3px solid var(--yuzi-settings-accent, #0A84FF);
+}
+
+#yuzi-phone-standalone .phone-comm-tip-panel[hidden] {
+    display: none;
+}
+
+/* Onboarding Guide Modal */
+#yuzi-phone-standalone .phone-comm-guide-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 12px;
+    background: rgba(0, 0, 0, 0.46);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-layer.is-visible {
+    opacity: 1;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-dialog {
+    width: 100%;
+    max-width: 360px;
+    max-height: 86%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;
+    background: var(--yuzi-settings-surface, #FFFFFF);
+    color: var(--yuzi-settings-text-primary, #1C1C1E);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+    transform: translateY(14px) scale(0.97);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-layer.is-visible .phone-comm-guide-dialog {
+    transform: translateY(0) scale(1);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 6px;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--yuzi-settings-text-secondary, #8E8E93) 35%, transparent);
+    transition: width 0.2s ease, background 0.2s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-dot.is-active {
+    width: 18px;
+    background: var(--yuzi-settings-accent, #0A84FF);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-skip {
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 14px 12px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 13%, transparent);
+    color: var(--yuzi-settings-accent, #0A84FF);
+    margin-bottom: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-title {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-lead {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--yuzi-settings-text-secondary, #636366);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-platform-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-chip {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 12%, transparent);
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 3%, transparent);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-chip.is-selected {
+    border-color: var(--yuzi-settings-accent, #0A84FF);
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 10%, transparent);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-copy strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-copy small {
+    font-size: 11px;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-mark {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--yuzi-settings-text-secondary, #8E8E93) 18%, transparent);
+    color: var(--yuzi-settings-text-secondary, #636366);
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-pf-chip.is-selected .phone-comm-guide-pf-mark {
+    background: var(--yuzi-settings-accent, #0A84FF);
+    color: #FFFFFF;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-footnote {
+    margin: 8px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-info-card {
+    padding: 10px 11px;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 4%, transparent);
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 8%, transparent);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-info-card.is-accent {
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 9%, transparent);
+    border-color: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 24%, transparent);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-info-head {
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-info-card p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--yuzi-settings-text-secondary, #48484A);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-feature-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-feature-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 4%, transparent);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-feature-ico {
+    font-size: 16px;
+    line-height: 1.2;
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-feature-item strong {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-feature-item p {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--yuzi-settings-text-secondary, #636366);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-card {
+    width: 100%;
+    padding: 10px 11px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 12%, transparent);
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 3%, transparent);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-card:active {
+    transform: scale(0.985);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-card.is-applied {
+    border-color: var(--yuzi-settings-accent, #0A84FF);
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 11%, transparent);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-name {
+    font-size: 13.5px;
+    font-weight: 700;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--yuzi-settings-text-secondary, #8E8E93) 16%, transparent);
+    color: var(--yuzi-settings-text-secondary, #636366);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-tag.is-rec,
+#yuzi-phone-standalone .phone-comm-guide-preset-card.is-applied .phone-comm-guide-preset-tag {
+    background: var(--yuzi-settings-accent, #0A84FF);
+    color: #FFFFFF;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-preset-desc {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--yuzi-settings-text-secondary, #636366);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-api-cta {
+    width: 100%;
+    margin-top: 9px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    background: rgba(254, 243, 199, 0.78);
+    color: #92400E;
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 12px;
+    border-top: 1px solid color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 8%, transparent);
+    flex-shrink: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-btn {
+    flex: 1;
+    min-height: 36px;
+    border-radius: 10px;
+    border: 0;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 10px;
+}
+
+#yuzi-phone-standalone .phone-comm-guide-btn.is-ghost {
+    background: color-mix(in srgb, var(--yuzi-settings-text-primary, #1C1C1E) 7%, transparent);
+    color: var(--yuzi-settings-text-primary, #1C1C1E);
+}
+
+#yuzi-phone-standalone .phone-comm-guide-btn.is-primary {
+    background: var(--yuzi-settings-accent, #0A84FF);
+    color: #FFFFFF;
+}
+
+/* ---------- Real-Element Spotlight Coachmark Tour ---------- */
+@keyframes yuzi-comm-tour-pulse {
+    0%, 100% {
+        box-shadow:
+            0 0 0 4px color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 28%, transparent),
+            0 0 20px color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 38%, transparent);
+    }
+    50% {
+        box-shadow:
+            0 0 0 7px color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 18%, transparent),
+            0 0 28px color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 52%, transparent);
+    }
+}
+
+#yuzi-phone-standalone .phone-comm-tour-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 95;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    overflow: hidden;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-layer.is-visible {
+    opacity: 1;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-scrim {
+    position: absolute;
+    background: rgba(15, 23, 42, 0.62);
+    pointer-events: auto;
+    transition:
+        top 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-frame {
+    position: absolute;
+    border-radius: 13px;
+    border: 2.5px solid var(--yuzi-settings-accent, #0A84FF);
+    pointer-events: none;
+    box-sizing: border-box;
+    animation: yuzi-comm-tour-pulse 2.2s ease-in-out infinite;
+    transition:
+        top 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-frame.is-hidden {
+    opacity: 0;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-card {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    pointer-events: auto;
+    border-radius: 16px;
+    background: var(--yuzi-settings-surface, #FFFFFF);
+    color: var(--yuzi-settings-text-primary, #1C1C1E);
+    border: 1px solid color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 28%, transparent);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
+    transition: top 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-arrow {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    background: var(--yuzi-settings-surface, #FFFFFF);
+    border-left: 1px solid color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 28%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 28%, transparent);
+    transform: translateX(-50%) rotate(45deg);
+    transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-card[data-placement="below"] .phone-comm-tour-arrow {
+    top: -6.5px;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-card[data-placement="above"] .phone-comm-tour-arrow {
+    bottom: -6.5px;
+    transform: translateX(-50%) rotate(225deg);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-card-inner {
+    position: relative;
+    z-index: 1;
+    padding: 12px 13px;
+    max-height: 410px;
+    overflow-y: auto;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-step-pill {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2.5px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 14%, transparent);
+    color: var(--yuzi-settings-accent, #0A84FF);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-skip {
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-settings-text-secondary, #8E8E93);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-title {
+    margin: 0 0 5px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-body {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--yuzi-settings-text-secondary, #48484A);
+}
+
+#yuzi-phone-standalone .phone-comm-tour-hint {
+    margin-top: 7px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--yuzi-settings-accent, #0A84FF) 10%, transparent);
+    color: var(--yuzi-settings-accent, #0A84FF);
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-presets {
+    margin-top: 9px;
+}
+
+#yuzi-phone-standalone .phone-comm-tour-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 11px;
+}

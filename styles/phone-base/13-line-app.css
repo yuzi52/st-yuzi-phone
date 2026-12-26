@@ -1,0 +1,2286 @@
+/* ========================================
+   玉子的手机 — iOS LINE 14/15 1:1 Authentic UI Layer
+   作用域：.yuzi-ln-app（全部自定义属性严格使用 --yuzi-ln-* 命名空间）
+   ======================================== */
+
+.yuzi-ln-app {
+    --yuzi-ln-green: #06C755;
+    --yuzi-ln-green-press: #05B14B;
+    --yuzi-ln-blue: #2E6BF5;
+    --yuzi-ln-bg: #FFFFFF;
+    --yuzi-ln-bg-grouped: #F4F5F7;
+    --yuzi-ln-surface: #FFFFFF;
+    --yuzi-ln-surface-press: #F2F3F5;
+    --yuzi-ln-pill-bg: #F3F4F6;
+    --yuzi-ln-chat-bg: #8CABD9;
+    --yuzi-ln-chat-header-bg: rgba(140, 171, 217, 0.94);
+    --yuzi-ln-chat-header-ink: #111111;
+    --yuzi-ln-bubble-self: #8CE668;
+    --yuzi-ln-bubble-self-text: #111111;
+    --yuzi-ln-bubble-other: #FFFFFF;
+    --yuzi-ln-bubble-other-text: #111111;
+    --yuzi-ln-meta-ink: rgba(255, 255, 255, 0.92);
+    --yuzi-ln-date-bg: rgba(18, 32, 54, 0.24);
+    --yuzi-ln-date-ink: #FFFFFF;
+    --yuzi-ln-text: #111111;
+    --yuzi-ln-text-secondary: #767676;
+    --yuzi-ln-text-muted: #9A9A9A;
+    --yuzi-ln-border: rgba(0, 0, 0, 0.08);
+    --yuzi-ln-border-strong: rgba(0, 0, 0, 0.14);
+    --yuzi-ln-red: #FF3B30;
+    --yuzi-ln-composer-bg: #FFFFFF;
+    --yuzi-ln-tabbar-bg: #FFFFFF;
+    --yuzi-ln-tab-inactive: #8E8E93;
+    --yuzi-ln-tab-active: #111111;
+    --yuzi-ln-menu-bg: #FFFFFF;
+    --yuzi-ln-menu-text: #111111;
+    --yuzi-ln-shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.2);
+    --yuzi-ln-safe-top: var(--yuzi-phone-status-safe-height, 44px);
+    --yuzi-ln-nav-height: 46px;
+    --yuzi-ln-home-bottom: 16px;
+    --yuzi-phone-home-region-background: var(--yuzi-ln-tabbar-bg);
+}
+
+html[data-yuzi-phone-theme='dark'] .yuzi-ln-app,
+#yuzi-phone-standalone[data-yuzi-phone-theme='dark'] .yuzi-ln-app,
+.yuzi-ln-app[data-yuzi-phone-theme='dark'] {
+    --yuzi-ln-bg: #111111;
+    --yuzi-ln-bg-grouped: #111111;
+    --yuzi-ln-surface: #1A1A1A;
+    --yuzi-ln-surface-press: #252525;
+    --yuzi-ln-pill-bg: #262626;
+    --yuzi-ln-chat-bg: #111111;
+    --yuzi-ln-chat-header-bg: rgba(17, 17, 17, 0.94);
+    --yuzi-ln-chat-header-ink: #F2F2F2;
+    --yuzi-ln-bubble-self: #3CA357;
+    --yuzi-ln-bubble-self-text: #FFFFFF;
+    --yuzi-ln-bubble-other: #2A2A2A;
+    --yuzi-ln-bubble-other-text: rgba(255, 255, 255, 0.92);
+    --yuzi-ln-meta-ink: rgba(255, 255, 255, 0.52);
+    --yuzi-ln-date-bg: rgba(255, 255, 255, 0.14);
+    --yuzi-ln-date-ink: rgba(255, 255, 255, 0.85);
+    --yuzi-ln-text: #F2F2F2;
+    --yuzi-ln-text-secondary: rgba(255, 255, 255, 0.56);
+    --yuzi-ln-text-muted: rgba(255, 255, 255, 0.4);
+    --yuzi-ln-border: rgba(255, 255, 255, 0.09);
+    --yuzi-ln-border-strong: rgba(255, 255, 255, 0.16);
+    --yuzi-ln-composer-bg: #1A1A1A;
+    --yuzi-ln-tabbar-bg: #161616;
+    --yuzi-ln-tab-inactive: #7A7A7E;
+    --yuzi-ln-tab-active: #FFFFFF;
+    --yuzi-ln-menu-bg: #28282A;
+    --yuzi-ln-menu-text: #F2F2F2;
+    --yuzi-ln-shadow-menu: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.yuzi-ln-app,
+.yuzi-ln-app * {
+    box-sizing: border-box;
+}
+
+.yuzi-ln-app {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--yuzi-ln-bg);
+    color: var(--yuzi-ln-text);
+    font-family: var(--yuzi-phone-font-family, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans", "Microsoft YaHei", sans-serif);
+    font-size: 15px;
+    line-height: 1.42;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+
+:where(.yuzi-ln-app button) {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
+}
+
+:where(.yuzi-ln-app input, .yuzi-ln-app textarea, .yuzi-ln-app select) {
+    color: inherit;
+    font: inherit;
+}
+
+.yuzi-ln-viewport {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--yuzi-ln-bg);
+}
+
+/* ---------- iOS 原生视差推屏 / 退屏舞台 ---------- */
+.yuzi-ln-scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--yuzi-ln-bg);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.yuzi-ln-scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 45;
+}
+
+.yuzi-ln-scene.is-push-in {
+    z-index: 2;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+    will-change: transform;
+    animation: yuziLnPushIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-push-out {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+    animation: yuziLnPushOut 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-push-out::after {
+    animation: yuziLnScrimIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-pop-out {
+    z-index: 2;
+    pointer-events: none;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.16);
+    will-change: transform;
+    animation: yuziLnPopOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-pop-in {
+    z-index: 1;
+    will-change: transform;
+    animation: yuziLnPopIn 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-pop-in::after {
+    animation: yuziLnScrimOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-scene.is-drag-top {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+}
+
+.yuzi-ln-scene.is-drag-under {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.yuzi-ln-scene.is-drag-under::after {
+    opacity: var(--yuzi-ln-drag-scrim, 0.14);
+}
+
+.yuzi-ln-scene.is-drag-settling {
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.yuzi-ln-scene.is-drag-settling::after {
+    transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ---------- 顶栏（LINE 经典左对齐大标题 + 聊天室天蓝顶栏） ---------- */
+.yuzi-ln-header {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: var(--yuzi-ln-safe-top) 12px 6px 16px;
+    min-block-size: calc(var(--yuzi-ln-safe-top) + var(--yuzi-ln-nav-height));
+    background: var(--yuzi-ln-bg);
+    z-index: 8;
+}
+
+.yuzi-ln-header.is-sub {
+    padding: var(--yuzi-ln-safe-top) 10px 4px 6px;
+    border-bottom: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-header.is-chat-header {
+    padding: var(--yuzi-ln-safe-top) 8px 4px 6px;
+    background: var(--yuzi-ln-chat-header-bg);
+    color: var(--yuzi-ln-chat-header-ink);
+    backdrop-filter: blur(12px);
+    border-bottom: 0;
+}
+
+.yuzi-ln-header-left {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.yuzi-ln-header-right {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.yuzi-ln-big-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    color: var(--yuzi-ln-text);
+}
+
+.yuzi-ln-sub-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 700;
+    color: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-inline-size: 36px;
+    block-size: 36px;
+    border-radius: 50%;
+    color: inherit;
+    transition: background-color 0.12s ease;
+}
+
+.yuzi-ln-icon-btn:active {
+    background: rgba(0, 0, 0, 0.08);
+}
+
+.yuzi-ln-icon-btn svg {
+    inline-size: 22px;
+    block-size: 22px;
+    display: block;
+}
+
+.yuzi-ln-back-count {
+    font-size: 14px;
+    font-weight: 600;
+    margin-left: -4px;
+    margin-right: 4px;
+}
+
+/* ---------- 搜索胶囊 ---------- */
+.yuzi-ln-search-wrap {
+    padding: 4px 16px 10px;
+    background: var(--yuzi-ln-bg);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.yuzi-ln-search-box {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    block-size: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text-muted);
+}
+
+.yuzi-ln-search-box svg {
+    inline-size: 16px;
+    block-size: 16px;
+    flex-shrink: 0;
+}
+
+.yuzi-ln-search-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-ln-text);
+    font-size: 14.5px;
+    outline: none;
+}
+
+.yuzi-ln-search-input::placeholder {
+    color: var(--yuzi-ln-text-muted);
+}
+
+.yuzi-ln-search-clear {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--yuzi-ln-text-secondary);
+    padding: 4px 2px;
+}
+
+/* ---------- LINE 聊天分类胶囊条（全部 / 好友 / 群组 / 未读） ---------- */
+.yuzi-ln-folder-bar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 16px 10px;
+    background: var(--yuzi-ln-bg);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.yuzi-ln-folder-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-ln-folder-pill {
+    flex: 0 0 auto;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.yuzi-ln-folder-pill.is-active {
+    background: var(--yuzi-ln-text);
+    color: var(--yuzi-ln-bg);
+}
+
+/* ---------- 滚动主体（隐藏桌面滚动条） ---------- */
+.yuzi-ln-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: var(--yuzi-ln-bg);
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.yuzi-ln-body::-webkit-scrollbar,
+.yuzi-ln-stream::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-ln-body.is-grouped {
+    background: var(--yuzi-ln-bg-grouped);
+}
+
+/* ---------- 100% 圆形头像（LINE 标志！） ---------- */
+.yuzi-ln-avatar {
+    position: relative;
+    flex: 0 0 auto;
+    inline-size: 52px;
+    block-size: 52px;
+    border-radius: 50%;
+    background: #CBD5E1;
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+    font-weight: 700;
+    overflow: hidden;
+}
+
+.yuzi-ln-avatar > img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.yuzi-ln-avatar.is-home-me {
+    inline-size: 58px;
+    block-size: 58px;
+    font-size: 22px;
+}
+
+.yuzi-ln-avatar.is-friend {
+    inline-size: 42px;
+    block-size: 42px;
+    font-size: 16px;
+}
+
+.yuzi-ln-avatar.is-chat {
+    inline-size: 36px;
+    block-size: 36px;
+    font-size: 14px;
+}
+
+.yuzi-ln-avatar.is-mini {
+    inline-size: 32px;
+    block-size: 32px;
+    font-size: 12px;
+}
+
+.yuzi-ln-avatar.is-quote {
+    inline-size: 16px;
+    block-size: 16px;
+    font-size: 9px;
+}
+
+.yuzi-ln-avatar.is-profile-lg {
+    inline-size: 92px;
+    block-size: 92px;
+    font-size: 34px;
+    border: 3px solid var(--yuzi-ln-surface);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.yuzi-ln-avatar.is-group-mosaic {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    place-items: stretch;
+    gap: 1.5px;
+    background: var(--yuzi-ln-pill-bg);
+}
+
+.yuzi-ln-avatar-mosaic-cell {
+    inline-size: 100%;
+    block-size: 100%;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #FFFFFF;
+    overflow: hidden;
+}
+
+.yuzi-ln-avatar-mosaic-cell img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+
+/* ---------- 聊天列表（Chats）+ 绿色未读角标 + 双向滑动 ---------- */
+.yuzi-ln-swipe-item {
+    position: relative;
+    overflow: hidden;
+    background: var(--yuzi-ln-surface);
+}
+
+.yuzi-ln-swipe-left-actions {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    z-index: 1;
+}
+
+.yuzi-ln-swipe-right-actions {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    display: flex;
+    z-index: 1;
+}
+
+.yuzi-ln-swipe-btn {
+    inline-size: 74px;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.yuzi-ln-swipe-btn.is-pin { background: #3B82F6; }
+.yuzi-ln-swipe-btn.is-read { background: #8E8E93; }
+.yuzi-ln-swipe-btn.is-delete { background: var(--yuzi-ln-red); }
+
+.yuzi-ln-chat-row {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    inline-size: 100%;
+    min-block-size: 68px;
+    padding: 9px 16px;
+    background: var(--yuzi-ln-surface);
+    text-align: left;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.12s ease;
+}
+
+.yuzi-ln-chat-row:active,
+.yuzi-ln-chat-row.is-tapped {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-swipe-item.is-swiped-right .yuzi-ln-chat-row {
+    transform: translateX(74px);
+}
+
+.yuzi-ln-swipe-item.is-swiped-left .yuzi-ln-chat-row {
+    transform: translateX(-148px);
+}
+
+.yuzi-ln-chat-row-main {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.yuzi-ln-chat-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.yuzi-ln-chat-row-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+}
+
+.yuzi-ln-chat-row-name {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--yuzi-ln-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-chat-row-count {
+    font-size: 13.5px;
+    color: var(--yuzi-ln-text-muted);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-pin-mark {
+    font-size: 11px;
+    color: var(--yuzi-ln-text-muted);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-chat-row-time {
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-muted);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-chat-row-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.yuzi-ln-chat-row-preview {
+    font-size: 13px;
+    color: var(--yuzi-ln-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-inline-size: 0;
+}
+
+/* LINE 标志亮绿未读角标 (#06C755) */
+.yuzi-ln-unread-pill {
+    flex: 0 0 auto;
+    min-inline-size: 20px;
+    block-size: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-green);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+}
+
+/* ---------- Home 主页（个人资料 + 折叠好友/群组 + 服务） ---------- */
+.yuzi-ln-home-me {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    inline-size: 100%;
+    padding: 6px 16px 14px;
+    text-align: left;
+    transition: background-color 0.12s ease;
+}
+
+.yuzi-ln-home-me:active,
+.yuzi-ln-home-me.is-tapped {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-home-me-copy {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.yuzi-ln-home-me-name {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--yuzi-ln-text);
+}
+
+.yuzi-ln-home-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text-secondary);
+    font-size: 12px;
+    max-inline-size: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-accordion-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    padding: 12px 16px 8px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--yuzi-ln-text);
+    border-top: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-accordion-head svg {
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--yuzi-ln-text-muted);
+    transition: transform 0.2s ease;
+}
+
+.yuzi-ln-accordion-head.is-collapsed svg {
+    transform: rotate(-90deg);
+}
+
+.yuzi-ln-friend-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    padding: 8px 16px;
+    text-align: left;
+    transition: background-color 0.12s ease;
+}
+
+.yuzi-ln-friend-row:active,
+.yuzi-ln-friend-row.is-tapped {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-friend-info {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.yuzi-ln-friend-name {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--yuzi-ln-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-friend-status {
+    font-size: 12px;
+    color: var(--yuzi-ln-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-services-section {
+    padding: 14px 16px 20px;
+    border-top: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-services-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    margin: 0 0 12px;
+}
+
+.yuzi-ln-services-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px 8px;
+}
+
+.yuzi-ln-service-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-service-icon {
+    inline-size: 44px;
+    block-size: 44px;
+    border-radius: 14px;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-ln-service-icon.is-green { background: rgba(6, 199, 85, 0.12); color: var(--yuzi-ln-green); }
+.yuzi-ln-service-icon.is-blue { background: rgba(46, 107, 245, 0.12); color: var(--yuzi-ln-blue); }
+.yuzi-ln-service-icon.is-orange { background: rgba(250, 157, 59, 0.14); color: #F59E0B; }
+.yuzi-ln-service-icon.is-purple { background: rgba(139, 92, 246, 0.14); color: #8B5CF6; }
+
+.yuzi-ln-service-icon svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+/* ---------- 底部 4-Tab 栏（主页 / 聊天 / VOOM / 钱包） ---------- */
+.yuzi-ln-tabbar {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 6px 0 calc(var(--yuzi-ln-home-bottom) + 2px);
+    background: var(--yuzi-ln-tabbar-bg);
+    border-top: 0.5px solid var(--yuzi-ln-border);
+    z-index: 8;
+}
+
+.yuzi-ln-tab-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--yuzi-ln-tab-inactive);
+    padding: 2px 0;
+}
+
+.yuzi-ln-tab-btn.is-active {
+    color: var(--yuzi-ln-tab-active);
+}
+
+.yuzi-ln-tab-icon-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.yuzi-ln-tab-icon-wrap svg {
+    inline-size: 25px;
+    block-size: 25px;
+    display: block;
+}
+
+.yuzi-ln-tab-badge {
+    position: absolute;
+    top: -4px;
+    right: -11px;
+    min-inline-size: 18px;
+    block-size: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-green);
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    border: 1.5px solid var(--yuzi-ln-tabbar-bg);
+}
+
+.yuzi-ln-tab-label {
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+/* ---------- 1:1 LINE 聊天室（经典天蓝背景 + 无己方头像 + 外侧堆叠已读/时间 + 内嵌引用） ---------- */
+.yuzi-ln-chat-room {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--yuzi-ln-chat-bg);
+}
+
+.yuzi-ln-chat-room.has-bg {
+    background-image: var(--yuzi-ln-chat-bg-image);
+    background-size: cover;
+    background-position: center;
+}
+
+.yuzi-ln-inchat-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--yuzi-ln-surface);
+    border-bottom: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-stream {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: 12px 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.yuzi-ln-date-pill {
+    align-self: center;
+    margin: 4px 0;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-date-bg);
+    color: var(--yuzi-ln-date-ink);
+    font-size: 11.5px;
+    font-weight: 500;
+}
+
+.yuzi-ln-system-tip {
+    align-self: center;
+    max-inline-size: 82%;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-date-bg);
+    color: var(--yuzi-ln-date-ink);
+    font-size: 11.5px;
+    text-align: center;
+}
+
+.yuzi-ln-msg-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    position: relative;
+}
+
+.yuzi-ln-msg-row.is-burst-cont {
+    margin-top: -6px;
+}
+
+.yuzi-ln-avatar-spacer {
+    inline-size: 36px;
+    flex: 0 0 36px;
+}
+
+.yuzi-ln-msg-row.is-self {
+    justify-content: flex-end;
+}
+
+.yuzi-ln-msg-check {
+    align-self: center;
+    flex: 0 0 auto;
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.8);
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+}
+
+.yuzi-ln-msg-check.is-checked {
+    background: var(--yuzi-ln-green);
+    border-color: var(--yuzi-ln-green);
+}
+
+.yuzi-ln-msg-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-inline-size: calc(100% - 54px);
+    min-inline-size: 0;
+    gap: 3px;
+}
+
+.yuzi-ln-msg-row.is-self .yuzi-ln-msg-stack {
+    align-items: flex-end;
+    max-inline-size: 84%;
+}
+
+.yuzi-ln-msg-sender {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--yuzi-ln-meta-ink);
+    padding-left: 4px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+/* LINE 标志核心布局：气泡与「已读 / 时间」底边齐平并排 */
+.yuzi-ln-bubble-line {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    max-inline-size: 100%;
+}
+
+.yuzi-ln-msg-row.is-self .yuzi-ln-bubble-line {
+    flex-direction: row-reverse;
+}
+
+.yuzi-ln-msg-meta {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 1px;
+    font-size: 10.5px;
+    line-height: 1.2;
+    color: var(--yuzi-ln-meta-ink);
+    white-space: nowrap;
+    padding-bottom: 2px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.yuzi-ln-msg-row.is-self .yuzi-ln-msg-meta {
+    align-items: flex-end;
+}
+
+.yuzi-ln-read-receipt {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+}
+
+/* 18px 圆润胶囊气泡 + 顶部弯角 LINE 尾巴 */
+.yuzi-ln-bubble {
+    position: relative;
+    padding: 9px 13px;
+    border-radius: 18px;
+    background: var(--yuzi-ln-bubble-other);
+    color: var(--yuzi-ln-bubble-other-text);
+    font-size: 15px;
+    line-height: 1.44;
+    word-break: break-word;
+    white-space: pre-wrap;
+    user-select: text;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.yuzi-ln-bubble::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: -6px;
+    inline-size: 11px;
+    block-size: 10px;
+    background: var(--yuzi-ln-bubble-other);
+    clip-path: path('M11 0 C6.2 0.8 2.4 2.2 0 0 C2.4 5.2 6.4 8.6 11 9.6 Z');
+}
+
+.yuzi-ln-msg-row.is-self .yuzi-ln-bubble {
+    background: var(--yuzi-ln-bubble-self);
+    color: var(--yuzi-ln-bubble-self-text);
+}
+
+.yuzi-ln-msg-row.is-self .yuzi-ln-bubble::before {
+    left: auto;
+    right: -6px;
+    background: var(--yuzi-ln-bubble-self);
+    transform: scaleX(-1);
+}
+
+.yuzi-ln-msg-row.is-burst-cont .yuzi-ln-bubble::before {
+    display: none;
+}
+
+/* LINE 无气泡大贴图 */
+.yuzi-ln-sticker-card {
+    inline-size: 108px;
+    block-size: 108px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    user-select: none;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.14));
+}
+
+.yuzi-ln-sticker-card svg {
+    inline-size: 104px;
+    block-size: 104px;
+    display: block;
+}
+
+.yuzi-ln-sticker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    max-block-size: 196px;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+
+.yuzi-ln-sticker-grid::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-ln-sticker-pick {
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: var(--yuzi-ln-pill-bg);
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.yuzi-ln-sticker-pick:active {
+    transform: scale(0.92);
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-sticker-pick svg {
+    inline-size: 56px;
+    block-size: 56px;
+    display: block;
+}
+
+.yuzi-ln-bubble.is-menu-target {
+    filter: brightness(0.92);
+}
+
+/* LINE 内嵌引用（直接位于气泡内部顶部！） */
+.yuzi-ln-inline-quote {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 7px;
+    margin-bottom: 7px;
+    border-bottom: 0.5px solid var(--yuzi-ln-border-strong);
+}
+
+.yuzi-ln-inline-quote-copy {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.yuzi-ln-inline-quote-who {
+    font-size: 11.5px;
+    font-weight: 700;
+    opacity: 0.78;
+    line-height: 1.2;
+}
+
+.yuzi-ln-inline-quote-text {
+    font-size: 12px;
+    opacity: 0.72;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-inline-size: 185px;
+}
+
+/* 气泡底部表情回应胶囊 */
+.yuzi-ln-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: -1px;
+}
+
+.yuzi-ln-reaction-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    font-size: 12px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-ln-reaction-chip.is-mine {
+    border: 1px solid var(--yuzi-ln-green);
+}
+
+/* 语音消息气泡 */
+.yuzi-ln-voice-bubble {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-inline-size: 118px;
+}
+
+.yuzi-ln-voice-play {
+    inline-size: 26px;
+    block-size: 26px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.1);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+
+.yuzi-ln-voice-play svg {
+    inline-size: 13px;
+    block-size: 13px;
+}
+
+.yuzi-ln-voice-bars {
+    display: inline-flex;
+    align-items: center;
+    gap: 2.5px;
+    block-size: 16px;
+}
+
+.yuzi-ln-voice-bars span {
+    inline-size: 2.5px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.65;
+}
+
+.yuzi-ln-voice-bars span:nth-child(1) { block-size: 6px; }
+.yuzi-ln-voice-bars span:nth-child(2) { block-size: 12px; }
+.yuzi-ln-voice-bars span:nth-child(3) { block-size: 9px; }
+.yuzi-ln-voice-bars span:nth-child(4) { block-size: 15px; }
+.yuzi-ln-voice-bars span:nth-child(5) { block-size: 8px; }
+
+.yuzi-ln-voice-bubble.is-playing .yuzi-ln-voice-bars span {
+    animation: yuziLnVoicePulse 0.7s ease-in-out infinite alternate;
+}
+
+.yuzi-ln-voice-transcript {
+    margin-top: 2px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #111111;
+    font-size: 13px;
+    line-height: 1.42;
+}
+
+html[data-yuzi-phone-theme='dark'] .yuzi-ln-voice-transcript,
+.yuzi-ln-app[data-yuzi-phone-theme='dark'] .yuzi-ln-voice-transcript {
+    background: #242424;
+    color: #F2F2F2;
+}
+
+/* LINE Pay 转账卡片 */
+.yuzi-ln-pay-bubble {
+    inline-size: 218px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+    text-align: left;
+}
+
+.yuzi-ln-pay-bubble-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    background: var(--yuzi-ln-green);
+    color: #FFFFFF;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.yuzi-ln-pay-bubble.is-settled .yuzi-ln-pay-bubble-head {
+    background: #77C491;
+}
+
+.yuzi-ln-pay-bubble-body {
+    padding: 12px;
+}
+
+.yuzi-ln-pay-bubble-amount {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.2;
+}
+
+.yuzi-ln-pay-bubble-note {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-pay-bubble-foot {
+    padding: 8px 12px;
+    border-top: 0.5px solid var(--yuzi-ln-border);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--yuzi-ln-green);
+    text-align: center;
+}
+
+/* 位置卡片 & 媒体卡片 */
+.yuzi-ln-location-card {
+    inline-size: 216px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-ln-location-map {
+    position: relative;
+    block-size: 86px;
+    overflow: hidden;
+    background:
+        linear-gradient(90deg, transparent 34%, rgba(255, 255, 255, 0.7) 34%, rgba(255, 255, 255, 0.7) 38%, transparent 38%),
+        linear-gradient(0deg, transparent 48%, rgba(255, 255, 255, 0.75) 48%, rgba(255, 255, 255, 0.75) 54%, transparent 54%),
+        linear-gradient(135deg, #D5ECD4 0%, #B8DFCA 50%, #C6E2F5 100%);
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-ln-green);
+}
+
+.yuzi-ln-location-map svg {
+    inline-size: 28px;
+    block-size: 28px;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+}
+
+.yuzi-ln-location-info {
+    padding: 9px 12px;
+}
+
+.yuzi-ln-location-name {
+    font-size: 13.5px;
+    font-weight: 700;
+}
+
+.yuzi-ln-location-sub {
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-media-card {
+    max-inline-size: 196px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-ln-media-card img {
+    display: block;
+    max-inline-size: 196px;
+    max-block-size: 220px;
+    object-fit: cover;
+}
+
+.yuzi-ln-media-placeholder {
+    padding: 12px 14px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+/* ---------- LINE 长按双重浮窗（6 表情回应栏 + 白底动作面板） ---------- */
+.yuzi-ln-overlay-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.22);
+    z-index: 30;
+    animation: yuziLnFadeIn 130ms ease-out both;
+}
+
+.yuzi-ln-msg-overlay {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 31;
+    max-inline-size: calc(100% - 24px);
+    animation: yuziLnMenuPop 150ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.yuzi-ln-reaction-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--yuzi-ln-menu-bg);
+    box-shadow: var(--yuzi-ln-shadow-menu);
+}
+
+.yuzi-ln-reaction-btn {
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 21px;
+    transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.yuzi-ln-reaction-btn:active {
+    transform: scale(1.22);
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-msg-menu {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(76px, 1fr));
+    gap: 2px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--yuzi-ln-menu-bg);
+    color: var(--yuzi-ln-menu-text);
+    box-shadow: var(--yuzi-ln-shadow-menu);
+}
+
+.yuzi-ln-msg-menu-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 9px 6px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--yuzi-ln-menu-text);
+}
+
+.yuzi-ln-msg-menu-btn:active {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-msg-menu-btn.is-danger {
+    color: var(--yuzi-ln-red);
+}
+
+.yuzi-ln-msg-menu-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+/* ---------- 1:1 LINE 底部输入栏（打字收起左侧图标 + 胶囊内嵌笑脸 + 蓝色纸飞机发送） ---------- */
+.yuzi-ln-composer-wrap {
+    flex: 0 0 auto;
+    background: var(--yuzi-ln-composer-bg);
+    border-top: 0.5px solid var(--yuzi-ln-border);
+    padding-bottom: var(--yuzi-ln-home-bottom);
+    z-index: 8;
+}
+
+.yuzi-ln-quote-preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 12px;
+    border-bottom: 0.5px solid var(--yuzi-ln-border);
+    background: var(--yuzi-ln-surface);
+}
+
+.yuzi-ln-quote-preview-copy {
+    min-inline-size: 0;
+    border-left: 2.5px solid var(--yuzi-ln-green);
+    padding-left: 8px;
+}
+
+.yuzi-ln-quote-preview-who {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--yuzi-ln-text);
+}
+
+.yuzi-ln-quote-preview-txt {
+    font-size: 12px;
+    color: var(--yuzi-ln-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-composer-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 7px 8px;
+}
+
+.yuzi-ln-composer-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    flex-shrink: 0;
+}
+
+.yuzi-ln-tool-btn {
+    inline-size: 34px;
+    block-size: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-ln-text);
+}
+
+.yuzi-ln-tool-btn:active {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-tool-btn svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+.yuzi-ln-input-pill {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 2px 6px 2px 12px;
+    border-radius: 20px;
+    background: var(--yuzi-ln-pill-bg);
+}
+
+.yuzi-ln-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: 32px;
+    max-block-size: 96px;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: var(--yuzi-ln-text);
+    font-size: 15px;
+    line-height: 1.38;
+    resize: none;
+    outline: none;
+}
+
+.yuzi-ln-input::placeholder {
+    color: var(--yuzi-ln-text-muted);
+}
+
+.yuzi-ln-inline-emoji {
+    inline-size: 30px;
+    block-size: 32px;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-ln-text-secondary);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-inline-emoji svg {
+    inline-size: 21px;
+    block-size: 21px;
+}
+
+.yuzi-ln-send-plane {
+    inline-size: 34px;
+    block-size: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-ln-blue);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-send-plane.is-stop {
+    color: var(--yuzi-ln-red);
+}
+
+.yuzi-ln-send-plane svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+.yuzi-ln-drawer {
+    border-top: 0.5px solid var(--yuzi-ln-border);
+    background: var(--yuzi-ln-composer-bg);
+    padding: 16px 16px 8px;
+}
+
+.yuzi-ln-drawer.is-animating {
+    animation: yuziLnDrawerUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuzi-ln-plus-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px 8px;
+}
+
+.yuzi-ln-plus-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-plus-circle {
+    inline-size: 50px;
+    block-size: 50px;
+    border-radius: 50%;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-ln-plus-circle svg {
+    inline-size: 23px;
+    block-size: 23px;
+}
+
+/* ---------- LINE 全屏底部上滑好友资料封面页（标志性交互！） ---------- */
+.yuzi-ln-profile-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 33;
+    background: var(--yuzi-ln-surface);
+    display: flex;
+    flex-direction: column;
+    will-change: transform;
+    animation: yuziLnSheetUp 290ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuzi-ln-profile-sheet.is-closing {
+    pointer-events: none;
+    animation: yuziLnSheetDown 220ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-profile-cover {
+    position: relative;
+    flex: 0 0 46%;
+    background: linear-gradient(155deg, #2D5A88 0%, #5B89B8 48%, #9EC1E6 100%);
+    background-size: cover;
+    background-position: center;
+    padding: var(--yuzi-ln-safe-top) 12px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    color: #FFFFFF;
+}
+
+.yuzi-ln-cover-edit-btn {
+    position: relative;
+    z-index: 2;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.34);
+    backdrop-filter: blur(8px);
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.yuzi-ln-cover-edit-btn:active {
+    background: rgba(0, 0, 0, 0.52);
+}
+
+#yuzi-phone-standalone .yuzi-phone-shell:has([data-ln-cover-open="1"]) .yuzi-phone-status-bar {
+    --yuzi-phone-status-icon-filter: none;
+    color: var(--yuzi-phone-home-app-label-color-on-dark, #FFFFFF);
+}
+
+.yuzi-ln-profile-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.18) 100%);
+    pointer-events: none;
+}
+
+.yuzi-ln-profile-cover-bar {
+    position: relative;
+    z-index: 2;
+    inline-size: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.yuzi-ln-profile-lower {
+    position: relative;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 54px 20px calc(var(--yuzi-ln-home-bottom) + 18px);
+    text-align: center;
+}
+
+.yuzi-ln-profile-avatar-float {
+    position: absolute;
+    top: -46px;
+    left: 50%;
+    transform: translateX(-50%);
+    cursor: pointer;
+}
+
+.yuzi-ln-profile-name {
+    margin: 4px 0 6px;
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--yuzi-ln-text);
+}
+
+.yuzi-ln-profile-status {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--yuzi-ln-text-secondary);
+    max-inline-size: 260px;
+}
+
+.yuzi-ln-profile-id {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--yuzi-ln-text-muted);
+}
+
+.yuzi-ln-profile-actions {
+    margin-top: auto;
+    inline-size: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    padding-top: 18px;
+    border-top: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-profile-act-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 4px;
+    border-radius: 12px;
+    color: var(--yuzi-ln-text);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.yuzi-ln-profile-act-btn:active {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-profile-act-btn svg {
+    inline-size: 25px;
+    block-size: 25px;
+}
+
+/* ---------- 聊天菜单 (☰) + 设置行 + VOOM + Wallet ---------- */
+.yuzi-ln-menu-quick-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding: 16px 12px;
+    background: var(--yuzi-ln-surface);
+    margin-bottom: 8px;
+}
+
+.yuzi-ln-menu-quick-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-menu-quick-icon {
+    inline-size: 42px;
+    block-size: 42px;
+    border-radius: 50%;
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-ln-menu-quick-icon.is-active {
+    background: rgba(6, 199, 85, 0.14);
+    color: var(--yuzi-ln-green);
+}
+
+.yuzi-ln-menu-quick-icon svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-ln-cell-group {
+    background: var(--yuzi-ln-surface);
+    margin-bottom: 8px;
+}
+
+.yuzi-ln-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 52px;
+    padding: 10px 16px;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    text-align: left;
+}
+
+.yuzi-ln-cell + .yuzi-ln-cell::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 0;
+    height: 0.5px;
+    background: var(--yuzi-ln-border);
+}
+
+.yuzi-ln-cell:active,
+.yuzi-ln-cell.is-tapped {
+    background: var(--yuzi-ln-surface-press);
+}
+
+.yuzi-ln-cell-label {
+    flex: 1 1 auto;
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.yuzi-ln-cell-label.is-danger {
+    color: var(--yuzi-ln-red);
+    text-align: center;
+}
+
+.yuzi-ln-cell-value {
+    font-size: 13.5px;
+    color: var(--yuzi-ln-text-secondary);
+    max-inline-size: 150px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-ln-cell-arrow {
+    color: var(--yuzi-ln-text-muted);
+    display: inline-flex;
+}
+
+.yuzi-ln-cell-arrow svg {
+    inline-size: 16px;
+    block-size: 16px;
+}
+
+.yuzi-ln-switch {
+    position: relative;
+    display: inline-block;
+    inline-size: 46px;
+    block-size: 26px;
+    flex-shrink: 0;
+}
+
+.yuzi-ln-switch input {
+    opacity: 0;
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+}
+
+.yuzi-ln-switch-track {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--yuzi-ln-border-strong);
+    transition: background 0.2s ease;
+}
+
+.yuzi-ln-switch-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    transition: transform 0.2s ease;
+}
+
+.yuzi-ln-switch input:checked + .yuzi-ln-switch-track {
+    background: var(--yuzi-ln-green);
+}
+
+.yuzi-ln-switch input:checked + .yuzi-ln-switch-track::after {
+    transform: translateX(20px);
+}
+
+/* VOOM 信息流卡片 */
+.yuzi-ln-voom-card {
+    background: var(--yuzi-ln-surface);
+    margin-bottom: 10px;
+    padding: 14px 16px;
+}
+
+.yuzi-ln-voom-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.yuzi-ln-voom-author {
+    font-size: 14.5px;
+    font-weight: 700;
+}
+
+.yuzi-ln-voom-time {
+    font-size: 11.5px;
+    color: var(--yuzi-ln-text-muted);
+}
+
+.yuzi-ln-voom-banner {
+    block-size: 146px;
+    border-radius: 12px;
+    margin: 8px 0 10px;
+    display: flex;
+    align-items: flex-end;
+    padding: 12px 14px;
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 600;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.yuzi-ln-voom-actions {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding-top: 8px;
+    border-top: 0.5px solid var(--yuzi-ln-border);
+    font-size: 13px;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-voom-act {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.yuzi-ln-voom-act.is-liked {
+    color: var(--yuzi-ln-red);
+    font-weight: 600;
+}
+
+/* Wallet 钱包卡片 */
+.yuzi-ln-wallet-card {
+    margin: 10px 16px 14px;
+    padding: 18px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #06D15A 0%, #05A946 100%);
+    color: #FFFFFF;
+    box-shadow: 0 8px 22px rgba(6, 199, 85, 0.25);
+}
+
+.yuzi-ln-wallet-brand {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    opacity: 0.92;
+}
+
+.yuzi-ln-wallet-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.yuzi-ln-wallet-num {
+    font-size: 22px;
+    font-weight: 800;
+    margin-top: 2px;
+}
+
+/* ---------- 弹层 / 底部操作表 / 转账详情 / 弹窗 ---------- */
+.yuzi-ln-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.46);
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    z-index: 38;
+    animation: yuziLnFadeIn 150ms ease-out both;
+}
+
+.yuzi-ln-dialog {
+    inline-size: 100%;
+    max-inline-size: 312px;
+    border-radius: 16px;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    overflow: hidden;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+    animation: yuziLnDialogIn 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuzi-ln-dialog-body {
+    padding: 20px 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.yuzi-ln-dialog-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.yuzi-ln-dialog-input {
+    inline-size: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--yuzi-ln-border-strong);
+    background: var(--yuzi-ln-pill-bg);
+    color: var(--yuzi-ln-text);
+    font-size: 14.5px;
+    outline: none;
+}
+
+.yuzi-ln-dialog-input:focus {
+    border-color: var(--yuzi-ln-green);
+}
+
+.yuzi-ln-dialog-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-dialog-btn {
+    block-size: 48px;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--yuzi-ln-text-secondary);
+}
+
+.yuzi-ln-dialog-btn + .yuzi-ln-dialog-btn {
+    border-left: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-dialog-btn.is-confirm { color: var(--yuzi-ln-green); }
+.yuzi-ln-dialog-btn.is-danger { color: var(--yuzi-ln-red); }
+
+.yuzi-ln-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.44);
+    z-index: 39;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    animation: yuziLnFadeIn 160ms ease-out both;
+}
+
+.yuzi-ln-action-sheet {
+    background: var(--yuzi-ln-bg-grouped);
+    border-radius: 16px 16px 0 0;
+    overflow: hidden;
+    padding-bottom: var(--yuzi-ln-home-bottom);
+    animation: yuziLnSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuzi-ln-action-sheet.is-closing {
+    pointer-events: none;
+    animation: yuziLnSheetDown 190ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-action-sheet-title {
+    padding: 13px 16px;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text-secondary);
+    font-size: 12.5px;
+    text-align: center;
+    border-bottom: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-action-sheet-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 100%;
+    block-size: 54px;
+    background: var(--yuzi-ln-surface);
+    color: var(--yuzi-ln-text);
+    font-size: 16px;
+    position: relative;
+}
+
+.yuzi-ln-action-sheet-btn + .yuzi-ln-action-sheet-btn::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0.5px;
+    background: var(--yuzi-ln-border);
+}
+
+.yuzi-ln-action-sheet-btn.is-danger { color: var(--yuzi-ln-red); }
+.yuzi-ln-action-sheet-gap { block-size: 8px; }
+
+.yuzi-ln-transfer-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 36;
+    background: var(--yuzi-ln-surface);
+    display: flex;
+    flex-direction: column;
+    animation: yuziLnSheetUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yuzi-ln-transfer-sheet.is-closing {
+    pointer-events: none;
+    animation: yuziLnSheetDown 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-ln-transfer-sheet-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 46px 24px 36px;
+    text-align: center;
+}
+
+.yuzi-ln-primary-btn {
+    inline-size: 204px;
+    block-size: 46px;
+    border-radius: 10px;
+    background: var(--yuzi-ln-green);
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    margin-top: auto;
+}
+
+.yuzi-ln-primary-btn:active { background: var(--yuzi-ln-green-press); }
+
+.yuzi-ln-library-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    max-block-size: 230px;
+    overflow-y: auto;
+}
+
+.yuzi-ln-library-item {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid transparent;
+    background: var(--yuzi-ln-pill-bg);
+}
+
+.yuzi-ln-library-item.is-square { border-radius: 8px; }
+.yuzi-ln-library-item.is-selected { border-color: var(--yuzi-ln-green); }
+.yuzi-ln-library-item img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+
+.yuzi-ln-picker-list {
+    max-block-size: 220px;
+    overflow-y: auto;
+    border: 0.5px solid var(--yuzi-ln-border);
+    border-radius: 10px;
+}
+
+.yuzi-ln-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    cursor: pointer;
+}
+
+.yuzi-ln-picker-row + .yuzi-ln-picker-row {
+    border-top: 0.5px solid var(--yuzi-ln-border);
+}
+
+.yuzi-ln-bg-thumb {
+    inline-size: 32px;
+    block-size: 42px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 0.5px solid var(--yuzi-ln-border);
+    flex-shrink: 0;
+}
+
+.yuzi-ln-bg-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+
+.yuzi-ln-select-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+}
+
+.yuzi-ln-empty {
+    padding: 54px 24px;
+    text-align: center;
+    color: var(--yuzi-ln-text-secondary);
+    font-size: 13.5px;
+    line-height: 1.75;
+    white-space: pre-line;
+}
+
+.yuzi-ln-toast {
+    position: absolute;
+    left: 50%;
+    bottom: 92px;
+    transform: translateX(-50%);
+    max-inline-size: 82%;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(17, 17, 17, 0.82);
+    color: #FFFFFF;
+    font-size: 13px;
+    z-index: 42;
+    pointer-events: none;
+}
+
+.yuzi-ln-lightbox {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.92);
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    z-index: 44;
+    animation: yuziLnFadeIn 160ms ease-out both;
+}
+
+.yuzi-ln-lightbox img {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+}
+
+/* ---------- 动效关键帧 ---------- */
+@keyframes yuziLnPushIn {
+    0% { transform: translate3d(100%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziLnPushOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-28%, 0, 0); }
+}
+
+@keyframes yuziLnPopOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes yuziLnPopIn {
+    0% { transform: translate3d(-28%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziLnScrimIn {
+    0% { opacity: 0; }
+    100% { opacity: 0.14; }
+}
+
+@keyframes yuziLnScrimOut {
+    0% { opacity: 0.14; }
+    100% { opacity: 0; }
+}
+
+@keyframes yuziLnSheetUp {
+    0% { transform: translate3d(0, 100%, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziLnSheetDown {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(0, 100%, 0); }
+}
+
+@keyframes yuziLnDrawerUp {
+    0% { opacity: 0.4; transform: translate3d(0, 26px, 0); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziLnMenuPop {
+    0% { opacity: 0; transform: scale(0.92); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes yuziLnDialogIn {
+    0% { opacity: 0; transform: scale(1.06); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes yuziLnFadeIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+@keyframes yuziLnVoicePulse {
+    0% { transform: scaleY(0.55); opacity: 0.5; }
+    100% { transform: scaleY(1.15); opacity: 1; }
+}

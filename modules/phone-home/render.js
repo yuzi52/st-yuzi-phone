@@ -38,7 +38,7 @@ import { buildHomeShellStyleText, buildHomeShellHtml, buildHomeAppItemHtml, buil
 import { ensureHomeInteractionRuntime } from './runtime.js';
 import { resolveStatusBarData } from './status-bar-data.js';
 import { getQQV2Facade } from '../qq-v2/runtime/default-runtime.js';
-import { QQ_APP } from '../qq-v2/app-definition.js';
+import { KAKAOTALK_APP, LINE_APP, QQ_APP, WECHAT_APP, WHATSAPP_APP } from '../qq-v2/app-definition.js';
 import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 
 const HOME_TABLE_READY_RETRY_DELAY_MS = 500;
@@ -155,13 +155,13 @@ export function patchHomeDock(dock, dockApps = []) {
     });
 }
 
-export function patchQQHomeUnreadBadge(grid, unreadTotal = 0) {
+function patchHomeAppUnreadBadge(grid, appKey, unreadTotal = 0) {
     if (!(grid instanceof HTMLElement)) return false;
-    const qqApp = Array.from(grid.querySelectorAll('.phone-app-item'))
-        .find(item => item instanceof HTMLElement && item.dataset.sheetKey === QQ_APP.id);
-    if (!(qqApp instanceof HTMLElement)) return false;
+    const targetApp = Array.from(grid.querySelectorAll('.phone-app-item'))
+        .find(item => item instanceof HTMLElement && item.dataset.sheetKey === appKey);
+    if (!(targetApp instanceof HTMLElement)) return false;
 
-    const iconWrap = qqApp.querySelector('.phone-app-icon');
+    const iconWrap = targetApp.querySelector('.phone-app-icon');
     if (!(iconWrap instanceof HTMLElement)) return false;
 
     const normalizedTotal = normalizeQQHomeUnreadTotal(unreadTotal);
@@ -180,6 +180,26 @@ export function patchQQHomeUnreadBadge(grid, unreadTotal = 0) {
     badge.textContent = badgeText;
     badge.setAttribute('aria-label', t`未读消息 ${normalizedTotal}`);
     return true;
+}
+
+export function patchQQHomeUnreadBadge(grid, unreadTotal = 0) {
+    return patchHomeAppUnreadBadge(grid, QQ_APP.id, unreadTotal);
+}
+
+export function patchWeChatHomeUnreadBadge(grid, unreadTotal = 0) {
+    return patchHomeAppUnreadBadge(grid, WECHAT_APP.id, unreadTotal);
+}
+
+export function patchLineHomeUnreadBadge(grid, unreadTotal = 0) {
+    return patchHomeAppUnreadBadge(grid, LINE_APP.id, unreadTotal);
+}
+
+export function patchWhatsAppHomeUnreadBadge(grid, unreadTotal = 0) {
+    return patchHomeAppUnreadBadge(grid, WHATSAPP_APP.id, unreadTotal);
+}
+
+export function patchKakaoTalkHomeUnreadBadge(grid, unreadTotal = 0) {
+    return patchHomeAppUnreadBadge(grid, KAKAOTALK_APP.id, unreadTotal);
 }
 
 function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
@@ -277,14 +297,22 @@ export function renderHomeScreen(container, initialTableData) {
         container,
         facade: getQQV2Facade(),
         runtime: interactionRuntime,
-        onChange: (qqUnreadTotal) => {
+        onChange: (qqUnreadTotal, counts) => {
             if (interactionRuntime.isDisposed()) return;
             patchQQHomeUnreadBadge(grid, qqUnreadTotal);
+            patchWeChatHomeUnreadBadge(grid, counts?.wechat || 0);
+            patchLineHomeUnreadBadge(grid, counts?.line || 0);
+            patchWhatsAppHomeUnreadBadge(grid, counts?.whatsapp || 0);
+            patchKakaoTalkHomeUnreadBadge(grid, counts?.kakaotalk || 0);
         },
     });
     const navigationContext = rawData ? buildTableNavigationContext(rawData) : null;
     const viewModel = buildHomeScreenViewModel(rawData, phoneSettings, {
         qqUnreadTotal: unreadProjection?.getTotal() || 0,
+        wechatUnreadTotal: unreadProjection?.getPlatformTotal?.('wechat') || 0,
+        lineUnreadTotal: unreadProjection?.getPlatformTotal?.('line') || 0,
+        whatsappUnreadTotal: unreadProjection?.getPlatformTotal?.('whatsapp') || 0,
+        kakaotalkUnreadTotal: unreadProjection?.getPlatformTotal?.('kakaotalk') || 0,
         navigationContext,
     });
     patchHomeGrid(grid, viewModel.apps);

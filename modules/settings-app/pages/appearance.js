@@ -5,6 +5,11 @@ import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
 import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
 import { defaultSettings } from '../../settings.js';
+import {
+    getCurrentWindowSizeMetrics,
+    resolveWindowSizePresetId,
+    setupWindowSizePresetSettings,
+} from '../services/appearance-settings/window-size-settings.js';
 
 // Kept at module scope so a full appearance-page rerender can prefill the repository UI before IndexedDB finishes listing packs.
 // Repository structure changes must invalidate it before refreshRepositoryList() to avoid briefly showing removed or missing packs.
@@ -446,6 +451,8 @@ export function renderAppearancePage(ctx) {
         phoneThemeMode: getPhoneThemeModeValue(),
         fontLibrary: getAppearanceFontLibraryViewModel(),
         readableTextScalePercent: getReadableTextScalePercentValue(),
+        windowSizePresetId: resolveWindowSizePresetId(settings),
+        windowSizeMetrics: getCurrentWindowSizeMetrics(settings),
     });
     applyAppearanceFontLibrary();
     applyPhoneThemeMode();
@@ -489,6 +496,7 @@ export function renderAppearancePage(ctx) {
 
     if (runtime?.registerCleanup) {
         runtime.registerCleanup(bindSettingsGroupedControls(container, runtime));
+        runtime.registerCleanup(setupWindowSizePresetSettings(container));
         runtime.registerCleanup(setupBgUpload(container, { runtime }));
         runtime.registerCleanup(setupIconLayoutSettings(container));
         runtime.registerCleanup(setupAppearanceToggles(container));
@@ -507,6 +515,7 @@ export function renderAppearancePage(ctx) {
         runtime.registerCleanup(setupPhoneThemeModeSettings(container));
     } else if (typeof registerCleanup === 'function') {
         registerCleanup(bindSettingsGroupedControls(container, null));
+        registerCleanup(setupWindowSizePresetSettings(container));
         registerCleanup(setupBgUpload(container));
         registerCleanup(setupIconLayoutSettings(container));
         registerCleanup(setupAppearanceToggles(container));

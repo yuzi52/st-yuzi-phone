@@ -2,6 +2,7 @@ import { normalizeQQV2TagName, normalizeQQV2TagNames } from '../domain/story-con
 import { normalizeAvatarFrameTransform } from '../resources/avatar-frame-transform.js';
 import { normalizeQQContactVoice } from '../voice/contact-voice.js';
 import { normalizeQQVoiceVolume } from '../voice/speech-controls.js';
+import { KAKAOTALK_PLATFORM_ID, LINE_PLATFORM_ID, normalizeMessagingPlatform, QQ_PLATFORM_ID, WECHAT_PLATFORM_ID, WHATSAPP_PLATFORM_ID } from '../platforms.js';
 
 function asText(value, maxLength = 1024) {
     return String(value ?? '').trim().slice(0, maxLength);
@@ -210,6 +211,9 @@ function cloneWorldbookSettings(settings) {
                 unit: ['hour', 'day', 'month', 'year'].includes(timeWindow.unit) ? timeWindow.unit : 'month',
             }),
         injectionCount: Number.isInteger(injectionCount) && injectionCount >= 0 ? injectionCount : 30,
+        ...(Number.isInteger(Number(source.maxStoryTurns)) && Number(source.maxStoryTurns) > 0
+            ? { maxStoryTurns: Number(source.maxStoryTurns) }
+            : {}),
         light: source.light === 'green' ? 'green' : 'blue',
         depth: Number.isInteger(Number(source.depth)) ? Number(source.depth) : 999,
         keywords: Object.freeze(asArray(source.keywords).map((item) => asText(item, 160)).filter(Boolean)),
@@ -220,13 +224,39 @@ function cloneProactiveSettings(settings) {
     const source = asObject(settings);
     const everyTurns = Number(source.everyTurns);
     const privateWeight = Number(source.privateWeight);
-    return Object.freeze({
+    const out = {
         enabled: source.enabled === true,
         everyTurns: Number.isInteger(everyTurns) && everyTurns > 0 ? everyTurns : 5,
         privateWeight: Number.isInteger(privateWeight) && privateWeight >= 0 && privateWeight <= 100
             ? privateWeight
             : 50,
-    });
+    };
+    if (source.triggerMode === 'probability') out.triggerMode = 'probability';
+    if (Object.hasOwn(source, 'probabilityPercent')) {
+        const prob = Number(source.probabilityPercent);
+        out.probabilityPercent = Number.isFinite(prob) ? Math.max(1, Math.min(100, Math.round(prob))) : 25;
+    }
+    if (Number.isInteger(Number(source.minTurns)) && Number(source.minTurns) > 0) {
+        out.minTurns = Number(source.minTurns);
+    }
+    if (Number.isInteger(Number(source.maxTurns)) && Number(source.maxTurns) > 0) {
+        out.maxTurns = Number(source.maxTurns);
+    }
+    if (source.kindMode === 'random') out.kindMode = 'random';
+    if (Array.isArray(source.enabledPlatforms)) {
+        out.enabledPlatforms = Object.freeze(source.enabledPlatforms.map((id) => normalizeMessagingPlatform(id)));
+    }
+    return Object.freeze(out);
+}
+
+function clonePlatformAssetMap(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+        const id = asText(v, 256);
+        if (k && id) out[normalizeMessagingPlatform(k)] = id;
+    }
+    return Object.keys(out).length ? Object.freeze(out) : null;
 }
 
 function unavailable(capability) {
@@ -444,6 +474,7 @@ function cloneConversation(conversation, storyTime = '') {
     return Object.freeze({
         conversationId: asText(source.conversationId || source.id, 256),
         kind,
+        platform: normalizeMessagingPlatform(source.platform),
         ...(source.assistantCharacterId ? { assistantCharacterId: asText(source.assistantCharacterId, 256),
             avatarUrl: asText(source.avatarUrl || person.avatarUrl, 2048) } : {}),
         status,
@@ -452,6 +483,12 @@ function cloneConversation(conversation, storyTime = '') {
         personId: kind === 'private' ? asText(source.personId || person.personId, 256) : '',
         groupId: kind === 'group' ? asText(source.groupId || group?.groupId, 256) : '',
         avatarAssetId: asText(source.avatarAssetId || person.avatarAssetId, 256),
+        ...((source.platformAvatars || person.platformAvatars)
+            ? { platformAvatars: clonePlatformAssetMap(source.platformAvatars || person.platformAvatars) }
+            : {}),
+        ...((source.platformProfileBackgrounds || person.platformProfileBackgrounds)
+            ? { platformProfileBackgrounds: clonePlatformAssetMap(source.platformProfileBackgrounds || person.platformProfileBackgrounds) }
+            : {}),
         ...((source.avatarFrameAssetId || person.avatarFrameAssetId) ? { avatarFrameAssetId: asText(source.avatarFrameAssetId || person.avatarFrameAssetId, 256) } : {}),
         ...((source.bubbleAssetId || person.bubbleAssetId) ? { bubbleAssetId: asText(source.bubbleAssetId || person.bubbleAssetId, 256) } : {}),
         messageTextColor: asText(source.messageTextColor || person.messageTextColor, 32),
@@ -550,10 +587,14 @@ function normalizeMessagePage(value) {
 function clonePerson(person) {
     const source = asObject(person);
     const voice = cloneContactVoice(source.voice);
+    const platformAvatars = clonePlatformAssetMap(source.platformAvatars);
+    const platformProfileBackgrounds = clonePlatformAssetMap(source.platformProfileBackgrounds);
     return Object.freeze({
         personId: asText(source.personId || source.id, 256),
         formalName: asText(source.formalName || source.name, 256),
         avatarAssetId: asText(source.avatarAssetId, 256),
+        ...(platformAvatars ? { platformAvatars } : {}),
+        ...(platformProfileBackgrounds ? { platformProfileBackgrounds } : {}),
         ...(source.avatarFrameAssetId ? { avatarFrameAssetId: asText(source.avatarFrameAssetId, 256) } : {}),
         ...(source.bubbleAssetId ? { bubbleAssetId: asText(source.bubbleAssetId, 256) } : {}),
         messageTextColor: asText(source.messageTextColor, 32),
@@ -568,8 +609,12 @@ function clonePerson(person) {
 function cloneProfile(profile) {
     const source = asObject(profile);
     const voice = cloneContactVoice(source.voice);
+    const platformAvatars = clonePlatformAssetMap(source.platformAvatars);
+    const platformProfileBackgrounds = clonePlatformAssetMap(source.platformProfileBackgrounds);
     return Object.freeze({
         avatarAssetId: asText(source.avatarAssetId, 256),
+        ...(platformAvatars ? { platformAvatars } : {}),
+        ...(platformProfileBackgrounds ? { platformProfileBackgrounds } : {}),
         ...(source.avatarFrameAssetId ? { avatarFrameAssetId: asText(source.avatarFrameAssetId, 256) } : {}),
         ...(source.bubbleAssetId ? { bubbleAssetId: asText(source.bubbleAssetId, 256) } : {}),
         messageTextColor: asText(source.messageTextColor, 32),
@@ -1048,6 +1093,48 @@ export function createQQV2Facade(options = {}) {
                     ok: true,
                     status: asText(snapshot.phase, 32) || 'ready',
                     unread: cloneUnreadState({ total, byConversationId }),
+                });
+            },
+            async unreadByPlatform() {
+                if (!canReadContext()) return unavailable('getSnapshot');
+                if (typeof runtime.getUnreadState !== 'function') return unavailable('getUnreadState');
+                if (typeof runtime.listConversations !== 'function') return unavailable('listConversations');
+                const snapshot = asObject(await readContextSnapshot());
+                const context = cloneContext(snapshot.context);
+                if (!context.scopeId) return unavailable('currentScope');
+                const [unread, conversations] = await Promise.all([
+                    runtime.getUnreadState({ scopeId: context.scopeId }),
+                    runtime.listConversations({ scopeId: context.scopeId }),
+                ]);
+                const platformById = new Map(asArray(conversations)
+                    .map((conversation) => [
+                        asText(conversation?.conversationId, 256),
+                        normalizeMessagingPlatform(conversation?.platform),
+                    ])
+                    .filter(([conversationId]) => Boolean(conversationId)));
+                const byPlatform = {
+                    [QQ_PLATFORM_ID]: 0,
+                    [WECHAT_PLATFORM_ID]: 0,
+                    [LINE_PLATFORM_ID]: 0,
+                    [WHATSAPP_PLATFORM_ID]: 0,
+                    [KAKAOTALK_PLATFORM_ID]: 0,
+                };
+                let total = 0;
+                for (const [conversationId, rawCount] of Object.entries(asObject(unread).byConversationId || {})) {
+                    const id = asText(conversationId, 256);
+                    if (!platformById.has(id)) continue;
+                    const count = Math.max(0, Math.trunc(asNumber(rawCount)));
+                    total += count;
+                    const platform = platformById.get(id) || QQ_PLATFORM_ID;
+                    byPlatform[platform] = (byPlatform[platform] || 0) + count;
+                }
+                return Object.freeze({
+                    ok: true,
+                    status: asText(snapshot.phase, 32) || 'ready',
+                    unread: Object.freeze({
+                        total,
+                        byPlatform: Object.freeze(byPlatform),
+                    }),
                 });
             },
             async worldbooks() {
@@ -1881,6 +1968,31 @@ export function createQQV2Facade(options = {}) {
                     return failed(error);
                 }
             },
+            async triggerProactiveCycle(input = {}) {
+                if (!canReadContext()) return unavailable('getSnapshot');
+                if (typeof runtime.triggerProactiveCycle !== 'function') return unavailable('triggerProactiveCycle');
+                try {
+                    const snapshot = asObject(await readContextSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const kind = ['private', 'group'].includes(input.kind) ? input.kind : '';
+                    const result = asObject(await runtime.triggerProactiveCycle({
+                        scopeId: context.scopeId,
+                        ...(kind ? { kind } : {}),
+                    }));
+                    return Object.freeze({
+                        ok: true,
+                        status: 'accepted',
+                        result: Object.freeze({
+                            queued: result.queued === true,
+                            skipped: asText(result.skipped, 128),
+                            cycleKind: asText(result.cycleKind, 32),
+                        }),
+                    });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
             async configureProactive(input = {}) {
                 if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
                 if (typeof runtime.configureProactive !== 'function') return unavailable('configureProactive');
@@ -2036,7 +2148,10 @@ export function createQQV2Facade(options = {}) {
                     if (expectedScopeId && expectedScopeId !== context.scopeId) {
                         return Object.freeze({ ok: false, status: 'stale', reason: 'scope-changed' });
                     }
-                    const settings = { ...asObject(input.settings) };
+                    const rawSettings = input.settings && typeof input.settings === 'object'
+                        ? input.settings
+                        : Object.fromEntries(Object.entries(asObject(input)).filter(([k]) => k !== 'scopeId'));
+                    const settings = { ...asObject(rawSettings) };
                     const next = await runtime.updateGlobalSettings({
                         scopeId: context.scopeId,
                         settings,
@@ -2509,6 +2624,7 @@ export function createQQV2Facade(options = {}) {
                         name,
                         memberIds,
                         ...(ownerId ? { ownerId } : {}),
+                        ...(input.platform ? { platform: normalizeMessagingPlatform(input.platform) } : {}),
                     }));
                     const group = cloneGroup(result.group);
                     return Object.freeze({
@@ -2537,6 +2653,7 @@ export function createQQV2Facade(options = {}) {
                         name,
                         userName: context.user.name,
                         storyTime: context.storyTime,
+                        ...(input.platform ? { platform: normalizeMessagingPlatform(input.platform) } : {}),
                     }));
                     return Object.freeze({
                         ok: true,
@@ -2545,6 +2662,32 @@ export function createQQV2Facade(options = {}) {
                             created: result.created === true,
                             restored: result.restored === true,
                             person: clonePerson(result.person),
+                            conversation: cloneConversation(result.conversation),
+                        }),
+                    });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async updateConversationPlatform(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.updateConversationPlatform !== 'function') return unavailable('updateConversationPlatform');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    const conversationId = asText(input.conversationId, 256);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    if (!conversationId) return Object.freeze({ ok: false, status: 'invalid', reason: 'conversation-required' });
+                    const result = asObject(await runtime.updateConversationPlatform({
+                        scopeId: context.scopeId,
+                        conversationId,
+                        platform: normalizeMessagingPlatform(input.platform),
+                    }));
+                    return Object.freeze({
+                        ok: true,
+                        status: 'accepted',
+                        result: Object.freeze({
+                            changed: result.changed === true,
                             conversation: cloneConversation(result.conversation),
                         }),
                     });
@@ -2597,6 +2740,7 @@ export function createQQV2Facade(options = {}) {
                         scopeId: context.scopeId,
                         conversationId,
                         message: asObject(input.message),
+                        ...(input.silent === true ? { silent: true } : {}),
                         userName: context.user.name,
                         storyTime: context.storyTime,
                     }));
@@ -2605,6 +2749,166 @@ export function createQQV2Facade(options = {}) {
                         status: 'accepted',
                         result: Object.freeze({
                             message: cloneMessage(result.message),
+                        }),
+                    });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async sendText(input = {}) {
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'text',
+                        content: asText(input.content, 12000),
+                        ...(input.quoteMessageId ? { quoteMessageId: asText(input.quoteMessageId, 256) } : {}),
+                    },
+                });
+            },
+            async sendImage(input = {}) {
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'image',
+                        content: asText(input.content, 4000) || '[图片]',
+                        ...(input.assetId ? { assetId: asText(input.assetId, 256) } : {}),
+                    },
+                });
+            },
+            async sendVideo(input = {}) {
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'video',
+                        content: asText(input.content, 4000) || '[视频]',
+                    },
+                });
+            },
+            async sendVoice(input = {}) {
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'voice',
+                        content: asText(input.content, 4000),
+                    },
+                });
+            },
+            async sendSticker(input = {}) {
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'sticker',
+                        stickerId: asText(input.stickerId, 256),
+                        content: asText(input.content, 1000) || '[表情]',
+                    },
+                });
+            },
+            async sendTransfer(input = {}) {
+                const amount = asText(input.amount, 64);
+                const note = asText(input.note, 500);
+                return this.sendMessage({
+                    conversationId: input.conversationId,
+                    silent: input.silent === true,
+                    message: {
+                        type: 'transfer',
+                        content: note || amount,
+                        transfer: {
+                            amount,
+                            note,
+                            ...(input.currency ? { currency: asText(input.currency, 16) } : {}),
+                            ...(input.recipientId ? { recipientId: asText(input.recipientId, 256) } : {}),
+                        },
+                    },
+                });
+            },
+            async stopGeneration(input = {}) {
+                return this.cancelManualRequest(input);
+            },
+            async synthesizeMessageVoice(input = {}) {
+                return this.synthesizeVoice(input);
+            },
+            async updateConversationWorldbookSettings(input = {}) {
+                return this.setConversationInjection({
+                    conversationId: input.conversationId,
+                    injection: asObject(input.settings || input.injection),
+                });
+            },
+            async runAuxPrompt(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.runAuxPrompt !== 'function') return unavailable('runAuxPrompt');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.runAuxPrompt({
+                        scopeId: context.scopeId,
+                        conversationId: asText(input.conversationId, 256),
+                        purpose: asText(input.purpose, 64),
+                        userPrompt: asText(input.userPrompt, 8000),
+                    }));
+                    return Object.freeze({ ok: result.ok === true, text: asText(result.text, 8000) });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async syncSocialFeedWorldbook(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.syncSocialFeedWorldbook !== 'function') return unavailable('syncSocialFeedWorldbook');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.syncSocialFeedWorldbook({
+                        scopeId: context.scopeId,
+                        enabled: input.enabled === true,
+                        content: asText(input.content, 24000),
+                    }));
+                    return Object.freeze({ ok: true, status: asText(result.status, 32) || 'saved' });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async syncLiveStatusWorldbook(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.syncLiveStatusWorldbook !== 'function') return unavailable('syncLiveStatusWorldbook');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.syncLiveStatusWorldbook({
+                        scopeId: context.scopeId,
+                        reconcileConversations: input.reconcileConversations === true,
+                    }));
+                    return Object.freeze({ ok: true, status: asText(result.status, 32) || 'saved' });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async generateSocialPostImage(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.generateSocialPostImage !== 'function') return unavailable('generateSocialPostImage');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.generateSocialPostImage({
+                        scopeId: context.scopeId,
+                        postId: asText(input.postId, 128),
+                        authorName: asText(input.authorName, 120),
+                        isSelf: input.isSelf === true,
+                        description: asText(input.description, 2000),
+                    }));
+                    return Object.freeze({
+                        ok: true,
+                        status: 'accepted',
+                        result: Object.freeze({
+                            path: asText(result.path, 2048),
+                            generatedAt: Math.max(0, Math.trunc(asNumber(result.generatedAt))),
                         }),
                     });
                 } catch (error) {

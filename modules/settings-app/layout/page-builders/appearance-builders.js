@@ -2,6 +2,11 @@ import { t, getPhoneLanguage } from '../../../i18n/index.js';
 import { buildSettingsPageFrame } from '../primitives.js';
 import { PHONE_ICONS } from '../../../phone-home/icons.js';
 import { escapeHtml, escapeHtmlAttr } from '../../../utils/dom-escape.js';
+import {
+    buildWindowSizePresetButtonsHtml,
+    getCurrentWindowSizeMetrics,
+    resolveWindowSizePresetId,
+} from '../../services/appearance-settings/window-size-settings.js';
 
 function formatBytes(bytes) {
     const value = Number(bytes) || 0;
@@ -65,6 +70,24 @@ function buildFontLibraryOptionsHtml(fontLibrary) {
     return `
         ${builtinHtml ? `<optgroup label="${escapeHtmlAttr(t("内置"))}">${builtinHtml}</optgroup>` : ''}
         ${userHtml ? `<optgroup label="${escapeHtmlAttr(t("我导入的"))}">${userHtml}</optgroup>` : ''}
+    `;
+}
+
+function buildWindowSizeSectionHtml({ windowSizePresetId = '', windowSizeMetrics = { width: 280, height: 596 } } = {}) {
+    return `
+        <h2 class="phone-ios-group-header">${t("窗口大小")}</h2>
+        <section class="phone-ios-group">
+            <div class="phone-ios-row phone-ios-window-size-row">
+                <div class="phone-ios-window-size-head">
+                    <span class="phone-ios-row-label">${t("一键切换尺寸")}</span>
+                    <span class="phone-ios-window-size-meta" data-window-size-current-label>${escapeHtml(`${windowSizeMetrics.width}×${windowSizeMetrics.height}`)}</span>
+                </div>
+                <div class="phone-ios-seg phone-ios-window-size-seg" role="group" aria-label="${escapeHtmlAttr(t("窗口大小"))}">
+                    ${buildWindowSizePresetButtonsHtml(windowSizePresetId)}
+                </div>
+            </div>
+        </section>
+        <p class="phone-ios-group-footer">${t("小窗适配小屏设备，正常手机与平板提供更宽视野；仍可随时拖动右下角自由缩放。")}</p>
     `;
 }
 
@@ -219,8 +242,11 @@ export function buildAppearancePageHtml({
     phoneThemeMode = 'light',
     fontLibrary = {},
     readableTextScalePercent = 100,
+    windowSizePresetId = resolveWindowSizePresetId(),
+    windowSizeMetrics = getCurrentWindowSizeMetrics(),
 }) {
     const bodyHtml = `
+        ${buildWindowSizeSectionHtml({ windowSizePresetId, windowSizeMetrics })}
         ${buildThemeSectionHtml({ phoneThemeMode, homeAppLabelColorMode })}
         ${buildPackSectionHtml()}
         ${buildFontSectionHtml(fontLibrary)}

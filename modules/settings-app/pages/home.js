@@ -1,5 +1,6 @@
 import { getPhoneSettings, savePhoneSetting, subscribePhoneSettingsUpdates } from '../../settings.js';
 import { buildSettingsHomePageHtml } from '../layout/frame.js';
+import { setupWindowSizePresetSettings } from '../services/appearance-settings/window-size-settings.js';
 
 export function createHomePage(ctx) {
     return {
@@ -31,6 +32,7 @@ export function renderHomePage(ctx) {
     runtime?.registerCleanup?.(subscribePhoneSettingsUpdates(() => {
         if (bottomToggle) bottomToggle.setAttribute('aria-checked', String(getPhoneSettings().bottomVisualization.enabled));
     }));
+    runtime?.registerCleanup?.(setupWindowSizePresetSettings(container));
     bindEvent(container.querySelector('.phone-nav-back'), 'click', navigateBack);
     container.querySelectorAll('.phone-settings-home-trigger').forEach((button) => {
         bindEvent(button, 'click', () => {

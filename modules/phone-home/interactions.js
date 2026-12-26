@@ -1,4 +1,5 @@
 import { handleDockAction } from './actions.js';
+import { recordLaunchOriginFromElement } from '../phone-core/route-motion.js';
 
 const HOME_GRID_BOUND_FLAG = 'homeGridInteractionsBound';
 const HOME_DOCK_BOUND_FLAG = 'homeDockInteractionsBound';
@@ -67,15 +68,16 @@ export function bindHomeGridInteractions(grid, deps = {}) {
         if (!route) return;
 
         const icon = appEl.querySelector('.phone-app-icon');
+        recordLaunchOriginFromElement(icon instanceof HTMLElement ? icon : appEl);
         if (icon instanceof HTMLElement) {
             icon.classList.add('phone-app-tap');
-            scheduleRuntimeTimeout(runtime, () => icon.classList.remove('phone-app-tap'), 180);
+            scheduleRuntimeTimeout(runtime, () => icon.classList.remove('phone-app-tap'), 160);
         }
 
         scheduleRuntimeTimeout(runtime, () => {
             if (isRuntimeDisposed(runtime) || typeof navigateTo !== 'function') return;
             requestHomeAppNavigation(route, navigateTo);
-        }, 150);
+        }, 65);
     }, { passive: true });
 }
 
@@ -123,9 +125,10 @@ export function bindHomeDockInteractions(dock, dockApps, container, deps = {}) {
         if (!app) return;
 
         const iconEl = itemEl.querySelector('.phone-app-icon');
+        recordLaunchOriginFromElement(iconEl instanceof HTMLElement ? iconEl : itemEl);
         if (iconEl instanceof HTMLElement) {
             iconEl.classList.add('phone-app-tap');
-            scheduleRuntimeTimeout(runtime, () => iconEl.classList.remove('phone-app-tap'), 180);
+            scheduleRuntimeTimeout(runtime, () => iconEl.classList.remove('phone-app-tap'), 160);
         }
         scheduleRuntimeTimeout(runtime, () => {
             if (isRuntimeDisposed(runtime)) return;
@@ -135,6 +138,6 @@ export function bindHomeDockInteractions(dock, dockApps, container, deps = {}) {
                 openDatabaseUiWithStatus: openDatabaseEntryWithStatus,
                 runtime,
             });
-        }, 150);
+        }, 65);
     }, { passive: true });
 }

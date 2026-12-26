@@ -40,6 +40,10 @@ function normalizeItems(batch) {
                 kind: String(source.kind || '').trim(),
                 senderName: String(source.senderName || '').trim(),
                 avatarAssetId: String(source.avatarAssetId || '').trim(),
+                platform: String(source.platform || '').trim(),
+                platformLabel: String(source.platformLabel || '').trim(),
+                route: String(source.route || '').trim(),
+                conversationId: String(source.conversationId || '').trim(),
                 text: String(source.text || '').trim(),
                 cells: (Array.isArray(source.cells) ? source.cells : [])
                     .map((cell, index) => ({
@@ -88,6 +92,9 @@ export function createTablePopupRenderer(options = {}) {
     const random = options.random || Math.random;
     const acquireMediaRender = typeof options.acquireMediaRender === 'function'
         ? options.acquireMediaRender
+        : null;
+    const onNotificationClick = typeof options.onNotificationClick === 'function'
+        ? options.onNotificationClick
         : null;
     const onError = typeof options.onError === 'function' ? options.onError : () => {};
     const activeRecords = new Set();
@@ -293,6 +300,14 @@ export function createTablePopupRenderer(options = {}) {
         element.setAttribute?.('data-source-id', String(batch?.sourceId || ''));
         element.setAttribute?.('data-sheet-key', String(batch?.sheetKey || ''));
 
+        const isClickableNotification = Boolean(
+            item.kind === 'message-notification'
+            && onNotificationClick
+            && (item.route || item.platform || item.conversationId),
+        );
+        let handleCardClick = null;
+        let handleCardKeyDown = null;
+
         const record = {
             element,
             rect: placement.rect,
@@ -310,12 +325,37 @@ export function createTablePopupRenderer(options = {}) {
                     } catch {}
                     record.releaseMedia = null;
                 }
+                if (handleCardClick) element.removeEventListener?.('click', handleCardClick);
+                if (handleCardKeyDown) element.removeEventListener?.('keydown', handleCardKeyDown);
                 element.removeEventListener?.('animationend', record.finish);
                 element.remove();
                 activeRecords.delete(record);
                 notifyStateChange();
             },
         };
+        if (isClickableNotification) {
+            element.className += ' is-clickable';
+            element.setAttribute?.('role', 'button');
+            element.setAttribute?.('tabindex', '0');
+            element.setAttribute?.('title', t('点击打开对应聊天软件'));
+            handleCardClick = (event) => {
+                event?.preventDefault?.();
+                event?.stopPropagation?.();
+                try {
+                    onNotificationClick(item);
+                } catch (error) {
+                    onError(error, { action: 'notification.click', sourceId: batch?.sourceId });
+                }
+                record.finish();
+            };
+            handleCardKeyDown = (event) => {
+                if (event?.key === 'Enter' || event?.key === ' ') {
+                    handleCardClick(event);
+                }
+            };
+            element.addEventListener?.('click', handleCardClick);
+            element.addEventListener?.('keydown', handleCardKeyDown);
+        }
         activeRecords.add(record);
         element.addEventListener?.('animationend', record.finish);
         record.timer = createManagedTimer(record.finish, settings.durationMs);

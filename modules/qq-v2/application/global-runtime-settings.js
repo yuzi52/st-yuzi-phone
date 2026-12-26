@@ -10,6 +10,11 @@ import {
     applyQQVoiceSettingsPatch,
     normalizeQQVoiceSettings,
 } from '../voice/settings.js';
+import { MESSAGING_PLATFORMS, tryParseMessagingPlatform } from '../platforms.js';
+
+const ALL_PROACTIVE_PLATFORM_IDS = Object.freeze(MESSAGING_PLATFORMS.map((item) => item.id));
+const PROACTIVE_TRIGGER_MODES = new Set(['interval', 'probability']);
+const PROACTIVE_KIND_MODES = new Set(['ratio', 'random']);
 
 const STORAGE_KEY = 'qq-v2.runtime-settings';
 const LEGACY_WORLDBOOK_ENABLED_KEY = 'worldbookInjectionEnabled';
@@ -61,6 +66,60 @@ function clone(value) {
 function normalizeEveryTurns(value, fallback = 5) {
     const number = Number(value);
     return Number.isInteger(number) && number > 0 ? number : fallback;
+}
+
+function normalizeProactivePlatforms(value) {
+    if (!Array.isArray(value)) return null;
+    const picked = new Set();
+    for (const item of value) {
+        const parsed = tryParseMessagingPlatform(item);
+        if (parsed) picked.add(parsed);
+    }
+    const ordered = ALL_PROACTIVE_PLATFORM_IDS.filter((id) => picked.has(id));
+    if (ordered.length === ALL_PROACTIVE_PLATFORM_IDS.length) return null;
+    return ordered;
+}
+
+function normalizeProactiveConfig(raw) {
+    const proactive = asObject(raw);
+    const everyTurns = normalizeEveryTurns(proactive.everyTurns);
+    const privateWeight = Math.max(0, Math.min(100, normalizeNonNegativeInteger(
+        proactive.privateWeight,
+        GLOBAL_RUNTIME_DEFAULTS.proactive.privateWeight,
+    )));
+    const result = {
+        enabled: proactive.enabled === true,
+        everyTurns,
+        privateWeight,
+    };
+    const triggerMode = PROACTIVE_TRIGGER_MODES.has(proactive.triggerMode) ? proactive.triggerMode : 'interval';
+    if (triggerMode === 'probability') {
+        result.triggerMode = 'probability';
+    }
+    if (triggerMode === 'probability' || Object.hasOwn(proactive, 'probabilityPercent')) {
+        const rawProb = Number(proactive.probabilityPercent);
+        result.probabilityPercent = Number.isFinite(rawProb)
+            ? Math.max(1, Math.min(100, Math.round(rawProb)))
+            : 25;
+    }
+    if (Object.hasOwn(proactive, 'minTurns') || Object.hasOwn(proactive, 'maxTurns')) {
+        const minCandidate = normalizeEveryTurns(proactive.minTurns, everyTurns);
+        const maxCandidate = normalizeEveryTurns(proactive.maxTurns, minCandidate);
+        const minTurns = Math.min(minCandidate, maxCandidate);
+        const maxTurns = Math.max(minCandidate, maxCandidate);
+        if (minTurns !== everyTurns || maxTurns !== everyTurns) {
+            result.minTurns = minTurns;
+            result.maxTurns = maxTurns;
+        }
+    }
+    if (proactive.kindMode === 'random') {
+        result.kindMode = 'random';
+    }
+    const enabledPlatforms = normalizeProactivePlatforms(proactive.enabledPlatforms);
+    if (enabledPlatforms !== null) {
+        result.enabledPlatforms = enabledPlatforms;
+    }
+    return result;
 }
 
 function normalizeNonNegativeInteger(value, fallback) {
@@ -127,20 +186,16 @@ function normalizeSettings(value) {
                 worldbook.injectionCount,
                 DEFAULT_WORLDBOOK_INJECTION_COUNT,
             ),
+            ...(Number(worldbook.maxStoryTurns) > 0
+                ? { maxStoryTurns: normalizeNonNegativeInteger(worldbook.maxStoryTurns, 0) }
+                : {}),
             light: WORLDBOOK_LIGHTS.has(worldbook.light)
                 ? worldbook.light
                 : GLOBAL_RUNTIME_DEFAULTS.worldbook.light,
             depth: normalizeNonNegativeInteger(worldbook.depth, GLOBAL_RUNTIME_DEFAULTS.worldbook.depth),
             keywords: normalizeKeywords(worldbook.keywords),
         },
-        proactive: {
-            enabled: proactive.enabled === true,
-            everyTurns: normalizeEveryTurns(proactive.everyTurns),
-            privateWeight: Math.max(0, Math.min(100, normalizeNonNegativeInteger(
-                proactive.privateWeight,
-                GLOBAL_RUNTIME_DEFAULTS.proactive.privateWeight,
-            ))),
-        },
+        proactive: normalizeProactiveConfig(proactive),
         voice: normalizeQQVoiceSettings(source.voice),
     };
 }
@@ -291,6 +346,14 @@ function applyPatch(current, patch) {
         }
         next.worldbook.injectionCount = injectionCount;
     }
+    if (Object.hasOwn(worldbook, 'maxStoryTurns')) {
+        const maxStoryTurns = Number(worldbook.maxStoryTurns);
+        if (!Number.isInteger(maxStoryTurns) || maxStoryTurns < 0) {
+            throw new RangeError('worldbook.maxStoryTurns must be a non-negative integer');
+        }
+        if (maxStoryTurns > 0) next.worldbook.maxStoryTurns = maxStoryTurns;
+        else delete next.worldbook.maxStoryTurns;
+    }
     if (Object.hasOwn(worldbook, 'light')) {
         if (!WORLDBOOK_LIGHTS.has(worldbook.light)) throw new RangeError('worldbook.light is invalid');
         next.worldbook.light = worldbook.light;
@@ -309,6 +372,10 @@ function applyPatch(current, patch) {
             throw new RangeError(t("主动消息轮数必须是正整数"));
         }
         next.proactive.everyTurns = everyTurns;
+        if (!Object.hasOwn(proactive, 'minTurns') && !Object.hasOwn(proactive, 'maxTurns')) {
+            delete next.proactive.minTurns;
+            delete next.proactive.maxTurns;
+        }
     }
     if (Object.hasOwn(proactive, 'privateWeight')) {
         const privateWeight = Number(proactive.privateWeight);
@@ -317,6 +384,60 @@ function applyPatch(current, patch) {
         }
         next.proactive.privateWeight = privateWeight;
     }
+    if (Object.hasOwn(proactive, 'triggerMode')) {
+        if (!PROACTIVE_TRIGGER_MODES.has(proactive.triggerMode)) {
+            throw new RangeError('proactive.triggerMode must be interval or probability');
+        }
+        if (proactive.triggerMode === 'probability') {
+            next.proactive.triggerMode = 'probability';
+            if (!Object.hasOwn(next.proactive, 'probabilityPercent')) {
+                next.proactive.probabilityPercent = 25;
+            }
+        } else {
+            delete next.proactive.triggerMode;
+        }
+    }
+    if (Object.hasOwn(proactive, 'probabilityPercent')) {
+        const prob = Number(proactive.probabilityPercent);
+        if (!Number.isInteger(prob) || prob < 1 || prob > 100) {
+            throw new RangeError(t("每轮触发概率必须是 1 到 100 的整数"));
+        }
+        next.proactive.probabilityPercent = prob;
+    }
+    if (Object.hasOwn(proactive, 'minTurns') || Object.hasOwn(proactive, 'maxTurns')) {
+        const minTurns = Object.hasOwn(proactive, 'minTurns')
+            ? Number(proactive.minTurns)
+            : Number(next.proactive.minTurns || next.proactive.everyTurns || 5);
+        const maxTurns = Object.hasOwn(proactive, 'maxTurns')
+            ? Number(proactive.maxTurns)
+            : Number(next.proactive.maxTurns || minTurns);
+        if (!Number.isInteger(minTurns) || minTurns <= 0 || !Number.isInteger(maxTurns) || maxTurns <= 0) {
+            throw new RangeError(t("主动消息轮数区间必须是正整数"));
+        }
+        const low = Math.min(minTurns, maxTurns);
+        const high = Math.max(minTurns, maxTurns);
+        next.proactive.everyTurns = low;
+        if (low === high) {
+            delete next.proactive.minTurns;
+            delete next.proactive.maxTurns;
+        } else {
+            next.proactive.minTurns = low;
+            next.proactive.maxTurns = high;
+        }
+    }
+    if (Object.hasOwn(proactive, 'kindMode')) {
+        if (!PROACTIVE_KIND_MODES.has(proactive.kindMode)) {
+            throw new RangeError('proactive.kindMode must be ratio or random');
+        }
+        if (proactive.kindMode === 'random') next.proactive.kindMode = 'random';
+        else delete next.proactive.kindMode;
+    }
+    if (Object.hasOwn(proactive, 'enabledPlatforms')) {
+        const normalizedPlatforms = normalizeProactivePlatforms(proactive.enabledPlatforms);
+        if (normalizedPlatforms === null) delete next.proactive.enabledPlatforms;
+        else next.proactive.enabledPlatforms = normalizedPlatforms;
+    }
+    next.proactive = normalizeProactiveConfig(next.proactive);
     if (Object.hasOwn(source, 'voice')) {
         next.voice = applyQQVoiceSettingsPatch(next.voice, source.voice);
     }
@@ -364,9 +485,7 @@ export function createQQV2GlobalRuntimeSettings(options = {}) {
             return transactScoped(scopeId, operationOptions, (state) => {
                 const current = migrateSettings(state, scopeId);
                 const next = applyPatch(current, patch);
-                const proactiveChanged = next.proactive.enabled !== current.proactive.enabled
-                    || next.proactive.everyTurns !== current.proactive.everyTurns
-                    || next.proactive.privateWeight !== current.proactive.privateWeight;
+                const proactiveChanged = JSON.stringify(next.proactive) !== JSON.stringify(current.proactive);
                 state.sharedResources[STORAGE_KEY] = next;
                 return { settings: clone(next), proactiveChanged };
             });

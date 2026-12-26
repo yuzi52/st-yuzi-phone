@@ -13,6 +13,7 @@ export const QQ_V2_PROMPT_PLACEHOLDER_DEFINITIONS = Object.freeze([
     Object.freeze({ token: '{{世界书内容}}', variable: 'worldbookContent', description: '当前请求命中的世界书内容。' }),
     Object.freeze({ token: '{{故事时间}}', variable: 'storyTime', description: '当前故事时间。' }),
     Object.freeze({ token: '{{可用表情}}', variable: 'availableStickers', description: '可发送表情的 ID 与含义说明。' }),
+    Object.freeze({ token: '{{聊天软件}}', variable: 'platformName', description: '当前会话所属通讯软件名称（如 QQ、微信）。' }),
 ]);
 
 export const QQ_V2_PROMPT_PLACEHOLDERS = Object.freeze(

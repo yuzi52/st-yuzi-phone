@@ -1,0 +1,2373 @@
+/* ========================================
+   1:1 iOS WhatsApp (2025/2026 Redesign) App Styles
+   Prefix: .yuzi-wa-* / --yuzi-wa-*
+   Zero interference with QQ / WeChat / LINE styles.
+   ======================================== */
+
+.yuzi-wa-app {
+    --yuzi-wa-bg: #FFFFFF;
+    --yuzi-wa-bg-grouped: #F2F2F7;
+    --yuzi-wa-surface: #FFFFFF;
+    --yuzi-wa-surface-elevated: #FFFFFF;
+    --yuzi-wa-header-bg: rgba(255, 255, 255, 0.94);
+    --yuzi-wa-tabbar-bg: rgba(248, 248, 248, 0.96);
+    --yuzi-wa-composer-bg: rgba(246, 246, 246, 0.96);
+    --yuzi-wa-input-bg: #FFFFFF;
+    --yuzi-wa-input-border: rgba(0, 0, 0, 0.1);
+    --yuzi-wa-search-bg: rgba(118, 118, 128, 0.12);
+    --yuzi-wa-pill-bg: #F2F2F5;
+    --yuzi-wa-pill-text: #5A626A;
+    --yuzi-wa-pill-active-bg: #D8FDD2;
+    --yuzi-wa-pill-active-text: #15603E;
+    --yuzi-wa-green: #1DAA61;
+    --yuzi-wa-green-bright: #25D366;
+    --yuzi-wa-green-deep: #15603E;
+    --yuzi-wa-text: #111B21;
+    --yuzi-wa-text-secondary: #667781;
+    --yuzi-wa-text-muted: #8696A0;
+    --yuzi-wa-separator: rgba(17, 27, 33, 0.09);
+    --yuzi-wa-press: rgba(17, 27, 33, 0.06);
+    --yuzi-wa-chat-bg: #EFEAE2;
+    --yuzi-wa-doodle-opacity: 0.085;
+    --yuzi-wa-bubble-self: #D9FDD3;
+    --yuzi-wa-bubble-self-text: #111B21;
+    --yuzi-wa-bubble-other: #FFFFFF;
+    --yuzi-wa-bubble-other-text: #111B21;
+    --yuzi-wa-bubble-meta: #667781;
+    --yuzi-wa-bubble-shadow: 0 1px 1.5px rgba(11, 20, 26, 0.11);
+    --yuzi-wa-check-blue: #53BDEB;
+    --yuzi-wa-check-gray: #8696A0;
+    --yuzi-wa-e2e-bg: #FFF5C4;
+    --yuzi-wa-e2e-text: #54656F;
+    --yuzi-wa-date-bg: rgba(255, 255, 255, 0.92);
+    --yuzi-wa-date-text: #54656F;
+    --yuzi-wa-quote-bg: rgba(0, 0, 0, 0.05);
+    --yuzi-wa-reaction-bg: #FFFFFF;
+    --yuzi-wa-reaction-border: rgba(0, 0, 0, 0.08);
+    --yuzi-wa-danger: #FF3B30;
+    --yuzi-wa-blue: #007AFF;
+    --yuzi-wa-tab-active: #111B21;
+    --yuzi-wa-tab-inactive: #667781;
+    --yuzi-wa-icon-btn-bg: rgba(118, 118, 128, 0.12);
+    --yuzi-wa-wave-idle: #B5C1C7;
+    --yuzi-wa-wave-active: #1DAA61;
+    --yuzi-wa-safe-top: 52px;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden;
+    color: var(--yuzi-wa-text);
+    background: var(--yuzi-wa-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+
+.yuzi-wa-app[data-yuzi-phone-theme="dark"] {
+    --yuzi-wa-bg: #0B141A;
+    --yuzi-wa-bg-grouped: #0B141A;
+    --yuzi-wa-surface: #111B21;
+    --yuzi-wa-surface-elevated: #1F2C34;
+    --yuzi-wa-header-bg: rgba(11, 20, 26, 0.94);
+    --yuzi-wa-tabbar-bg: rgba(17, 27, 33, 0.96);
+    --yuzi-wa-composer-bg: rgba(17, 27, 33, 0.96);
+    --yuzi-wa-input-bg: #2A3942;
+    --yuzi-wa-input-border: rgba(255, 255, 255, 0.08);
+    --yuzi-wa-search-bg: #202C33;
+    --yuzi-wa-pill-bg: #202C33;
+    --yuzi-wa-pill-text: #8696A0;
+    --yuzi-wa-pill-active-bg: #0A332C;
+    --yuzi-wa-pill-active-text: #25D366;
+    --yuzi-wa-green: #25D366;
+    --yuzi-wa-green-deep: #25D366;
+    --yuzi-wa-text: #E9EDEF;
+    --yuzi-wa-text-secondary: #8696A0;
+    --yuzi-wa-text-muted: #8696A0;
+    --yuzi-wa-separator: rgba(233, 237, 239, 0.09);
+    --yuzi-wa-press: rgba(255, 255, 255, 0.06);
+    --yuzi-wa-chat-bg: #0B141A;
+    --yuzi-wa-doodle-opacity: 0.06;
+    --yuzi-wa-bubble-self: #005C4B;
+    --yuzi-wa-bubble-self-text: #E9EDEF;
+    --yuzi-wa-bubble-other: #202C33;
+    --yuzi-wa-bubble-other-text: #E9EDEF;
+    --yuzi-wa-bubble-meta: rgba(233, 237, 239, 0.62);
+    --yuzi-wa-bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --yuzi-wa-e2e-bg: #182229;
+    --yuzi-wa-e2e-text: #FFD279;
+    --yuzi-wa-date-bg: rgba(24, 34, 41, 0.92);
+    --yuzi-wa-date-text: #8696A0;
+    --yuzi-wa-quote-bg: rgba(0, 0, 0, 0.22);
+    --yuzi-wa-reaction-bg: #202C33;
+    --yuzi-wa-reaction-border: rgba(255, 255, 255, 0.1);
+    --yuzi-wa-tab-active: #E9EDEF;
+    --yuzi-wa-tab-inactive: #8696A0;
+    --yuzi-wa-icon-btn-bg: rgba(255, 255, 255, 0.1);
+    --yuzi-wa-wave-idle: #5D6E77;
+    --yuzi-wa-wave-active: #53BDEB;
+}
+
+:where(.yuzi-wa-app) *,
+:where(.yuzi-wa-app) *::before,
+:where(.yuzi-wa-app) *::after {
+    box-sizing: border-box;
+}
+
+:where(.yuzi-wa-app button) {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+:where(.yuzi-wa-app input, .yuzi-wa-app textarea) {
+    font: inherit;
+    color: inherit;
+}
+
+/* ---------- Viewport & Scene Stack (iOS Parallax + Finger-Tracking Drag-Back) ---------- */
+.yuzi-wa-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: hidden;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--yuzi-wa-bg);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.yuzi-wa-scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #000000;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 40;
+}
+
+.yuzi-wa-scene.is-push-in {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+    animation: yuziWaPushIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-push-out {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+    animation: yuziWaPushOut 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-push-out::after {
+    animation: yuziWaScrimIn 350ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-pop-out {
+    z-index: 4;
+    pointer-events: none;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+    animation: yuziWaPopOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-pop-in {
+    z-index: 1;
+    will-change: transform;
+    animation: yuziWaPopIn 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-pop-in::after {
+    animation: yuziWaScrimOut 330ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.yuzi-wa-scene.is-drag-top {
+    z-index: 3;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.18);
+    will-change: transform;
+}
+
+.yuzi-wa-scene.is-drag-under {
+    z-index: 1;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.yuzi-wa-scene.is-drag-under::after {
+    opacity: var(--yuzi-wa-drag-scrim, 0.14);
+}
+
+.yuzi-wa-scene.is-drag-settling {
+    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.yuzi-wa-scene.is-drag-settling::after {
+    transition: opacity 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes yuziWaPushIn {
+    0% { transform: translate3d(100%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziWaPushOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-28%, 0, 0); }
+}
+
+@keyframes yuziWaPopOut {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes yuziWaPopIn {
+    0% { transform: translate3d(-28%, 0, 0); }
+    100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes yuziWaScrimIn {
+    0% { opacity: 0; }
+    100% { opacity: 0.14; }
+}
+
+@keyframes yuziWaScrimOut {
+    0% { opacity: 0.14; }
+    100% { opacity: 0; }
+}
+
+/* ---------- Headers ---------- */
+.yuzi-wa-top-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(var(--yuzi-wa-safe-top) + 2px) 16px 4px;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-top-bar.is-grouped {
+    background: var(--yuzi-wa-bg-grouped);
+}
+
+.yuzi-wa-top-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.yuzi-wa-circle-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-icon-btn-bg);
+    color: var(--yuzi-wa-text);
+    transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.yuzi-wa-circle-icon-btn:active {
+    transform: scale(0.92);
+    opacity: 0.72;
+}
+
+.yuzi-wa-circle-icon-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+.yuzi-wa-new-chat-btn {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.yuzi-wa-new-chat-btn:active {
+    transform: scale(0.92);
+}
+
+.yuzi-wa-new-chat-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+.yuzi-wa-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    color: var(--yuzi-wa-text);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.yuzi-wa-icon-btn:active {
+    opacity: 0.55;
+    transform: scale(0.92);
+}
+
+.yuzi-wa-icon-btn svg {
+    inline-size: 21px;
+    block-size: 21px;
+}
+
+.yuzi-wa-large-title-wrap {
+    flex: 0 0 auto;
+    padding: 0 16px 6px;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-large-title-wrap.is-grouped {
+    background: var(--yuzi-wa-bg-grouped);
+}
+
+.yuzi-wa-large-title {
+    margin: 0;
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.6px;
+    line-height: 1.18;
+    color: var(--yuzi-wa-text);
+}
+
+/* ---------- Search & Filter Pills ---------- */
+.yuzi-wa-search-wrap {
+    flex: 0 0 auto;
+    padding: 4px 16px 8px;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-search-wrap.is-grouped {
+    background: var(--yuzi-wa-bg-grouped);
+}
+
+.yuzi-wa-search-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    block-size: 35px;
+    padding: 0 11px;
+    border-radius: 10px;
+    background: var(--yuzi-wa-search-bg);
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-search-box svg {
+    flex: 0 0 15px;
+    inline-size: 15px;
+    block-size: 15px;
+}
+
+.yuzi-wa-search-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 15px;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-search-input::placeholder {
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-search-clear {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-filter-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 16px 10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-filter-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-wa-filter-pill {
+    flex: 0 0 auto;
+    block-size: 30px;
+    padding: 0 13px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-pill-bg);
+    color: var(--yuzi-wa-pill-text);
+    font-size: 13px;
+    font-weight: 600;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.yuzi-wa-filter-pill.is-active {
+    background: var(--yuzi-wa-pill-active-bg);
+    color: var(--yuzi-wa-pill-active-text);
+}
+
+/* ---------- Scrollable Body ---------- */
+.yuzi-wa-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-body.is-grouped {
+    background: var(--yuzi-wa-bg-grouped);
+    padding: 8px 16px 28px;
+}
+
+.yuzi-wa-body::-webkit-scrollbar {
+    display: none;
+}
+
+/* ---------- Avatars (100% Pure Circular WhatsApp Style) ---------- */
+.yuzi-wa-avatar {
+    position: relative;
+    flex: 0 0 52px;
+    inline-size: 52px;
+    block-size: 52px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+}
+
+.yuzi-wa-avatar.is-nav {
+    flex: 0 0 36px;
+    inline-size: 36px;
+    block-size: 36px;
+    font-size: 14px;
+}
+
+.yuzi-wa-avatar.is-msg {
+    flex: 0 0 28px;
+    inline-size: 28px;
+    block-size: 28px;
+    font-size: 11px;
+}
+
+.yuzi-wa-avatar.is-voice {
+    flex: 0 0 40px;
+    inline-size: 40px;
+    block-size: 40px;
+    font-size: 15px;
+}
+
+.yuzi-wa-avatar.is-status {
+    flex: 0 0 54px;
+    inline-size: 54px;
+    block-size: 54px;
+    font-size: 19px;
+}
+
+.yuzi-wa-avatar.is-profile {
+    flex: 0 0 98px;
+    inline-size: 98px;
+    block-size: 98px;
+    font-size: 36px;
+}
+
+.yuzi-wa-avatar.is-settings {
+    flex: 0 0 60px;
+    inline-size: 60px;
+    block-size: 60px;
+    font-size: 22px;
+}
+
+.yuzi-wa-avatar img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.yuzi-wa-avatar.is-mosaic {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    place-items: stretch;
+    gap: 1.5px;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-avatar.is-mosaic.is-two {
+    grid-template-rows: 1fr;
+}
+
+.yuzi-wa-avatar.is-mosaic.is-three > .yuzi-wa-mosaic-cell:first-child {
+    grid-row: 1 / span 2;
+}
+
+.yuzi-wa-mosaic-cell {
+    inline-size: 100%;
+    block-size: 100%;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    overflow: hidden;
+}
+
+.yuzi-wa-mosaic-cell img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+
+/* ---------- Chat List Rows & Bidirectional Swipe ---------- */
+.yuzi-wa-swipe-wrap {
+    position: relative;
+    overflow: hidden;
+    background: var(--yuzi-wa-bg);
+}
+
+.yuzi-wa-swipe-actions-left,
+.yuzi-wa-swipe-actions-right {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+    align-items: stretch;
+    z-index: 1;
+}
+
+.yuzi-wa-swipe-actions-left {
+    inset-inline-start: 0;
+}
+
+.yuzi-wa-swipe-actions-right {
+    inset-inline-end: 0;
+}
+
+.yuzi-wa-swipe-btn {
+    inline-size: 74px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.yuzi-wa-swipe-btn svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+.yuzi-wa-swipe-btn.is-pin {
+    background: #8E8E93;
+}
+
+.yuzi-wa-swipe-btn.is-unread {
+    background: #007AFF;
+}
+
+.yuzi-wa-swipe-btn.is-mute {
+    background: #8E8E93;
+}
+
+.yuzi-wa-swipe-btn.is-delete {
+    background: #FF3B30;
+}
+
+.yuzi-wa-chat-row {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 72px;
+    padding: 10px 16px;
+    background: var(--yuzi-wa-bg);
+    text-align: start;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.1s ease;
+}
+
+.yuzi-wa-chat-row.is-tapped,
+.yuzi-wa-chat-row:active {
+    background: var(--yuzi-wa-press);
+}
+
+.yuzi-wa-chat-row::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 80px;
+    inset-inline-end: 0;
+    inset-block-end: 0;
+    block-size: 0.5px;
+    background: var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-chat-row-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.yuzi-wa-chat-row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.yuzi-wa-chat-row-name {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--yuzi-wa-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-chat-row-time {
+    flex: 0 0 auto;
+    font-size: 12.5px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-chat-row-time.is-unread {
+    color: var(--yuzi-wa-green);
+    font-weight: 600;
+}
+
+.yuzi-wa-chat-row-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.yuzi-wa-chat-row-preview {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 14px;
+    color: var(--yuzi-wa-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-chat-row-preview.is-typing {
+    color: var(--yuzi-wa-green);
+    font-weight: 500;
+}
+
+.yuzi-wa-chat-row-preview-text {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yuzi-wa-row-badges {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.yuzi-wa-pin-icon,
+.yuzi-wa-mute-icon {
+    inline-size: 14px;
+    block-size: 14px;
+    color: var(--yuzi-wa-text-muted);
+}
+
+.yuzi-wa-unread-badge {
+    min-inline-size: 20px;
+    block-size: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+}
+
+.yuzi-wa-e2e-footer-note {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 18px 16px 26px;
+    font-size: 11.5px;
+    color: var(--yuzi-wa-text-muted);
+}
+
+.yuzi-wa-e2e-footer-note svg {
+    inline-size: 11px;
+    block-size: 11px;
+}
+
+.yuzi-wa-e2e-footer-note strong {
+    color: var(--yuzi-wa-green);
+    font-weight: 600;
+}
+
+/* ---------- 5-Tab Bottom Navigation Bar (Cleanly Above Home Indicator) ---------- */
+.yuzi-wa-tabbar {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 7px 4px 22px;
+    background: var(--yuzi-wa-tabbar-bg);
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+}
+
+.yuzi-wa-tab-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    color: var(--yuzi-wa-tab-inactive);
+    font-size: 10px;
+    font-weight: 500;
+}
+
+.yuzi-wa-tab-btn.is-active {
+    color: var(--yuzi-wa-tab-active);
+    font-weight: 700;
+}
+
+.yuzi-wa-tab-icon-wrap {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 26px;
+    block-size: 24px;
+}
+
+.yuzi-wa-tab-icon-wrap svg {
+    inline-size: 23px;
+    block-size: 23px;
+}
+
+.yuzi-wa-tab-badge {
+    position: absolute;
+    inset-block-start: -4px;
+    inset-inline-end: -9px;
+    min-inline-size: 17px;
+    block-size: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+}
+
+/* ---------- Chat Room Header ---------- */
+.yuzi-wa-chat-header {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: calc(var(--yuzi-wa-safe-top) + 2px) 10px 8px 6px;
+    background: var(--yuzi-wa-header-bg);
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    z-index: 6;
+}
+
+.yuzi-wa-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    padding: 4px 4px 4px 2px;
+    color: var(--yuzi-wa-text);
+    font-size: 15px;
+    font-weight: 500;
+}
+
+.yuzi-wa-back-btn svg {
+    inline-size: 24px;
+    block-size: 24px;
+}
+
+.yuzi-wa-back-count {
+    min-inline-size: 18px;
+    block-size: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+.yuzi-wa-chat-title-trigger {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    text-align: start;
+}
+
+.yuzi-wa-chat-title-copy {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.yuzi-wa-chat-title-name {
+    font-size: 15.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--yuzi-wa-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-chat-title-sub {
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--yuzi-wa-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-chat-title-sub.is-typing {
+    color: var(--yuzi-wa-green);
+    font-weight: 600;
+}
+
+.yuzi-wa-chat-header-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+/* ---------- Chat Canvas with Authentic WhatsApp Doodle Wallpaper ---------- */
+.yuzi-wa-chat-canvas {
+    position: relative;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background-color: var(--yuzi-wa-chat-bg);
+}
+
+.yuzi-wa-chat-canvas.is-wp-blue {
+    background-color: #DCE8F2;
+}
+
+.yuzi-wa-chat-canvas.is-wp-rose {
+    background-color: #F4E3E6;
+}
+
+.yuzi-wa-chat-canvas.is-wp-midnight {
+    background-color: #0D1B2A;
+}
+
+.yuzi-wa-app[data-yuzi-phone-theme="dark"] .yuzi-wa-chat-canvas.is-wp-blue {
+    background-color: #10202C;
+}
+
+.yuzi-wa-app[data-yuzi-phone-theme="dark"] .yuzi-wa-chat-canvas.is-wp-rose {
+    background-color: #24161A;
+}
+
+.yuzi-wa-chat-canvas::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--yuzi-wa-doodle-opacity);
+    background-size: 150px 150px;
+    background-repeat: repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150' fill='none' stroke='%2354656F' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 20c0-5 5-9 11-9s11 4 11 9-5 9-11 9l-7 3 2-5c-4-2-6-4-6-7z'/%3E%3Ccircle cx='78' cy='24' r='9'/%3E%3Ccircle cx='75' cy='22' r='1' fill='%2354656F'/%3E%3Ccircle cx='81' cy='22' r='1' fill='%2354656F'/%3E%3Cpath d='M75 27c2 2 4 2 6 0'/%3E%3Cpath d='M124 14l2.5 5 5.5.8-4 3.8 1 5.4-5-2.6-5 2.6 1-5.4-4-3.8 5.5-.8z'/%3E%3Crect x='14' y='64' width='20' height='14' rx='3'/%3E%3Ccircle cx='24' cy='71' r='3.5'/%3E%3Cpath d='M64 72c0-4 3-7 6.5-7 2 0 3.7 1.1 4.5 2.6.8-1.5 2.5-2.6 4.5-2.6 3.5 0 6.5 3 6.5 7 0 6-11 11-11 11s-11-5-11-11z'/%3E%3Crect x='116' y='66' width='16' height='13' rx='2.5'/%3E%3Cpath d='M120 66v-4a4 4 0 0 1 8 0v4'/%3E%3Cpath d='M22 114h14v9a5 5 0 0 1-5 5h-4a5 5 0 0 1-5-5v-9zM36 116h3a2.5 2.5 0 0 1 0 5h-3'/%3E%3Cpath d='M70 124v-12l12-3v12'/%3E%3Ccircle cx='67.5' cy='124' r='2.5'/%3E%3Ccircle cx='79.5' cy='121' r='2.5'/%3E%3Cpath d='M114 118l18-7-6 18-4-7-8-4z'/%3E%3C/svg%3E");
+}
+
+.yuzi-wa-app[data-yuzi-phone-theme="dark"] .yuzi-wa-chat-canvas::before {
+    filter: invert(1);
+}
+
+.yuzi-wa-chat-canvas.has-custom-bg::before {
+    display: none;
+}
+
+.yuzi-wa-chat-custom-bg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.yuzi-wa-message-stream {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 10px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    scrollbar-width: none;
+}
+
+.yuzi-wa-message-stream::-webkit-scrollbar {
+    display: none;
+}
+
+.yuzi-wa-e2e-banner {
+    align-self: center;
+    max-inline-size: 90%;
+    margin: 4px 0 8px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: var(--yuzi-wa-e2e-bg);
+    color: var(--yuzi-wa-e2e-text);
+    font-size: 11.5px;
+    line-height: 1.42;
+    text-align: center;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+
+.yuzi-wa-date-pill,
+.yuzi-wa-system-pill {
+    align-self: center;
+    margin: 6px 0 4px;
+    padding: 4px 11px;
+    border-radius: 8px;
+    background: var(--yuzi-wa-date-bg);
+    color: var(--yuzi-wa-date-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.07);
+}
+
+/* ---------- Message Rows & Authentic Bottom-Tail WhatsApp Bubbles ---------- */
+.yuzi-wa-msg-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 7px;
+    max-inline-size: 100%;
+}
+
+.yuzi-wa-msg-row.is-self {
+    justify-content: flex-end;
+}
+
+.yuzi-wa-msg-row.is-cont {
+    margin-block-start: -3px;
+}
+
+.yuzi-wa-msg-row.has-reactions {
+    margin-block-end: 13px;
+}
+
+.yuzi-wa-msg-avatar-slot {
+    flex: 0 0 28px;
+    inline-size: 28px;
+    display: flex;
+    align-items: flex-end;
+}
+
+.yuzi-wa-bubble-wrap {
+    position: relative;
+    max-inline-size: 80%;
+    min-inline-size: 0;
+}
+
+.yuzi-wa-msg-row.is-group-incoming .yuzi-wa-bubble-wrap {
+    max-inline-size: 76%;
+}
+
+.yuzi-wa-bubble {
+    position: relative;
+    padding: 6px 9px 7px;
+    border-radius: 13px;
+    background: var(--yuzi-wa-bubble-other);
+    color: var(--yuzi-wa-bubble-other-text);
+    box-shadow: var(--yuzi-wa-bubble-shadow);
+    font-size: 15px;
+    line-height: 1.38;
+    word-break: break-word;
+    user-select: text;
+}
+
+.yuzi-wa-msg-row.is-self .yuzi-wa-bubble {
+    background: var(--yuzi-wa-bubble-self);
+    color: var(--yuzi-wa-bubble-self-text);
+}
+
+/* Authentic iOS WhatsApp Bottom-Corner Beak Tails (on last message of burst!) */
+.yuzi-wa-msg-row.is-tail:not(.is-self) .yuzi-wa-bubble {
+    border-bottom-left-radius: 3px;
+}
+
+.yuzi-wa-msg-row.is-tail.is-self .yuzi-wa-bubble {
+    border-bottom-right-radius: 3px;
+}
+
+.yuzi-wa-bubble-tail {
+    position: absolute;
+    inset-block-end: 0;
+    inline-size: 10px;
+    block-size: 14px;
+    pointer-events: none;
+}
+
+.yuzi-wa-msg-row:not(.is-self) .yuzi-wa-bubble-tail {
+    inset-inline-start: -6px;
+    color: var(--yuzi-wa-bubble-other);
+}
+
+.yuzi-wa-msg-row.is-self .yuzi-wa-bubble-tail {
+    inset-inline-end: -6px;
+    color: var(--yuzi-wa-bubble-self);
+}
+
+.yuzi-wa-sender-name {
+    display: block;
+    margin-block-end: 2px;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.yuzi-wa-inline-quote {
+    margin: 0 0 5px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    border-inline-start: 3.5px solid var(--yuzi-wa-green);
+    background: var(--yuzi-wa-quote-bg);
+    font-size: 12.5px;
+    line-height: 1.32;
+}
+
+.yuzi-wa-inline-quote-author {
+    font-weight: 700;
+    color: var(--yuzi-wa-green);
+    margin-block-end: 1px;
+}
+
+.yuzi-wa-inline-quote-text {
+    color: var(--yuzi-wa-text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.yuzi-wa-text-body {
+    white-space: pre-wrap;
+}
+
+.yuzi-wa-meta-spacer {
+    display: inline-block;
+    inline-size: 56px;
+    block-size: 1px;
+}
+
+.yuzi-wa-msg-row.is-self .yuzi-wa-meta-spacer {
+    inline-size: 70px;
+}
+
+.yuzi-wa-bubble-meta {
+    position: absolute;
+    inset-inline-end: 7px;
+    inset-block-end: 4px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10.5px;
+    line-height: 1;
+    color: var(--yuzi-wa-bubble-meta);
+    pointer-events: none;
+}
+
+.yuzi-wa-star-mini {
+    color: var(--yuzi-wa-bubble-meta);
+    font-size: 9.5px;
+}
+
+.yuzi-wa-checks {
+    display: inline-flex;
+    align-items: center;
+    inline-size: 16px;
+    block-size: 11px;
+    color: var(--yuzi-wa-check-gray);
+}
+
+.yuzi-wa-checks.is-read {
+    color: var(--yuzi-wa-check-blue);
+}
+
+.yuzi-wa-checks svg {
+    inline-size: 16px;
+    block-size: 11px;
+}
+
+/* ---------- Authentic iOS WhatsApp Voice Note Bubble (Play + Waveform + Sender Mini-Avatar w/ Mic Badge) ---------- */
+.yuzi-wa-voice-bubble {
+    min-inline-size: 232px;
+    padding: 8px 10px 7px;
+}
+
+.yuzi-wa-voice-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.yuzi-wa-voice-play {
+    flex: 0 0 32px;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-voice-play svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-wa-voice-mid {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.yuzi-wa-waveform {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    block-size: 24px;
+}
+
+.yuzi-wa-wave-dot {
+    flex: 0 0 9px;
+    inline-size: 9px;
+    block-size: 9px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-wave-active);
+    margin-inline-end: 2px;
+}
+
+.yuzi-wa-wave-bar {
+    flex: 1 1 2px;
+    min-inline-size: 2px;
+    max-inline-size: 3px;
+    border-radius: 2px;
+    background: var(--yuzi-wa-wave-idle);
+    transition: background-color 0.15s ease;
+}
+
+.yuzi-wa-wave-bar.is-played {
+    background: var(--yuzi-wa-wave-active);
+}
+
+.yuzi-wa-voice-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--yuzi-wa-bubble-meta);
+    padding-inline-end: 2px;
+}
+
+.yuzi-wa-voice-avatar-wrap {
+    position: relative;
+    flex: 0 0 40px;
+    inline-size: 40px;
+    block-size: 40px;
+}
+
+.yuzi-wa-voice-mic-badge {
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-start: -4px;
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-bubble-other);
+    color: var(--yuzi-wa-green);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-msg-row.is-self .yuzi-wa-voice-mic-badge {
+    background: var(--yuzi-wa-bubble-self);
+    color: var(--yuzi-wa-check-blue);
+}
+
+.yuzi-wa-voice-mic-badge svg {
+    inline-size: 11px;
+    block-size: 11px;
+}
+
+.yuzi-wa-voice-speed-pill {
+    inline-size: 40px;
+    block-size: 24px;
+    border-radius: 999px;
+    background: rgba(17, 27, 33, 0.14);
+    color: var(--yuzi-wa-text);
+    font-size: 11px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-voice-transcript {
+    margin-block-start: 6px;
+    padding-block-start: 5px;
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+    font-size: 12.5px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+/* ---------- WhatsApp Pay / Transfer Card ---------- */
+.yuzi-wa-pay-card {
+    min-inline-size: 218px;
+    padding: 10px 12px 20px;
+}
+
+.yuzi-wa-pay-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-block-end: 6px;
+}
+
+.yuzi-wa-pay-icon {
+    flex: 0 0 34px;
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-pay-icon svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+.yuzi-wa-pay-amount {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-pay-note {
+    font-size: 12.5px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-pay-status {
+    margin-block-start: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-pay-actions {
+    display: flex;
+    gap: 8px;
+    margin-block-start: 8px;
+}
+
+.yuzi-wa-pay-btn {
+    flex: 1 1 0;
+    block-size: 30px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.yuzi-wa-pay-btn.is-accept {
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+}
+
+.yuzi-wa-pay-btn.is-decline {
+    background: var(--yuzi-wa-pill-bg);
+    color: var(--yuzi-wa-text-secondary);
+}
+
+/* ---------- Built-in Sticker (Frameless, WhatsApp Style) ---------- */
+.yuzi-wa-sticker-wrap {
+    position: relative;
+    padding: 2px 0 18px;
+}
+
+.yuzi-wa-sticker-svg {
+    inline-size: 120px;
+    block-size: 120px;
+    display: block;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.14));
+}
+
+.yuzi-wa-sticker-meta {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: 0;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(17, 27, 33, 0.55);
+    color: #FFFFFF;
+    font-size: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+/* ---------- Image / Media Card ---------- */
+.yuzi-wa-media-card {
+    padding: 4px;
+    min-inline-size: 188px;
+}
+
+.yuzi-wa-media-box {
+    border-radius: 9px;
+    padding: 18px 14px;
+    background: linear-gradient(135deg, rgba(29, 170, 97, 0.16), rgba(0, 122, 255, 0.12));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-media-box svg {
+    inline-size: 26px;
+    block-size: 26px;
+    color: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-media-caption {
+    padding: 5px 5px 14px;
+    font-size: 14px;
+}
+
+/* ---------- Floating Reaction Pill on Bubble Corner ---------- */
+.yuzi-wa-reaction-pill {
+    position: absolute;
+    inset-block-end: -14px;
+    inset-inline-start: 10px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-reaction-bg);
+    border: 1px solid var(--yuzi-wa-reaction-border);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    font-size: 13px;
+    line-height: 1.25;
+}
+
+.yuzi-wa-msg-row.is-self .yuzi-wa-reaction-pill {
+    inset-inline-start: auto;
+    inset-inline-end: 10px;
+}
+
+/* ---------- Exact iOS WhatsApp Bottom Composer ---------- */
+.yuzi-wa-reply-banner {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px;
+    background: var(--yuzi-wa-composer-bg);
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-reply-banner-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding-inline-start: 9px;
+    border-inline-start: 3.5px solid var(--yuzi-wa-green);
+}
+
+.yuzi-wa-reply-banner-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-reply-banner-text {
+    font-size: 12.5px;
+    color: var(--yuzi-wa-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-composer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 7px 10px 22px;
+    background: var(--yuzi-wa-composer-bg);
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    z-index: 6;
+}
+
+.yuzi-wa-composer-icon {
+    flex: 0 0 34px;
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-wa-text);
+    transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.yuzi-wa-composer-icon:active {
+    transform: scale(0.9);
+    opacity: 0.65;
+}
+
+.yuzi-wa-composer-icon svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+.yuzi-wa-input-pill {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    min-block-size: 35px;
+    padding: 4px 6px 4px 13px;
+    border-radius: 20px;
+    border: 0.5px solid var(--yuzi-wa-input-border);
+    background: var(--yuzi-wa-input-bg);
+}
+
+.yuzi-wa-composer-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    max-block-size: 96px;
+    border: 0;
+    outline: 0;
+    resize: none;
+    background: transparent;
+    font-size: 15px;
+    line-height: 1.35;
+    padding: 3px 0;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-composer-input::placeholder {
+    color: var(--yuzi-wa-text-muted);
+}
+
+.yuzi-wa-sticker-toggle {
+    flex: 0 0 26px;
+    inline-size: 26px;
+    block-size: 26px;
+    display: grid;
+    place-items: center;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-sticker-toggle svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-wa-send-circle {
+    flex: 0 0 34px;
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 50%;
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    animation: yuziWaPopInBtn 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.yuzi-wa-send-circle svg {
+    inline-size: 17px;
+    block-size: 17px;
+}
+
+.yuzi-wa-send-circle.is-stop {
+    background: var(--yuzi-wa-danger);
+}
+
+@keyframes yuziWaPopInBtn {
+    0% { transform: scale(0.75); opacity: 0.5; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- Sticker & Attachment Drawers ---------- */
+.yuzi-wa-drawer {
+    flex: 0 0 auto;
+    padding: 12px 14px 24px;
+    background: var(--yuzi-wa-surface);
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+    animation: yuziWaDrawerUp 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes yuziWaDrawerUp {
+    0% { transform: translate3d(0, 20px, 0); opacity: 0.6; }
+    100% { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+.yuzi-wa-attach-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px 8px;
+}
+
+.yuzi-wa-attach-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-attach-circle {
+    inline-size: 50px;
+    block-size: 50px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+}
+
+.yuzi-wa-attach-circle svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+.yuzi-wa-sticker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.yuzi-wa-sticker-btn {
+    aspect-ratio: 1 / 1;
+    border-radius: 14px;
+    background: var(--yuzi-wa-pill-bg);
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    transition: transform 0.12s ease;
+}
+
+.yuzi-wa-sticker-btn:active {
+    transform: scale(0.92);
+}
+
+.yuzi-wa-sticker-btn svg {
+    inline-size: 100%;
+    block-size: 100%;
+}
+
+/* ---------- Updates (Status) / Calls / Communities / Settings / Info ---------- */
+.yuzi-wa-section-title {
+    margin: 14px 16px 8px;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-section-sub {
+    margin: 0 16px 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--yuzi-wa-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.yuzi-wa-status-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    padding: 9px 16px;
+    text-align: start;
+}
+
+.yuzi-wa-status-row:active {
+    background: var(--yuzi-wa-press);
+}
+
+.yuzi-wa-status-ring {
+    position: relative;
+    padding: 2.5px;
+    border-radius: 50%;
+    border: 2.5px solid var(--yuzi-wa-green-bright);
+    display: inline-flex;
+}
+
+.yuzi-wa-status-ring.is-viewed {
+    border-color: var(--yuzi-wa-text-muted);
+}
+
+.yuzi-wa-status-ring.is-self {
+    border-color: transparent;
+    padding: 0;
+}
+
+.yuzi-wa-status-add-badge {
+    position: absolute;
+    inset-inline-end: -1px;
+    inset-block-end: -1px;
+    inline-size: 20px;
+    block-size: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--yuzi-wa-bg);
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+}
+
+.yuzi-wa-call-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    padding: 10px 16px;
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+    text-align: start;
+}
+
+.yuzi-wa-call-meta {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.yuzi-wa-call-sub {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-call-sub.is-missed {
+    color: var(--yuzi-wa-danger);
+}
+
+/* ---------- iOS Inset Grouped Cards (Contact Info & Settings) ---------- */
+.yuzi-wa-sub-header {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr) 64px;
+    align-items: center;
+    padding: calc(var(--yuzi-wa-safe-top) + 4px) 10px 10px;
+    background: var(--yuzi-wa-bg-grouped);
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-sub-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 700;
+    text-align: center;
+    color: var(--yuzi-wa-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-sub-right {
+    display: flex;
+    justify-content: flex-end;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-info-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 12px 16px;
+    text-align: center;
+}
+
+.yuzi-wa-avatar-edit-wrap {
+    position: relative;
+    display: inline-flex;
+    margin-block-end: 10px;
+}
+
+.yuzi-wa-avatar-cam-badge {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: 0;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 50%;
+    border: 2px solid var(--yuzi-wa-bg-grouped);
+    background: var(--yuzi-wa-green);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-avatar-cam-badge svg {
+    inline-size: 14px;
+    block-size: 14px;
+}
+
+.yuzi-wa-info-name {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-info-phone {
+    margin: 3px 0 0;
+    font-size: 14.5px;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-info-actions {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 4px 0 16px;
+}
+
+.yuzi-wa-info-action-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 11px 6px;
+    border-radius: 12px;
+    background: var(--yuzi-wa-surface);
+    color: var(--yuzi-wa-green);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.yuzi-wa-info-action-tile svg {
+    inline-size: 20px;
+    block-size: 20px;
+}
+
+.yuzi-wa-card-group {
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--yuzi-wa-surface);
+    margin-block-end: 16px;
+}
+
+.yuzi-wa-cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 46px;
+    padding: 10px 14px;
+    text-align: start;
+    color: var(--yuzi-wa-text);
+    font-size: 15px;
+}
+
+.yuzi-wa-cell + .yuzi-wa-cell::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 14px;
+    inset-inline-end: 0;
+    block-size: 0.5px;
+    background: var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-cell:active {
+    background: var(--yuzi-wa-press);
+}
+
+.yuzi-wa-cell-icon {
+    flex: 0 0 28px;
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: #FFFFFF;
+}
+
+.yuzi-wa-cell-icon svg {
+    inline-size: 16px;
+    block-size: 16px;
+}
+
+.yuzi-wa-cell-label {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.yuzi-wa-cell-label.is-danger {
+    color: var(--yuzi-wa-danger);
+}
+
+.yuzi-wa-cell-value {
+    flex: 0 1 auto;
+    font-size: 14px;
+    color: var(--yuzi-wa-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yuzi-wa-cell-arrow {
+    flex: 0 0 14px;
+    color: var(--yuzi-wa-text-muted);
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-cell-arrow svg {
+    inline-size: 14px;
+    block-size: 14px;
+}
+
+/* iOS Toggle Switch */
+.yuzi-wa-switch {
+    position: relative;
+    flex: 0 0 46px;
+    inline-size: 46px;
+    block-size: 27px;
+}
+
+.yuzi-wa-switch input {
+    position: absolute;
+    opacity: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    cursor: pointer;
+}
+
+.yuzi-wa-switch-track {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.32);
+    transition: background-color 0.2s ease;
+}
+
+.yuzi-wa-switch-track::after {
+    content: '';
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 23px;
+    block-size: 23px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yuzi-wa-switch input:checked + .yuzi-wa-switch-track {
+    background: var(--yuzi-wa-green);
+}
+
+.yuzi-wa-switch input:checked + .yuzi-wa-switch-track::after {
+    transform: translateX(19px);
+}
+
+/* ---------- Full-Screen Status Story Viewer (Exact App Store Replica) ---------- */
+.yuzi-wa-story-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    color: #FFFFFF;
+    background: linear-gradient(155deg, #0F2027 0%, #203A43 50%, #2C5364 100%);
+    animation: yuziWaStoryIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes yuziWaStoryIn {
+    0% { opacity: 0; transform: scale(0.95); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+.yuzi-wa-story-progress {
+    display: flex;
+    gap: 4px;
+    padding: calc(var(--yuzi-wa-safe-top) + 4px) 12px 8px;
+}
+
+.yuzi-wa-story-bar {
+    flex: 1 1 0;
+    block-size: 2.5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.34);
+    overflow: hidden;
+}
+
+.yuzi-wa-story-bar-fill {
+    block-size: 100%;
+    inline-size: 100%;
+    background: #FFFFFF;
+    transform-origin: left;
+    animation: yuziWaStoryFill 6s linear forwards;
+}
+
+@keyframes yuziWaStoryFill {
+    0% { transform: scaleX(0); }
+    100% { transform: scaleX(1); }
+}
+
+.yuzi-wa-story-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 12px 8px;
+}
+
+.yuzi-wa-story-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 28px;
+    text-align: center;
+    gap: 14px;
+}
+
+.yuzi-wa-story-caption {
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1.42;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
+.yuzi-wa-story-loc-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.94);
+    color: #111B21;
+    font-size: 13px;
+    font-weight: 700;
+    transform: rotate(-3deg);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.yuzi-wa-story-reply-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 26px;
+}
+
+.yuzi-wa-story-reply-input {
+    flex: 1 1 auto;
+    block-size: 40px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.16);
+    color: #FFFFFF;
+    font-size: 14.5px;
+    outline: 0;
+}
+
+.yuzi-wa-story-reply-input::placeholder {
+    color: rgba(255, 255, 255, 0.78);
+}
+
+/* ---------- Encrypted Call Overlay ---------- */
+.yuzi-wa-call-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 46;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(var(--yuzi-wa-safe-top) + 16px) 20px 36px;
+    color: #FFFFFF;
+    background: radial-gradient(circle at 50% 25%, #163C34 0%, #0B141A 75%);
+    animation: yuziWaStoryIn 200ms ease;
+}
+
+.yuzi-wa-call-controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 18px;
+    border-radius: 26px;
+    background: rgba(32, 44, 51, 0.85);
+}
+
+.yuzi-wa-call-ctrl-btn {
+    inline-size: 50px;
+    block-size: 50px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+}
+
+.yuzi-wa-call-ctrl-btn.is-hangup {
+    background: #FF3B30;
+}
+
+.yuzi-wa-call-ctrl-btn svg {
+    inline-size: 22px;
+    block-size: 22px;
+}
+
+/* ---------- Long-Press Message Overlay (Blurred Backdrop + 6 Reactions + iOS Menu) ---------- */
+.yuzi-wa-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.44);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    gap: 10px;
+    animation: yuziWaFadeIn 140ms ease;
+}
+
+@keyframes yuziWaFadeIn {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+.yuzi-wa-react-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--yuzi-wa-surface-elevated);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+}
+
+.yuzi-wa-react-emoji {
+    inline-size: 38px;
+    block-size: 38px;
+    border-radius: 50%;
+    font-size: 23px;
+    display: grid;
+    place-items: center;
+    transition: transform 0.12s ease;
+}
+
+.yuzi-wa-react-emoji:active {
+    transform: scale(1.24);
+}
+
+.yuzi-wa-context-menu {
+    inline-size: 230px;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-wa-surface-elevated);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.yuzi-wa-context-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    block-size: 44px;
+    padding: 0 16px;
+    font-size: 15px;
+    color: var(--yuzi-wa-text);
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-context-item:last-child {
+    border-block-end: 0;
+}
+
+.yuzi-wa-context-item.is-danger {
+    color: var(--yuzi-wa-danger);
+}
+
+.yuzi-wa-context-item svg {
+    inline-size: 18px;
+    block-size: 18px;
+}
+
+/* ---------- Action Sheets & Dialogs & Toast ---------- */
+.yuzi-wa-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 70;
+    background: rgba(0, 0, 0, 0.42);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 10px 10px 24px;
+    gap: 8px;
+}
+
+.yuzi-wa-sheet-card {
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--yuzi-wa-surface-elevated);
+}
+
+.yuzi-wa-sheet-title {
+    padding: 12px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--yuzi-wa-text-secondary);
+    text-align: center;
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-sheet-btn {
+    display: block;
+    inline-size: 100%;
+    block-size: 50px;
+    font-size: 16.5px;
+    font-weight: 500;
+    color: var(--yuzi-wa-green);
+    text-align: center;
+    border-block-end: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-sheet-btn:last-child {
+    border-block-end: 0;
+}
+
+.yuzi-wa-sheet-btn.is-danger {
+    color: var(--yuzi-wa-danger);
+}
+
+.yuzi-wa-sheet-btn.is-cancel {
+    font-weight: 700;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-dialog-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 72;
+    background: rgba(0, 0, 0, 0.46);
+    display: grid;
+    place-items: center;
+    padding: 22px;
+}
+
+.yuzi-wa-dialog {
+    inline-size: 100%;
+    max-inline-size: 310px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--yuzi-wa-surface-elevated);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+}
+
+.yuzi-wa-dialog-body {
+    padding: 18px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.yuzi-wa-dialog-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 700;
+    text-align: center;
+    color: var(--yuzi-wa-text);
+}
+
+.yuzi-wa-dialog-input {
+    inline-size: 100%;
+    block-size: 38px;
+    padding: 0 11px;
+    border-radius: 9px;
+    border: 1px solid var(--yuzi-wa-separator);
+    background: var(--yuzi-wa-search-bg);
+    color: var(--yuzi-wa-text);
+    font-size: 14.5px;
+    outline: 0;
+}
+
+.yuzi-wa-dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    border-block-start: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-dialog-btn {
+    block-size: 44px;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--yuzi-wa-text-secondary);
+}
+
+.yuzi-wa-dialog-btn + .yuzi-wa-dialog-btn {
+    border-inline-start: 0.5px solid var(--yuzi-wa-separator);
+}
+
+.yuzi-wa-dialog-btn.is-primary {
+    color: var(--yuzi-wa-green);
+    font-weight: 700;
+}
+
+.yuzi-wa-dialog-btn.is-danger {
+    color: var(--yuzi-wa-danger);
+    font-weight: 700;
+}
+
+.yuzi-wa-library-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    max-block-size: 230px;
+    overflow-y: auto;
+}
+
+.yuzi-wa-library-item {
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--yuzi-wa-search-bg);
+}
+
+.yuzi-wa-library-item img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.yuzi-wa-toast {
+    position: absolute;
+    inset-inline: 24px;
+    inset-block-end: 88px;
+    z-index: 80;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: rgba(17, 27, 33, 0.9);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: center;
+    pointer-events: none;
+}
+
+.yuzi-wa-empty {
+    padding: 48px 24px;
+    text-align: center;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--yuzi-wa-text-secondary);
+    white-space: pre-line;
+}
+
+.yuzi-phone-shell:has(.yuzi-wa-app[data-wa-cover-open="1"]) .yuzi-phone-status-bar {
+    color: #FFFFFF;
+}

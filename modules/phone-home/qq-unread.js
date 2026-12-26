@@ -20,9 +20,19 @@ function extractScopeId(snapshot) {
     return asScopeId(snapshot?.context?.scopeId);
 }
 
-function extractUnreadTotal(result) {
+function extractUnreadCounts(result) {
     if (result?.ok !== true) return null;
-    return normalizeQQHomeUnreadTotal(result?.unread?.total);
+    const total = normalizeQQHomeUnreadTotal(result?.unread?.total);
+    const byPlatform = result?.unread?.byPlatform && typeof result.unread.byPlatform === 'object'
+        ? {
+            qq: normalizeQQHomeUnreadTotal(result.unread.byPlatform.qq),
+            wechat: normalizeQQHomeUnreadTotal(result.unread.byPlatform.wechat),
+            line: normalizeQQHomeUnreadTotal(result.unread.byPlatform.line),
+            whatsapp: normalizeQQHomeUnreadTotal(result.unread.byPlatform.whatsapp),
+            kakaotalk: normalizeQQHomeUnreadTotal(result.unread.byPlatform.kakaotalk),
+        }
+        : { qq: total, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+    return { total, byPlatform };
 }
 
 /**
@@ -35,6 +45,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
     let activeScopeId = '';
     let subscribedScopeId = '';
     let total = 0;
+    let byPlatform = { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
     let unsubscribe = null;
     let readVersion = 0;
     let subscriptionVersion = 0;
@@ -44,16 +55,31 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
 
     const notify = () => {
         try {
-            changeListener?.(total);
+            changeListener?.(byPlatform.qq, { ...byPlatform, total });
         } catch {
             // A home repaint failure cannot break QQ runtime notifications.
         }
     };
 
-    const setTotal = (nextTotal) => {
-        const normalized = normalizeQQHomeUnreadTotal(nextTotal);
-        if (total === normalized) return false;
-        total = normalized;
+    const setCounts = (nextTotal, nextByPlatform = null) => {
+        const normalizedTotal = normalizeQQHomeUnreadTotal(nextTotal);
+        const normalizedPlatform = nextByPlatform
+            ? {
+                qq: normalizeQQHomeUnreadTotal(nextByPlatform.qq),
+                wechat: normalizeQQHomeUnreadTotal(nextByPlatform.wechat),
+                line: normalizeQQHomeUnreadTotal(nextByPlatform.line),
+                whatsapp: normalizeQQHomeUnreadTotal(nextByPlatform.whatsapp),
+                kakaotalk: normalizeQQHomeUnreadTotal(nextByPlatform.kakaotalk),
+            }
+            : { qq: normalizedTotal, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+        if (total === normalizedTotal
+            && byPlatform.qq === normalizedPlatform.qq
+            && byPlatform.wechat === normalizedPlatform.wechat
+            && byPlatform.line === normalizedPlatform.line
+            && byPlatform.whatsapp === normalizedPlatform.whatsapp
+            && byPlatform.kakaotalk === normalizedPlatform.kakaotalk) return false;
+        total = normalizedTotal;
+        byPlatform = normalizedPlatform;
         notify();
         return true;
     };
@@ -116,7 +142,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
         const normalizedScopeId = asScopeId(nextScopeId);
         const changed = activeScopeId !== normalizedScopeId;
         activeScopeId = normalizedScopeId;
-        if (changed) setTotal(0);
+        if (changed) setCounts(0, { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 });
         if (subscribedScopeId !== normalizedScopeId) {
             await bindSubscription(normalizedScopeId);
         }
@@ -140,10 +166,15 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             if (!isActive() || version !== readVersion) return false;
         }
 
-        if (typeof facade?.query?.unread !== 'function') return false;
+        const readUnread = typeof facade?.query?.unreadByPlatform === 'function'
+            ? () => facade.query.unreadByPlatform()
+            : typeof facade?.query?.unread === 'function'
+                ? () => facade.query.unread()
+                : null;
+        if (!readUnread) return false;
         let unreadResult;
         try {
-            unreadResult = await facade.query.unread();
+            unreadResult = await readUnread();
         } catch {
             return false;
         }
@@ -156,9 +187,9 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             return false;
         }
 
-        const nextTotal = extractUnreadTotal(unreadResult);
-        if (nextTotal === null) return false;
-        setTotal(nextTotal);
+        const nextCounts = extractUnreadCounts(unreadResult);
+        if (nextCounts === null) return false;
+        setCounts(nextCounts.total, nextCounts.byPlatform);
         return true;
     };
 
@@ -173,7 +204,9 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             return refresh(initialScopeId);
         },
         refresh,
-        getTotal: () => total,
+        getTotal: () => byPlatform.qq,
+        getPlatformTotal: (platform) => normalizeQQHomeUnreadTotal(byPlatform?.[platform]),
+        getByPlatform: () => ({ ...byPlatform }),
         isDisposed: () => disposed,
         setOnChange(nextOnChange) {
             changeListener = typeof nextOnChange === 'function' ? nextOnChange : null;

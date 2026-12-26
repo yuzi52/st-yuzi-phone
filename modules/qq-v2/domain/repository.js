@@ -6,6 +6,7 @@ import { QQ_V2_BUILT_IN_PROMPT_PRESET_IDS } from './prompt-preset-ids.js';
 import { normalizeAvatarFrameTransform } from '../resources/avatar-frame-transform.js';
 import { normalizeBubbleStyle } from '../resources/appearance-contract.js';
 import { normalizeQQContactVoice } from '../voice/contact-voice.js';
+import { normalizeMessagingPlatform, QQ_PLATFORM_ID, tryParseMessagingPlatform } from '../platforms.js';
 import { normalizeMessageTextColor } from './message-text-color.js';
 
 const SELF_ID = '__self__';
@@ -65,9 +66,34 @@ function exactContactFormalName(value) {
     return name;
 }
 
+function normalizePlatformAssetMap(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const entries = {};
+    for (const [rawPlatform, rawAssetId] of Object.entries(value)) {
+        const platform = tryParseMessagingPlatform(rawPlatform);
+        const assetId = asText(rawAssetId, 256);
+        if (platform && assetId) entries[platform] = assetId;
+    }
+    return Object.keys(entries).length > 0 ? entries : null;
+}
+
+function collectProfileAssetIds(profile) {
+    if (!profile || typeof profile !== 'object') return [];
+    const ids = PERSON_ASSET_FIELDS.map((field) => profile[field]);
+    if (profile.platformAvatars && typeof profile.platformAvatars === 'object') {
+        ids.push(...Object.values(profile.platformAvatars));
+    }
+    if (profile.platformProfileBackgrounds && typeof profile.platformProfileBackgrounds === 'object') {
+        ids.push(...Object.values(profile.platformProfileBackgrounds));
+    }
+    return ids.filter(Boolean);
+}
+
 function normalizeQQProfile(value, defaultMessageTextColor = 'black') {
     const profile = value && typeof value === 'object' ? value : {};
     const voice = normalizeQQContactVoice(profile.voice);
+    const platformAvatars = normalizePlatformAssetMap(profile.platformAvatars);
+    const platformProfileBackgrounds = normalizePlatformAssetMap(profile.platformProfileBackgrounds);
     return {
         avatarAssetId: asText(profile.avatarAssetId, 256),
         ...(profile.avatarFrameAssetId ? { avatarFrameAssetId: asText(profile.avatarFrameAssetId, 256) } : {}),
@@ -77,6 +103,8 @@ function normalizeQQProfile(value, defaultMessageTextColor = 'black') {
         gender: asText(profile.gender, 120),
         birthday: asText(profile.birthday, 120),
         profileBackgroundAssetId: asText(profile.profileBackgroundAssetId, 256),
+        ...(platformAvatars ? { platformAvatars } : {}),
+        ...(platformProfileBackgrounds ? { platformProfileBackgrounds } : {}),
         voiceId: voice ? '' : asText(profile.voiceId, 256),
         ...(voice ? { voice } : {}),
     };
@@ -290,6 +318,9 @@ function ensureScopeWorldbookState(scope) {
         channelName: asText(current.channelName, 64) || 'QQ',
         timeWindow: normalizeTimeWindow(current.timeWindow, defaults.timeWindow),
         injectionCount: normalizeInjectionCount(current.injectionCount, defaults.injectionCount),
+        ...(Number(current.maxStoryTurns) > 0
+            ? { maxStoryTurns: normalizeInjectionCount(current.maxStoryTurns, 0) }
+            : {}),
         light: WORLDBOOK_LIGHTS.has(current.light) ? current.light : defaults.light,
         depth: normalizeDepth(current.depth, defaults.depth),
         keywords: normalizeKeywords(current.keywords),
@@ -335,9 +366,11 @@ function ensureScopeQQV2State(scope) {
         ? scope.proactiveProgress
         : {};
     const proactiveCounter = Number(proactiveProgress.counter);
+    const proactiveTarget = Number(proactiveProgress.targetTurns);
     scope.proactiveProgress = {
         counter: Number.isInteger(proactiveCounter) && proactiveCounter >= 0 ? proactiveCounter : 0,
         lastStoryMessageKey: asText(proactiveProgress.lastStoryMessageKey, 512),
+        ...(Number.isInteger(proactiveTarget) && proactiveTarget > 0 ? { targetTurns: proactiveTarget } : {}),
     };
     const usesLegacyZeroDefaults = needsSettingsMigration
         && Number(scope.settings.hostContextTurns) === 0
@@ -528,11 +561,12 @@ function createPrivatePerson(state, scope, formalName, random) {
     return person;
 }
 
-function createPrivateConversation(state, scope, person, random) {
+function createPrivateConversation(state, scope, person, random, platform = QQ_PLATFORM_ID) {
     return {
         conversationId: createId('private'),
         scopeId: scope.scopeId,
         kind: 'private',
+        platform: normalizeMessagingPlatform(platform),
         personId: person.personId,
         groupId: '',
         status: 'active',
@@ -872,8 +906,8 @@ function personStillReferenced(scope, personId) {
 function assetStillReferenced(scope, assetId) {
     const id = asText(assetId, 256);
     if (!id) return false;
-    return PERSON_ASSET_FIELDS.some((field) => scope.selfProfile?.[field] === id)
-        || Object.values(scope.people).some((person) => PERSON_ASSET_FIELDS.some((field) => person[field] === id))
+    return collectProfileAssetIds(scope.selfProfile).includes(id)
+        || Object.values(scope.people).some((person) => collectProfileAssetIds(person).includes(id))
         || Object.values(scope.conversations).some((conversation) => conversation.backgroundAssetId === id)
         || Object.values(scope.messages).some((message) => (
             message.assetId === id || message.senderAvatarAssetId === id
@@ -1392,6 +1426,14 @@ export function createQQV2Repository(options = {}) {
                 if (Object.hasOwn(patch, 'lastStoryMessageKey')) {
                     next.lastStoryMessageKey = asText(patch.lastStoryMessageKey, 512);
                 }
+                if (Object.hasOwn(patch, 'targetTurns')) {
+                    const targetTurns = Number(patch.targetTurns);
+                    if (patch.targetTurns === null || patch.targetTurns === 0 || patch.targetTurns === '') {
+                        delete next.targetTurns;
+                    } else if (Number.isInteger(targetTurns) && targetTurns > 0) {
+                        next.targetTurns = targetTurns;
+                    }
+                }
                 scope.proactiveProgress = next;
                 return copy(next);
             });
@@ -1486,6 +1528,14 @@ export function createQQV2Repository(options = {}) {
                         throw new QQV2DomainError(t("世界书注入条数无效"), 'worldbook_injection_count_invalid');
                     }
                     next.injectionCount = injectionCount;
+                }
+                if (Object.hasOwn(patch, 'maxStoryTurns')) {
+                    const maxStoryTurns = Number(patch.maxStoryTurns);
+                    if (!Number.isInteger(maxStoryTurns) || maxStoryTurns < 0) {
+                        throw new QQV2DomainError(t("世界书正文轮数上限无效"), 'worldbook_max_story_turns_invalid');
+                    }
+                    if (maxStoryTurns > 0) next.maxStoryTurns = maxStoryTurns;
+                    else delete next.maxStoryTurns;
                 }
                 if (Object.hasOwn(patch, 'light')) {
                     if (!WORLDBOOK_LIGHTS.has(patch.light)) throw new QQV2DomainError(t("世界书灯色无效"), 'worldbook_light_invalid');
@@ -1709,7 +1759,7 @@ export function createQQV2Repository(options = {}) {
                 const scope = getScope(state, scopeId, false);
                 const current = scope.selfProfile;
                 const previousAvatarAssetId = current.avatarAssetId;
-                const previousAssetIds = PERSON_ASSET_FIELDS.map((field) => current[field]);
+                const previousAssetIds = collectProfileAssetIds(current);
                 if (Object.hasOwn(profile, 'avatarAssetId')) {
                     current.avatarAssetId = requireProfileAsset(state, scope, profile.avatarAssetId, 'avatar');
                 }
@@ -1727,6 +1777,28 @@ export function createQQV2Repository(options = {}) {
                 }
                 if (Object.hasOwn(profile, 'profileBackgroundAssetId')) {
                     current.profileBackgroundAssetId = requireProfileAsset(state, scope, profile.profileBackgroundAssetId, 'profile-background');
+                }
+                if (profile.platformAvatarPatch && typeof profile.platformAvatarPatch === 'object') {
+                    const pf = tryParseMessagingPlatform(profile.platformAvatarPatch.platform);
+                    if (pf) {
+                        const validated = requireProfileAsset(state, scope, profile.platformAvatarPatch.assetId, 'avatar');
+                        const nextMap = { ...(current.platformAvatars || {}) };
+                        if (validated) nextMap[pf] = validated;
+                        else delete nextMap[pf];
+                        if (Object.keys(nextMap).length) current.platformAvatars = nextMap;
+                        else delete current.platformAvatars;
+                    }
+                }
+                if (profile.platformProfileBackgroundPatch && typeof profile.platformProfileBackgroundPatch === 'object') {
+                    const pf = tryParseMessagingPlatform(profile.platformProfileBackgroundPatch.platform);
+                    if (pf) {
+                        const validated = requireProfileAsset(state, scope, profile.platformProfileBackgroundPatch.assetId, 'profile-background');
+                        const nextMap = { ...(current.platformProfileBackgrounds || {}) };
+                        if (validated) nextMap[pf] = validated;
+                        else delete nextMap[pf];
+                        if (Object.keys(nextMap).length) current.platformProfileBackgrounds = nextMap;
+                        else delete current.platformProfileBackgrounds;
+                    }
                 }
                 if (Object.hasOwn(profile, 'voiceId')) {
                     current.voiceId = asText(profile.voiceId, 256);
@@ -1750,7 +1822,7 @@ export function createQQV2Repository(options = {}) {
                 const person = getPerson(scope, conversation.personId);
                 const previousAvatarAssetId = person.avatarAssetId;
                 const previousAssetIds = [
-                    ...PERSON_ASSET_FIELDS.map((field) => person[field]),
+                    ...collectProfileAssetIds(person),
                     conversation.backgroundAssetId,
                 ];
                 if (Object.hasOwn(profile, 'formalName')) {
@@ -1780,6 +1852,28 @@ export function createQQV2Repository(options = {}) {
                 }
                 if (Object.hasOwn(profile, 'profileBackgroundAssetId')) {
                     person.profileBackgroundAssetId = requireProfileAsset(state, scope, profile.profileBackgroundAssetId, 'profile-background');
+                }
+                if (profile.platformAvatarPatch && typeof profile.platformAvatarPatch === 'object') {
+                    const pf = tryParseMessagingPlatform(profile.platformAvatarPatch.platform);
+                    if (pf) {
+                        const validated = requireProfileAsset(state, scope, profile.platformAvatarPatch.assetId, 'avatar');
+                        const nextMap = { ...(person.platformAvatars || {}) };
+                        if (validated) nextMap[pf] = validated;
+                        else delete nextMap[pf];
+                        if (Object.keys(nextMap).length) person.platformAvatars = nextMap;
+                        else delete person.platformAvatars;
+                    }
+                }
+                if (profile.platformProfileBackgroundPatch && typeof profile.platformProfileBackgroundPatch === 'object') {
+                    const pf = tryParseMessagingPlatform(profile.platformProfileBackgroundPatch.platform);
+                    if (pf) {
+                        const validated = requireProfileAsset(state, scope, profile.platformProfileBackgroundPatch.assetId, 'profile-background');
+                        const nextMap = { ...(person.platformProfileBackgrounds || {}) };
+                        if (validated) nextMap[pf] = validated;
+                        else delete nextMap[pf];
+                        if (Object.keys(nextMap).length) person.platformProfileBackgrounds = nextMap;
+                        else delete person.platformProfileBackgrounds;
+                    }
                 }
                 if (Object.hasOwn(profile, 'voiceId')) {
                     person.voiceId = asText(profile.voiceId, 256);
@@ -1925,9 +2019,22 @@ export function createQQV2Repository(options = {}) {
                     const restored = activatePrivateContact(scope, conversation, person, input);
                     return { created: false, restored, person: copy(person), conversation: copy(conversation) };
                 }
-                conversation = createPrivateConversation(state, scope, person, random);
+                conversation = createPrivateConversation(state, scope, person, random, input.platform);
                 scope.conversations[conversation.conversationId] = conversation;
                 return { created: true, person: copy(person), conversation: copy(conversation) };
+            });
+        },
+        async updateConversationPlatform(scopeId, conversationId, platform, operationOptions = {}) {
+            return transactScoped(scopeId, operationOptions, (state) => {
+                const scope = getScope(state, scopeId, false);
+                const conversation = getConversation(scope, conversationId);
+                if (conversation.assistantCharacterId) {
+                    throw new QQV2DomainError(t("陪聊会话不支持切换通讯软件"), 'assistant_platform_locked');
+                }
+                const nextPlatform = normalizeMessagingPlatform(platform);
+                const changed = normalizeMessagingPlatform(conversation.platform) !== nextPlatform;
+                conversation.platform = nextPlatform;
+                return { changed, conversation: copy(conversation) };
             });
         },
         async activatePrivateContact(scopeId, conversationId, input = {}, operationOptions = {}) {
@@ -2026,10 +2133,23 @@ export function createQQV2Repository(options = {}) {
                     status: 'active',
                     mutes: {},
                 };
+                const inferredPlatform = input.platform
+                    ? normalizeMessagingPlatform(input.platform)
+                    : (() => {
+                        const memberPlatforms = memberIds.map((personId) => {
+                            const conv = Object.values(scope.conversations).find((candidate) => (
+                                candidate.kind === 'private' && !candidate.assistantCharacterId && candidate.personId === personId
+                            ));
+                            return normalizeMessagingPlatform(conv?.platform);
+                        });
+                        const unique = [...new Set(memberPlatforms)];
+                        return unique.length === 1 ? unique[0] : QQ_PLATFORM_ID;
+                    })();
                 const conversation = {
                     conversationId,
                     scopeId: scope.scopeId,
                     kind: 'group',
+                    platform: inferredPlatform,
                     personId: '',
                     groupId,
                     status: 'active',
@@ -2340,6 +2460,14 @@ export function createQQV2Repository(options = {}) {
                     for (const person of [scope.selfProfile, ...Object.values(scope.people)]) {
                         if (deleted.has(person.avatarFrameAssetId)) delete person.avatarFrameAssetId;
                         if (deleted.has(person.bubbleAssetId)) delete person.bubbleAssetId;
+                        for (const mapKey of ['platformAvatars', 'platformProfileBackgrounds']) {
+                            if (person[mapKey] && typeof person[mapKey] === 'object') {
+                                for (const [pf, id] of Object.entries(person[mapKey])) {
+                                    if (deleted.has(id)) delete person[mapKey][pf];
+                                }
+                                if (Object.keys(person[mapKey]).length === 0) delete person[mapKey];
+                            }
+                        }
                     }
                     if (deleted.has(scope.selfProfile.avatarAssetId)) scope.selfProfile.avatarAssetId = '';
                     if (deleted.has(scope.selfProfile.profileBackgroundAssetId)) scope.selfProfile.profileBackgroundAssetId = '';
@@ -2471,7 +2599,7 @@ export function createQQV2Repository(options = {}) {
                     }
                     let conversation = Object.values(scope.conversations).find((candidate) => candidate.kind === 'private' && candidate.personId === person.personId) || null;
                     if (!conversation) {
-                        conversation = createPrivateConversation(state, scope, person, random);
+                        conversation = createPrivateConversation(state, scope, person, random, action.platform);
                         scope.conversations[conversation.conversationId] = conversation;
                     }
                     conversationReferences.set(action.id, conversation.conversationId);
@@ -2493,8 +2621,31 @@ export function createQQV2Repository(options = {}) {
                     const groupId = createId('group');
                     const conversationId = createId('group-conversation');
                     const group = { groupId, scopeId: scope.scopeId, conversationId, name: requireText(action.name, '群名称', 120), ownerId, adminIds: [], memberIds, selfRole: 'member', selfExited: false, status: 'active', mutes: {} };
+                    const ownerConv = Object.values(scope.conversations).find((candidate) => (
+                        candidate.kind === 'private' && !candidate.assistantCharacterId && candidate.personId === ownerId
+                    ));
+                    const groupPlatform = action.platform
+                        ? normalizeMessagingPlatform(action.platform)
+                        : normalizeMessagingPlatform(ownerConv?.platform);
+                    // Physically enforce same-platform membership: you cannot pull a friend who only exists on another app into this platform's group.
+                    const privateConvs = Object.values(scope.conversations).filter((candidate) => (
+                        candidate.kind === 'private'
+                        && !candidate.assistantCharacterId
+                        && ['active', 'contact'].includes(candidate.status)
+                    ));
+                    for (const memberId of memberIds) {
+                        const memberPlatforms = privateConvs
+                            .filter((candidate) => candidate.personId === memberId)
+                            .map((candidate) => normalizeMessagingPlatform(candidate.platform));
+                        if (memberPlatforms.length > 0 && !memberPlatforms.includes(groupPlatform)) {
+                            throw new QQV2DomainError(
+                                t("新群成员必须都在同一聊天软件中，不能跨软件硬拉好友建群"),
+                                'group_member_platform_mismatch',
+                            );
+                        }
+                    }
                     const conversation = {
-                        conversationId, scopeId: scope.scopeId, kind: 'group', personId: '', groupId, status: 'active', backgroundAssetId: chooseImageLibraryAssetId(state, 'chat-background', random), unreadCount: 0, nextSequence: 1, lastSequence: 0, lastMessageId: '',
+                        conversationId, scopeId: scope.scopeId, kind: 'group', platform: groupPlatform, personId: '', groupId, status: 'active', backgroundAssetId: chooseImageLibraryAssetId(state, 'chat-background', random), unreadCount: 0, nextSequence: 1, lastSequence: 0, lastMessageId: '',
                         injection: createDefaultInjection(),
                     };
                     scope.groups[groupId] = group;
@@ -2608,6 +2759,28 @@ export function createQQV2Repository(options = {}) {
                         conversation.lastHandledUserSequence = lastUserMessage?.sequence || conversation.lastHandledUserSequence || 0;
                         conversation.readMessageId = lastUserMessage?.messageId || '';
                         applied.push({ type: action.type, conversationId: conversation.conversationId });
+                        return;
+                    }
+                    if (action.type === 'unread') {
+                        const conversation = resolveConversation(action.conversation);
+                        if (conversation.kind !== 'private') throw new QQV2DomainError(t("unread 只允许私聊"), 'unread_invalid');
+                        // Intentionally leave lastHandledUserSequence untouched so pending user messages remain unread until wake-up!
+                        applied.push({
+                            type: 'unread',
+                            conversationId: conversation.conversationId,
+                            statusText: asText(action.statusText, 64) || '忙碌中',
+                            deferTurns: Math.max(1, Math.min(3, Math.trunc(Number(action.deferTurns) || 1))),
+                        });
+                        return;
+                    }
+                    if (action.type === 'pace') {
+                        const conversation = resolveConversation(action.conversation);
+                        applied.push({
+                            type: 'pace',
+                            conversationId: conversation.conversationId,
+                            tier: ['instant', 'normal', 'busy'].includes(action.tier) ? action.tier : 'normal',
+                            statusText: asText(action.statusText, 64),
+                        });
                         return;
                     }
                     if (action.type === 'transfer') {

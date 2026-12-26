@@ -103,7 +103,41 @@
     align-items: center;
     gap: calc(var(--yuzi-phone-fullscreen-overlay-popup-gap, 8px) * 1.5);
     min-height: calc(var(--yuzi-phone-fullscreen-overlay-notification-avatar-size, 48px) + 24px);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification[data-platform="wechat"] {
+    box-shadow: inset 4px 0 0 #07C160, 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification[data-platform="line"] {
+    box-shadow: inset 4px 0 0 #06C755, 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification[data-platform="whatsapp"] {
+    box-shadow: inset 4px 0 0 #25D366, 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification[data-platform="kakaotalk"] {
+    box-shadow: inset 4px 0 0 #F5C400, 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification[data-platform="qq"] {
+    box-shadow: inset 4px 0 0 #12B7F5, 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification.is-clickable {
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification.is-clickable:hover {
+    filter: brightness(1.03);
+}
+
+.yuzi-phone-fullscreen-overlay-message-notification.is-clickable:active {
+    filter: brightness(0.97);
 }
 
 .yuzi-phone-fullscreen-overlay-message-notification-avatar {

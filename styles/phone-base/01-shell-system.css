@@ -54,7 +54,30 @@
     height: var(--yuzi-phone-dynamic-island-height, 24px);
     background: var(--yuzi-phone-bg-app, #000);
     border-radius: var(--yuzi-phone-dynamic-island-radius);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     z-index: 3;
+}
+
+@container yuzi-phone-shell (min-width: 341px) {
+    #yuzi-phone-standalone .yuzi-phone-notch:not(.is-proactive) {
+        --yuzi-phone-dynamic-island-width: 102px;
+        --yuzi-phone-dynamic-island-height: 28px;
+    }
+}
+
+#yuzi-phone-standalone .yuzi-phone-notch:not(.is-proactive)::after {
+    content: '';
+    position: absolute;
+    right: 11px;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    transform: translateY(-50%);
+    background: radial-gradient(circle at 38% 35%, rgba(86, 140, 235, 0.65) 0%, rgba(20, 32, 60, 0.92) 45%, #070a12 100%);
+    box-shadow: inset 0 0 1px rgba(255, 255, 255, 0.25);
+    pointer-events: none;
 }
 
 #yuzi-phone-standalone .yuzi-phone-notch.is-proactive {
@@ -233,9 +256,15 @@
     height: var(--yuzi-phone-home-indicator-height);
     border-radius: var(--yuzi-phone-radius-pill);
     background: var(--yuzi-phone-home-indicator-color);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+#yuzi-phone-standalone .yuzi-phone-home-indicator:hover > span {
+    transform: scaleX(1.06);
 }
 
 #yuzi-phone-standalone .yuzi-phone-home-indicator:active > span {
+    transform: scale(0.94, 0.88);
     opacity: var(--yuzi-phone-home-indicator-press-opacity);
 }
 
@@ -288,9 +317,11 @@
     color: var(--yuzi-phone-system-foreground);
 }
 
-#yuzi-phone-standalone .yuzi-phone-shell:has(.yuzi-phone-screen > .phone-page:not(.phone-page-exit):not(.phone-page-exit-back) > .phone-home[data-home-app-label-color-mode="white"]) .yuzi-phone-status-bar {
-    --yuzi-phone-status-icon-filter: none;
+#yuzi-phone-standalone .yuzi-phone-shell:has(.yuzi-phone-screen > .phone-page:not(.phone-page-exit):not(.phone-page-exit-back) > .phone-home[data-home-app-label-color-mode="white"]) .yuzi-phone-status-bar,
+#yuzi-phone-standalone .yuzi-phone-shell:has(.yuzi-phone-screen > .phone-page:not(.phone-page-exit):not(.phone-page-exit-back) > .phone-home:not([data-home-app-label-color-mode="black"])) .yuzi-phone-status-bar {
+    --yuzi-phone-status-icon-filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
     color: var(--yuzi-phone-home-app-label-color-on-dark);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 #yuzi-phone-standalone .yuzi-phone-shell:has(.yuzi-phone-screen > .phone-page:not(.phone-page-exit):not(.phone-page-exit-back) > .phone-home[data-home-app-label-color-mode="black"]) .yuzi-phone-status-bar {

@@ -20,6 +20,14 @@ export {
 } from './appearance-settings/layout-settings.js';
 
 export {
+    PHONE_WINDOW_SIZE_PRESETS,
+    resolveWindowSizePresetId,
+    getCurrentWindowSizeMetrics,
+    applyWindowSizePreset,
+    setupWindowSizePresetSettings,
+} from './appearance-settings/window-size-settings.js';
+
+export {
     importAppearanceResourcePackFromData,
     validateAppearanceResourcePack,
     applyAppearanceResourcePack,
