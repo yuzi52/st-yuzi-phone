@@ -47,71 +47,62 @@ export async function registerPhoneEventListeners(options = {}) {
     } = options;
 
     try {
-        await onChatChanged((chatId) => {
-            Logger.info('聊天切换:', chatId);
-            onBackgroundChatChanged?.(chatId);
-            dispatchQQV2Event(onQQV2ChatChanged, '聊天切换', chatId);
-            const container = document.getElementById(DOM_IDS.container);
-            if (container && container.classList.contains('visible')) {
-                onVisiblePhoneRefresh?.();
-            }
-        });
-
-        await onChatDeleted((chatFile) => {
-            const identity = resolveQQV2HostIdentity?.();
-            const fact = createHostChatDeletedFact('character', chatFile, {
-                hostId: identity?.hostType === 'character' ? identity.hostId : '',
-            });
-            Logger.info('私聊聊天删除:', fact);
-            dispatchQQV2Event(onQQV2ChatDeleted, '私聊聊天删除', fact);
-        });
-
-        await onGroupChatDeleted((chatId) => {
-            const identity = resolveQQV2HostIdentity?.();
-            const fact = createHostChatDeletedFact('group', chatId, {
-                hostId: identity?.hostType === 'group' ? identity.hostId : '',
-            });
-            Logger.info('群聊聊天删除:', fact);
-            dispatchQQV2Event(onQQV2GroupChatDeleted, '群聊聊天删除', fact);
-        });
-
-        await onCharacterLoaded((characterId) => {
-            Logger.info('角色加载:', characterId);
-        });
-
-        await onAppReady(() => {
-            Logger.info('SillyTavern 应用就绪');
-        });
-
-        await onUserMessageRendered((messageId) => {
-            Logger.debug('用户消息渲染完成:', messageId);
-        });
-
-        await onMessageReceived((messageId, generationType) => {
-            Logger.debug('角色消息已写入正文:', messageId, generationType);
-            dispatchQQV2Event(onQQV2MessageReceived, '正文角色消息写入', messageId, generationType);
-        });
-
-        await onCharacterMessageRendered((messageId, generationType) => {
-            Logger.debug('角色消息渲染完成:', messageId, generationType);
-        });
-
-        await onMessageUpdated((messageId) => {
-            Logger.debug('消息更新:', messageId);
-        });
-
-        await onMessageDeleted((messageId) => {
-            Logger.debug('消息删除:', messageId);
-        });
-
-        await onGenerationEnded(() => {
-            Logger.debug('AI 生成结束');
-        });
-
-        await onGenerationAfterCommands((type, params, dryRun) => {
-            if (dryRun) return;
-            Logger.debug('生成前命令处理:', { type, params });
-        });
+        await Promise.all([
+            onChatChanged((chatId) => {
+                Logger.info('聊天切换:', chatId);
+                onBackgroundChatChanged?.(chatId);
+                dispatchQQV2Event(onQQV2ChatChanged, '聊天切换', chatId);
+                const container = document.getElementById(DOM_IDS.container);
+                if (container && container.classList.contains('visible')) {
+                    onVisiblePhoneRefresh?.();
+                }
+            }),
+            onChatDeleted((chatFile) => {
+                const identity = resolveQQV2HostIdentity?.();
+                const fact = createHostChatDeletedFact('character', chatFile, {
+                    hostId: identity?.hostType === 'character' ? identity.hostId : '',
+                });
+                Logger.info('私聊聊天删除:', fact);
+                dispatchQQV2Event(onQQV2ChatDeleted, '私聊聊天删除', fact);
+            }),
+            onGroupChatDeleted((chatId) => {
+                const identity = resolveQQV2HostIdentity?.();
+                const fact = createHostChatDeletedFact('group', chatId, {
+                    hostId: identity?.hostType === 'group' ? identity.hostId : '',
+                });
+                Logger.info('群聊聊天删除:', fact);
+                dispatchQQV2Event(onQQV2GroupChatDeleted, '群聊聊天删除', fact);
+            }),
+            onCharacterLoaded((characterId) => {
+                Logger.info('角色加载:', characterId);
+            }),
+            onAppReady(() => {
+                Logger.info('SillyTavern 应用就绪');
+            }),
+            onUserMessageRendered((messageId) => {
+                Logger.debug('用户消息渲染完成:', messageId);
+            }),
+            onMessageReceived((messageId, generationType) => {
+                Logger.debug('角色消息已写入正文:', messageId, generationType);
+                dispatchQQV2Event(onQQV2MessageReceived, '正文角色消息写入', messageId, generationType);
+            }),
+            onCharacterMessageRendered((messageId, generationType) => {
+                Logger.debug('角色消息渲染完成:', messageId, generationType);
+            }),
+            onMessageUpdated((messageId) => {
+                Logger.debug('消息更新:', messageId);
+            }),
+            onMessageDeleted((messageId) => {
+                Logger.debug('消息删除:', messageId);
+            }),
+            onGenerationEnded(() => {
+                Logger.debug('AI 生成结束');
+            }),
+            onGenerationAfterCommands((type, params, dryRun) => {
+                if (dryRun) return;
+                Logger.debug('生成前命令处理:', { type, params });
+            }),
+        ]);
 
         Logger.debug('事件监听器已注册');
     } catch (error) {

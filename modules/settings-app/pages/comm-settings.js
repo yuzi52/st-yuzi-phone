@@ -106,13 +106,17 @@ function createBoundedTaskQueue(limit = 4) {
 function normalizeProactiveUiModel(proactive = {}) {
     const src = asObject(proactive);
     const everyTurns = clampInt(src.everyTurns, 5, 1, 999);
+    const minTurns = clampInt(src.minTurns, everyTurns, 1, 999);
+    const maxTurns = clampInt(src.maxTurns, Math.max(minTurns, everyTurns), minTurns, 999);
     const privateWeight = clampInt(src.privateWeight, 50, 0, 100);
     const enabledPlatforms = Array.isArray(src.enabledPlatforms)
         ? src.enabledPlatforms.filter((id) => ALL_PLATFORM_IDS.includes(id))
         : ['qq'];
     return {
         enabled: src.enabled === true,
-        everyTurns,
+        everyTurns: minTurns,
+        minTurns,
+        maxTurns,
         privateWeight,
         enabledPlatforms,
     };
@@ -261,6 +265,12 @@ export function createCommHubPage(ctx) {
                         </div>
                     </div>
                     ${buildInlineTipPanelHtml('notificationSound')}
+                    ${makeCleanSwitchRow({
+                        id: 'yuzi-comm-feed-toggle',
+                        label: '社交动态',
+                        checked: ux.socialFeedEnabled === true,
+                        tipKey: 'socialFeed',
+                    })}
                 </details>
             </section>
         `;
@@ -351,6 +361,16 @@ export function createCommHubPage(ctx) {
             toast(enabled ? '已开启轻提示音' : '已关闭轻提示音');
         });
 
+        const feedInput = container.querySelector('#yuzi-comm-feed-toggle');
+        add(feedInput, 'change', () => {
+            const enabled = feedInput.checked === true;
+            updateGlobalUxSettings({ socialFeedEnabled: enabled });
+            Promise.resolve()
+                .then(() => facade?.intent?.syncSocialFeedWorldbook?.({ forceCleanup: !enabled }))
+                .catch(() => {});
+            toast(enabled ? '已开启社交动态' : '已关闭社交动态');
+        });
+
         let previewChimeIdx = 0;
         add(container.querySelector('[data-comm-sound-preview]'), 'click', () => {
             const pf = MESSAGING_PLATFORMS[previewChimeIdx % MESSAGING_PLATFORMS.length];
@@ -424,10 +444,15 @@ export function createCommProactivePage(ctx) {
                     checked: p.enabled,
                 })}
                 <div class="phone-comm-proactive-details" data-comm-proactive-details="1" ${p.enabled ? '' : 'hidden'}>
-                    <label class="phone-ios-row">
-                        <span class="phone-ios-row-label">${t('每隔多少轮')}</span>
-                        <input class="phone-ios-inline-input phone-comm-num-input" type="number" id="yuzi-comm-every-turns" min="1" max="999" value="${attr(p.everyTurns)}">
-                    </label>
+                    <div class="phone-ios-row">
+                        <span class="phone-ios-row-label phone-comm-label-with-tip">${t('每隔多少轮')}${buildInlineTipButtonHtml('proactiveInterval', '主动消息轮数区间说明')}</span>
+                        <div class="phone-comm-range-inputs">
+                            <input class="phone-ios-inline-input phone-comm-num-input" type="number" id="yuzi-comm-min-turns" min="1" max="999" value="${attr(p.minTurns)}" aria-label="${t('最小间隔轮数')}">
+                            <span class="phone-comm-range-sep" aria-hidden="true">～</span>
+                            <input class="phone-ios-inline-input phone-comm-num-input" type="number" id="yuzi-comm-max-turns" min="1" max="999" value="${attr(p.maxTurns)}" aria-label="${t('最大间隔轮数')}">
+                        </div>
+                    </div>
+                    ${buildInlineTipPanelHtml('proactiveInterval')}
                     ${makeCleanPickerRow({ picker: 'privateProactivePresetId', label: '私聊主动预设', valueText: labelOf(promptOptions, gs.privateProactivePresetId) })}
                     ${makeCleanPickerRow({ picker: 'groupProactivePresetId', label: '群聊主动预设', valueText: labelOf(promptOptions, gs.groupProactivePresetId) })}
                     <div class="phone-ios-row is-block">
@@ -513,12 +538,22 @@ export function createCommProactivePage(ctx) {
 
         const detailBlocks = [...container.querySelectorAll('[data-comm-proactive-details]')];
         const enabledEl = container.querySelector('#yuzi-comm-proactive-enabled');
-        const everyTurnsEl = container.querySelector('#yuzi-comm-every-turns');
+        const minTurnsEl = container.querySelector('#yuzi-comm-min-turns');
+        const maxTurnsEl = container.querySelector('#yuzi-comm-max-turns');
         const weightEl = container.querySelector('#yuzi-comm-weight');
 
-        const persistProactive = async () => {
-            const everyTurns = clampInt(everyTurnsEl?.value, 5, 1, 999);
-            if (everyTurnsEl) everyTurnsEl.value = String(everyTurns);
+        const persistProactive = async (editedBound = '') => {
+            let minTurns = clampInt(minTurnsEl?.value, 5, 1, 999);
+            let maxTurns = clampInt(maxTurnsEl?.value, minTurns, 1, 999);
+            if (editedBound === 'min' && minTurns > maxTurns) {
+                maxTurns = minTurns;
+            } else if (editedBound === 'max' && maxTurns < minTurns) {
+                minTurns = maxTurns;
+            } else if (minTurns > maxTurns) {
+                [minTurns, maxTurns] = [maxTurns, minTurns];
+            }
+            if (minTurnsEl) minTurnsEl.value = String(minTurns);
+            if (maxTurnsEl) maxTurnsEl.value = String(maxTurns);
             const privateWeight = clampInt(weightEl?.value, 50, 0, 100);
             const enabledPlatforms = [];
             container.querySelectorAll('[data-comm-platform]').forEach((inp) => {
@@ -527,7 +562,9 @@ export function createCommProactivePage(ctx) {
             await savePatch({
                 proactive: {
                     enabled: enabledEl?.checked === true,
-                    everyTurns,
+                    everyTurns: minTurns,
+                    minTurns,
+                    maxTurns,
                     privateWeight,
                     enabledPlatforms,
                 },
@@ -539,7 +576,8 @@ export function createCommProactivePage(ctx) {
             detailBlocks.forEach((el) => { el.hidden = !enabled; });
             void persistProactive();
         });
-        add(everyTurnsEl, 'change', () => { void persistProactive(); });
+        add(minTurnsEl, 'change', () => { void persistProactive('min'); });
+        add(maxTurnsEl, 'change', () => { void persistProactive('max'); });
         add(weightEl, 'input', () => {
             const v = clampInt(weightEl.value, 50, 0, 100);
             const lb = container.querySelector('[data-comm-ratio-label]');
@@ -663,6 +701,7 @@ export function createCommWorldbookPage(ctx) {
         let currentLight = wb.light === 'green' ? 'green' : 'blue';
         const twValue = clampInt(tw.value, 1, 1, 999);
         const liveStatusEnabled = ux.liveStatusWorldbookEnabled === true;
+        const feedWbEnabled = ux.socialFeedSyncWorldbook === true;
 
         const bookOptions = [{ value: '', label: t('未选择') }].concat(
             snap.worldbooks.map((b) => ({ value: asText(b.bookName), label: asText(b.bookName) })),
@@ -722,6 +761,23 @@ export function createCommWorldbookPage(ctx) {
                 </label>
                 ${buildInlineTipPanelHtml('liveStatusQuietTurns')}
             </section>
+
+            <h2 class="phone-ios-group-header">${t('社交动态注入世界书')}</h2>
+            <section class="phone-ios-group">
+                ${makeCleanSwitchRow({
+                    id: 'yuzi-comm-feed-wb-toggle',
+                    label: '将社交动态注入世界书',
+                    checked: feedWbEnabled,
+                    tipKey: 'socialFeedWorldbook',
+                })}
+                <div class="phone-comm-proactive-details" data-comm-feed-wb-details="1" ${feedWbEnabled ? '' : 'hidden'}>
+                    <label class="phone-ios-row">
+                        <span class="phone-ios-row-label phone-comm-label-with-tip">${t('最多保留条数')}${buildInlineTipButtonHtml('feedMaxCount', '最多保留条数说明')}</span>
+                        <input class="phone-ios-inline-input phone-comm-num-input" type="number" id="yuzi-wb-feed-max-count" min="1" max="200" value="${attr(ux.socialFeedMaxCount ?? 30)}">
+                    </label>
+                    ${buildInlineTipPanelHtml('feedMaxCount')}
+                </div>
+            </section>
         `;
 
         container.innerHTML = buildSettingsPageFrame({
@@ -746,6 +802,26 @@ export function createCommWorldbookPage(ctx) {
         const liveQuietRow = container.querySelector('[data-comm-live-quiet-row]');
         const liveQuietTipPanel = container.querySelector('[data-comm-tip-panel="liveStatusQuietTurns"]');
         const quietEl = container.querySelector('#yuzi-wb-quiet');
+        const feedWbEnEl = container.querySelector('#yuzi-comm-feed-wb-toggle');
+        const feedWbDetails = container.querySelector('[data-comm-feed-wb-details="1"]');
+        const feedMaxCountTipPanel = container.querySelector('[data-comm-tip-panel="feedMaxCount"]');
+        const feedMaxCountEl = container.querySelector('#yuzi-wb-feed-max-count');
+
+        const saveFeedWorldbookNow = (msg = '') => {
+            const nextEnabled = feedWbEnEl?.checked === true;
+            const nextMaxCount = clampInt(feedMaxCountEl?.value, 30, 1, 200);
+            if (feedMaxCountEl) feedMaxCountEl.value = String(nextMaxCount);
+            if (feedWbDetails) feedWbDetails.hidden = !nextEnabled;
+            if (!nextEnabled && feedMaxCountTipPanel) feedMaxCountTipPanel.hidden = true;
+            updateGlobalUxSettings({
+                socialFeedSyncWorldbook: nextEnabled,
+                socialFeedMaxCount: nextMaxCount,
+            });
+            Promise.resolve()
+                .then(() => facade?.intent?.syncSocialFeedWorldbook?.({ forceCleanup: !nextEnabled }))
+                .catch(() => {});
+            if (msg) toast(msg);
+        };
 
         const saveWorldbookNow = async () => {
             const liveEnabled = liveEnEl.checked === true;
@@ -778,6 +854,9 @@ export function createCommWorldbookPage(ctx) {
                 settings: { worldbook: nextWb },
             });
             void facade?.intent?.syncLiveStatusWorldbook?.({ reconcileConversations: true }).catch(() => {});
+            Promise.resolve()
+                .then(() => facade?.intent?.syncSocialFeedWorldbook?.({ forceCleanup: !(feedWbEnEl?.checked === true) }))
+                .catch(() => {});
             if (res && !res.ok) toast(res.error?.message || '保存失败', true);
         };
 
@@ -862,6 +941,11 @@ export function createCommWorldbookPage(ctx) {
         [chatEnEl, chanEl, twValEl, countEl, depthEl, kwEl, quietEl].forEach((el) => {
             add(el, 'change', () => { void saveWorldbookNow(); });
         });
+
+        add(feedWbEnEl, 'change', () => {
+            saveFeedWorldbookNow(feedWbEnEl.checked ? '已开启社交动态注入世界书' : '已关闭社交动态注入世界书');
+        });
+        add(feedMaxCountEl, 'change', () => { saveFeedWorldbookNow(); });
     };
 
     return {
@@ -876,7 +960,7 @@ export function createCommWorldbookPage(ctx) {
 // =========================================================================
 const MEDIA_LIBRARIES = Object.freeze([
     { library: 'avatar', title: '头像库', sticker: false },
-    { library: 'profile-background', title: '资料背景', sticker: false },
+    { library: 'profile-background', title: '资料 / 朋友圈封面', sticker: false },
     { library: 'chat-background', title: '聊天背景库', sticker: false },
     { library: 'avatar-frame', title: '头像框', sticker: false },
     { library: 'bubble', title: '聊天气泡', sticker: false },

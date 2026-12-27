@@ -5,12 +5,14 @@
  * Guarantees:
  * - Default-off reads NEVER touch `extensionSettings` or trigger `saveSettingsDebounced()`.
  * - Per-scope state (`convPrefs`, `convActivity`, `presence`, `callRecords`,
- *   `lineThemeId`, `bookmarks`, `reactions`) is NEVER written to `settings.json` /
- *   `extensionSettings`; it persists strictly in the dedicated IndexedDB `ux_scopes`
- *   object store (independent of `state` root doc).
+ *   `lineThemeId`, `bookmarks`, `reactions`, `socialPosts`) is NEVER written to
+ *   `settings.json` / `extensionSettings`; it persists strictly in the dedicated
+ *   IndexedDB `ux_scopes` object store (independent of `state` root doc).
  * - Synchronous O(1) reads from in-memory Maps; debounced lazy writes ONLY when
  *   meaningful state actually changes; auto-deletes empty scope records in IndexedDB.
  */
+
+import { flushPhoneSettingsSave, savePhoneSetting } from '../../settings.js';
 
 const EXTENSION_SETTINGS_NAMESPACE = 'YuziPhone';
 const CHAT_UX_KEY = 'chatUx';
@@ -19,6 +21,9 @@ const LEGACY_GLOBAL_STORAGE_KEY = 'yuzi-phone.multi-chat-ux.global.v1';
 const WRITE_DEBOUNCE_MS = 120;
 const MAX_CALL_RECORDS_PER_SCOPE = 200;
 const MAX_BOOKMARKS_PER_SCOPE = 300;
+const MAX_SOCIAL_POSTS_PER_SCOPE = 200;
+const MAX_SOCIAL_POST_LIKES = 80;
+const MAX_SOCIAL_POST_COMMENTS = 80;
 const DEFAULT_LINE_THEME_ID = 'sky';
 
 const VALID_PRESENCE_STATUSES = new Set(['online', 'busy', 'away', 'offline', 'typing']);
@@ -34,6 +39,9 @@ export const DEFAULT_GLOBAL_UX_SETTINGS = Object.freeze({
     liveStatusWorldbookEnabled: false,
     liveStatusQuietTurns: 3,
     commGuideDismissed: false,
+    socialFeedEnabled: false,
+    socialFeedSyncWorldbook: false,
+    socialFeedMaxCount: 30,
 });
 
 const GLOBAL_SETTING_KEYS = Object.freeze(Object.keys(DEFAULT_GLOBAL_UX_SETTINGS));
@@ -126,6 +134,14 @@ function normalizeGlobalSettings(raw) {
             20,
         ),
         commGuideDismissed: s.commGuideDismissed === true,
+        socialFeedEnabled: s.socialFeedEnabled === true,
+        socialFeedSyncWorldbook: s.socialFeedSyncWorldbook === true,
+        socialFeedMaxCount: clampInt(
+            s.socialFeedMaxCount,
+            DEFAULT_GLOBAL_UX_SETTINGS.socialFeedMaxCount,
+            1,
+            200,
+        ),
     };
 }
 
@@ -182,9 +198,19 @@ export function updateGlobalUxSettings(patch = {}) {
             ctx.extensionSettings[EXTENSION_SETTINGS_NAMESPACE] = yuziBucket;
         }
         yuziBucket[CHAT_UX_KEY] = { ...next };
+        // 同步写入主线 settings.js（含 appearanceContext 影子副本），防止其他设置保存时冲掉 chatUx
+        let persistedViaMainline = false;
         try {
-            ctx.saveSettingsDebounced?.();
-        } catch { /* ignore */ }
+            if (typeof savePhoneSetting === 'function' && savePhoneSetting(CHAT_UX_KEY, { ...next })) {
+                flushPhoneSettingsSave?.();
+                persistedViaMainline = true;
+            }
+        } catch { /* fallback below */ }
+        if (!persistedViaMainline) {
+            try {
+                ctx.saveSettingsDebounced?.();
+            } catch { /* ignore */ }
+        }
     } else {
         fallbackGlobalSettings = { ...next };
     }
@@ -236,7 +262,102 @@ function createEmptyScopeBucket() {
         lineThemeId: DEFAULT_LINE_THEME_ID,
         bookmarks: [],
         reactions: {},
+        socialPosts: [],
     };
+}
+
+function normalizeSocialPostComment(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const text = asText(raw.text, 600);
+    if (!text) return null;
+    return {
+        id: asText(raw.id, 128) || createId('cmt'),
+        authorName: asText(raw.authorName, 120) || '好友',
+        replyTo: asText(raw.replyTo, 120),
+        text,
+        storyTime: asText(raw.storyTime, 64),
+        createdAt: Number(raw.createdAt) || Date.now(),
+    };
+}
+
+function normalizeSocialPost(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const text = asText(raw.text, 2000);
+    const imageDesc = asText(raw.imageDesc, 400);
+    const generatedImagePath = asText(raw.generatedImagePath, 2048);
+    if (!text && !imageDesc && !generatedImagePath) return null;
+
+    const likes = [];
+    const seenLikes = new Set();
+    if (Array.isArray(raw.likes)) {
+        for (const item of raw.likes) {
+            const name = asText(item, 120);
+            if (!name || seenLikes.has(name)) continue;
+            seenLikes.add(name);
+            likes.push(name);
+            if (likes.length >= MAX_SOCIAL_POST_LIKES) break;
+        }
+    }
+
+    const comments = [];
+    const seenCommentIds = new Set();
+    if (Array.isArray(raw.comments)) {
+        for (const item of raw.comments) {
+            const comment = normalizeSocialPostComment(item);
+            if (!comment || seenCommentIds.has(comment.id)) continue;
+            seenCommentIds.add(comment.id);
+            comments.push(comment);
+            if (comments.length >= MAX_SOCIAL_POST_COMMENTS) break;
+        }
+    }
+
+    const rawPlatform = asText(raw.platform, 32).toLowerCase();
+    const platform = PLATFORM_IDS.has(rawPlatform) ? rawPlatform : 'wechat';
+    const isSelf = raw.isSelf === true;
+
+    return {
+        postId: asText(raw.postId, 128) || createId('post'),
+        platform,
+        conversationId: asText(raw.conversationId, 256),
+        authorId: asText(raw.authorId, 256),
+        authorName: asText(raw.authorName, 120) || (isSelf ? '我' : '好友'),
+        authorAvatarAssetId: asText(raw.authorAvatarAssetId, 256),
+        isSelf,
+        text,
+        imageDesc,
+        generatedImagePath,
+        location: asText(raw.location, 120),
+        storyTime: asText(raw.storyTime, 64),
+        storyFloor: nullableNonNegInt(raw.storyFloor) ?? getCurrentStoryFloor(),
+        createdAt: Number(raw.createdAt) || Date.now(),
+        likes,
+        comments,
+    };
+}
+
+function cloneSocialPost(post) {
+    return {
+        ...post,
+        likes: Array.isArray(post.likes) ? [...post.likes] : [],
+        comments: Array.isArray(post.comments) ? post.comments.map((c) => ({ ...c })) : [],
+    };
+}
+
+function mergeSocialPosts(currentPosts = [], hydratedPosts = []) {
+    const out = [];
+    const seenIds = new Set();
+    const pushIfNew = (item) => {
+        if (!item || !item.postId || seenIds.has(item.postId)) return;
+        seenIds.add(item.postId);
+        out.push(cloneSocialPost(item));
+    };
+    for (const item of currentPosts) pushIfNew(item);
+    for (const item of hydratedPosts) pushIfNew(item);
+    out.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    if (out.length > MAX_SOCIAL_POSTS_PER_SCOPE) {
+        out.length = MAX_SOCIAL_POSTS_PER_SCOPE;
+    }
+    return out;
 }
 
 function normalizeLineThemeId(value) {
@@ -515,6 +636,17 @@ export function normalizeScopeBucket(raw) {
         }
     }
 
+    if (Array.isArray(raw.socialPosts)) {
+        const seenPostIds = new Set();
+        for (const item of raw.socialPosts) {
+            const post = normalizeSocialPost(item);
+            if (!post || seenPostIds.has(post.postId)) continue;
+            seenPostIds.add(post.postId);
+            out.socialPosts.push(post);
+            if (out.socialPosts.length >= MAX_SOCIAL_POSTS_PER_SCOPE) break;
+        }
+    }
+
     return out;
 }
 
@@ -537,6 +669,9 @@ export function serializeScopeBucket(bucket) {
     if (reactionEntries.length > 0) {
         out.reactions = Object.fromEntries(reactionEntries.map(([mid, list]) => [mid, [...list]]));
     }
+    if (normalized.socialPosts.length > 0) {
+        out.socialPosts = normalized.socialPosts.map(cloneSocialPost);
+    }
     return out;
 }
 
@@ -550,13 +685,15 @@ export function isScopeStateEmpty(bucket) {
         && !Array.isArray(bucket.reactions)
         && Object.values(bucket.reactions).some((list) => Array.isArray(list) && list.length > 0),
     );
+    const hasSocialPosts = Array.isArray(bucket.socialPosts) && bucket.socialPosts.length > 0;
     return Object.keys(bucket.convPrefs || {}).length === 0
         && Object.keys(bucket.convActivity || {}).length === 0
         && Object.keys(bucket.presence || {}).length === 0
         && Object.keys(bucket.callRecords || {}).length === 0
         && !hasCustomLineTheme
         && !hasBookmarks
-        && !hasReactions;
+        && !hasReactions
+        && !hasSocialPosts;
 }
 
 function getOrCreateScopeBucket(scopeId) {
@@ -706,6 +843,7 @@ export async function hydrateUxScope(scopeId) {
                     : hydrated.lineThemeId,
                 bookmarks: mergeBookmarks(current.bookmarks, hydrated.bookmarks),
                 reactions: { ...clone(hydrated.reactions), ...clone(current.reactions) },
+                socialPosts: mergeSocialPosts(current.socialPosts, hydrated.socialPosts),
             };
             cachedScopes.set(key, merged);
             notifyScopeListeners(key, 'hydrate');
@@ -1235,6 +1373,171 @@ export function toggleMessageReaction(scopeId, messageId, emoji) {
 
     markScopeDirty(key, 'reactions');
     return cur;
+}
+
+// ---------- Social Feed Posts (Per-Scope, Persisted Lazily in ux_scopes) ----------
+
+export function listSocialPosts(scopeId, platform = '') {
+    const key = normalizeScopeId(scopeId);
+    const list = cachedScopes.get(key)?.socialPosts;
+    if (!Array.isArray(list) || !list.length) return [];
+    const filter = asText(platform, 32).toLowerCase();
+    const filtered = filter ? list.filter((post) => post.platform === filter) : list;
+    return filtered.map(cloneSocialPost);
+}
+
+export function getSocialPost(scopeId, postId) {
+    const id = asText(postId, 128);
+    if (!id) return null;
+    const key = normalizeScopeId(scopeId);
+    const list = cachedScopes.get(key)?.socialPosts;
+    if (!Array.isArray(list) || !list.length) return null;
+    const found = list.find((post) => post.postId === id);
+    return found ? cloneSocialPost(found) : null;
+}
+
+export function addSocialPost(scopeId, postInput = {}) {
+    const post = normalizeSocialPost(postInput);
+    if (!post) return null;
+    const key = normalizeScopeId(scopeId);
+    const bucket = getOrCreateScopeBucket(key);
+    const existingIdx = bucket.socialPosts.findIndex((item) => item.postId === post.postId);
+    if (existingIdx >= 0) {
+        bucket.socialPosts.splice(existingIdx, 1);
+    }
+    bucket.socialPosts.unshift(post);
+    if (bucket.socialPosts.length > MAX_SOCIAL_POSTS_PER_SCOPE) {
+        bucket.socialPosts.length = MAX_SOCIAL_POSTS_PER_SCOPE;
+    }
+    markScopeDirty(key, 'social-posts');
+    return cloneSocialPost(post);
+}
+
+export function deleteSocialPost(scopeId, postId) {
+    const id = asText(postId, 128);
+    if (!id) return false;
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    if (!bucket || !Array.isArray(bucket.socialPosts)) return false;
+    const idx = bucket.socialPosts.findIndex((post) => post.postId === id);
+    if (idx < 0) return false;
+    bucket.socialPosts.splice(idx, 1);
+    markScopeDirty(key, 'social-posts');
+    return true;
+}
+
+export function toggleSocialPostLike(scopeId, postId, likerName, selfAliases = []) {
+    const id = asText(postId, 128);
+    const name = asText(likerName, 120);
+    if (!id) return { liked: false, post: null };
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    const post = bucket?.socialPosts?.find((item) => item.postId === id);
+    if (!post) return { liked: false, post: null };
+    if (!name) return { liked: false, post: cloneSocialPost(post) };
+
+    const aliasList = Array.isArray(selfAliases) ? selfAliases : [];
+    const matchSet = new Set(
+        [name, ...aliasList].map((item) => asText(item, 120)).filter(Boolean),
+    );
+    const hadAny = post.likes.some((existing) => matchSet.has(existing));
+    if (hadAny) {
+        post.likes = post.likes.filter((existing) => !matchSet.has(existing));
+        markScopeDirty(key, 'social-posts');
+        return { liked: false, post: cloneSocialPost(post) };
+    }
+    if (post.likes.length < MAX_SOCIAL_POST_LIKES) {
+        post.likes.push(name);
+        markScopeDirty(key, 'social-posts');
+        return { liked: true, post: cloneSocialPost(post) };
+    }
+    return { liked: false, post: cloneSocialPost(post) };
+}
+
+export function addSocialPostLikes(scopeId, postId, names = []) {
+    const id = asText(postId, 128);
+    if (!id) return null;
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    const post = bucket?.socialPosts?.find((item) => item.postId === id);
+    if (!post) return null;
+
+    const list = Array.isArray(names) ? names : [names];
+    const existing = new Set(post.likes);
+    let changed = false;
+    for (const raw of list) {
+        if (post.likes.length >= MAX_SOCIAL_POST_LIKES) break;
+        const name = asText(raw, 120);
+        if (!name || existing.has(name)) continue;
+        existing.add(name);
+        post.likes.push(name);
+        changed = true;
+    }
+    if (changed) markScopeDirty(key, 'social-posts');
+    return cloneSocialPost(post);
+}
+
+export function addSocialPostComment(scopeId, postId, { authorName, replyTo = '', text, storyTime = '' } = {}) {
+    const id = asText(postId, 128);
+    const cleanText = asText(text, 600);
+    if (!id || !cleanText) return null;
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    const post = bucket?.socialPosts?.find((item) => item.postId === id);
+    if (!post) return null;
+
+    const comment = {
+        id: createId('cmt'),
+        authorName: asText(authorName, 120) || '好友',
+        replyTo: asText(replyTo, 120),
+        text: cleanText,
+        storyTime: asText(storyTime, 64),
+        createdAt: Date.now(),
+    };
+    post.comments.push(comment);
+    if (post.comments.length > MAX_SOCIAL_POST_COMMENTS) {
+        post.comments.splice(0, post.comments.length - MAX_SOCIAL_POST_COMMENTS);
+    }
+    markScopeDirty(key, 'social-posts');
+    return cloneSocialPost(post);
+}
+
+export function updateSocialPostImage(scopeId, postId, imagePath) {
+    const id = asText(postId, 128);
+    if (!id) return null;
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    const post = bucket?.socialPosts?.find((item) => item.postId === id);
+    if (!post) return null;
+
+    const nextPath = asText(imagePath, 2048);
+    if (post.generatedImagePath === nextPath) {
+        return cloneSocialPost(post);
+    }
+    post.generatedImagePath = nextPath;
+    markScopeDirty(key, 'social-posts');
+    return cloneSocialPost(post);
+}
+
+export function clearSocialPosts(scopeId, platform = '') {
+    const key = normalizeScopeId(scopeId);
+    const bucket = cachedScopes.get(key);
+    if (!bucket || !Array.isArray(bucket.socialPosts) || bucket.socialPosts.length === 0) return 0;
+
+    const filter = asText(platform, 32).toLowerCase();
+    if (!filter) {
+        const removed = bucket.socialPosts.length;
+        bucket.socialPosts = [];
+        markScopeDirty(key, 'social-posts');
+        return removed;
+    }
+    const before = bucket.socialPosts.length;
+    bucket.socialPosts = bucket.socialPosts.filter((post) => post.platform !== filter);
+    const removed = before - bucket.socialPosts.length;
+    if (removed > 0) {
+        markScopeDirty(key, 'social-posts');
+    }
+    return removed;
 }
 
 // ---------- Storage Telemetry & Test Verification ----------

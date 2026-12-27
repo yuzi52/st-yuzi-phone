@@ -5,6 +5,7 @@ import { resolveContentPresetRouteTarget } from '../content-presets/route-target
 import { discardPendingTableReviewNavigationIntent } from '../table-update-review/navigation-intent.js';
 import { isTheaterRoute, normalizeTheaterSceneId } from '../phone-theater/config.js';
 import { registerRoutePageCleanup, removeRoutePage } from './route-page-lifecycle.js';
+import { applyRouteMotionAttributes } from './route-motion.js';
 import { clearRouteHistory } from './routing.js';
 import { bindPhoneScrollGuards, hardenPhoneInteractionDefaults, logRouteScrollDebugSnapshot } from './scroll-guards.js';
 import { getPhoneCoreState, markPhoneRouteRefreshPending, phoneRuntime, subscribePhoneActivity } from './state.js';
@@ -534,6 +535,10 @@ function commitRoutePage({ screen, page, route, renderToken, opts }) {
         }
         return false;
     }
+
+    const previousPage = getRoutePages(screen).find((existing) => existing !== page) || null;
+    const previousRoute = String(previousPage?.dataset?.yuziPhoneRoute || opts?.fromRoute || '').trim();
+    applyRouteMotionAttributes({ previousRoute, route, page, opts });
 
     if (pendingQQRoute?.page === page) pendingQQRoute.release();
     page.classList.add('phone-page-active');

@@ -369,10 +369,10 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-call-bubble.is-missed,
     cursor: pointer;
 }
 
-/* ---------- Generic Modal Backdrop & Settings / Transcript / Compose ---------- */
+/* ---------- Generic Modal Backdrop & Transcript / Compose ---------- */
 .yuzi-ux-modal-backdrop {
-    --yuzi-phone-form-text: var(--yuzi-settings-text-primary, #111827);
     --yuzi-phone-form-surface: var(--yuzi-settings-surface-muted, #F9FAFB);
+    --yuzi-phone-form-text: var(--yuzi-settings-text-primary, #111827);
     --yuzi-phone-form-border: var(--yuzi-settings-border-strong, #D1D5DB);
     --yuzi-phone-form-placeholder: var(--yuzi-settings-text-secondary, #6B7280);
     --yuzi-phone-form-disabled-text: var(--yuzi-settings-text-faint, #9A9790);
@@ -387,18 +387,29 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-call-bubble.is-missed,
     justify-content: center;
     padding: 18px;
     box-sizing: border-box;
+    text-shadow: none;
     animation: yuziUxFadeIn 0.16s ease;
 }
 
+.yuzi-ux-modal-backdrop * {
+    text-shadow: none;
+}
+
 html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
-#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop {
-    --yuzi-phone-form-text: var(--yuzi-settings-text-primary, #E6E3DB);
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
+.yuzi-ux-modal-backdrop[data-yuzi-phone-theme="dark"] {
     --yuzi-phone-form-surface: var(--yuzi-settings-surface-soft, #242725);
-    --yuzi-phone-form-border: var(--yuzi-settings-border-strong, rgba(230, 227, 219, 0.14));
+    --yuzi-phone-form-text: var(--yuzi-settings-text-primary, #E6E3DB);
+    --yuzi-phone-form-border: var(--yuzi-settings-border-strong, rgba(230, 227, 219, 0.18));
     --yuzi-phone-form-placeholder: var(--yuzi-settings-text-secondary, #B8B4AA);
     --yuzi-phone-form-disabled-text: var(--yuzi-settings-text-faint, #8D897F);
     --yuzi-phone-form-disabled-surface: var(--yuzi-settings-group-fill, rgba(230, 227, 219, 0.08));
     --yuzi-phone-form-focus-ring: var(--yuzi-settings-accent, #8DAF9C);
+}
+
+.yuzi-ux-modal-backdrop [hidden],
+.yuzi-ux-feed-wrap [hidden] {
+    display: none !important;
 }
 
 .yuzi-ux-modal-card,
@@ -412,9 +423,17 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
     border-radius: var(--yuzi-settings-alert-radius, 14px);
     background: var(--yuzi-settings-group-card, #FFFFFF);
     color: var(--yuzi-settings-text-primary, #191919);
+    border: 1px solid var(--yuzi-settings-separator, var(--yuzi-settings-group-separator, rgba(58, 55, 49, 0.1)));
     padding: 16px;
     box-shadow: var(--yuzi-settings-alert-shadow, 0 16px 40px rgba(0, 0, 0, 0.24));
     box-sizing: border-box;
+}
+
+.yuzi-ux-modal-backdrop[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-card,
+.yuzi-ux-modal-backdrop[data-yuzi-phone-theme="dark"] .yuzi-ux-modal {
+    background: var(--yuzi-settings-group-card, #1F2220);
+    color: var(--yuzi-settings-text-primary, #E6E3DB);
+    border-color: var(--yuzi-settings-group-separator, rgba(230, 227, 219, 0.14));
 }
 
 .yuzi-ux-modal-card::-webkit-scrollbar,
@@ -468,47 +487,26 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
     inline-size: 100%;
     padding: 9px 11px;
     border-radius: var(--yuzi-phone-radius-lg, 10px);
-    border: 1px solid var(--yuzi-settings-border-strong, #D1D5DB);
-    background: var(--yuzi-settings-surface-muted, #F9FAFB);
-    color: var(--yuzi-settings-text-primary, #111827);
+    border: 1px solid var(--yuzi-phone-form-border, var(--yuzi-settings-border-strong, #D1D5DB));
+    background: var(--yuzi-phone-form-surface, var(--yuzi-settings-surface-muted, #F9FAFB));
+    color: var(--yuzi-phone-form-text, var(--yuzi-settings-text-primary, #111827));
     font-size: 13.5px;
+    line-height: 1.45;
     box-sizing: border-box;
     font-family: inherit;
     outline: none;
+    text-shadow: none;
+}
+
+.yuzi-ux-input::placeholder,
+.yuzi-ux-textarea::placeholder {
+    color: var(--yuzi-phone-form-placeholder, var(--yuzi-settings-text-secondary, #6B7280));
 }
 
 .yuzi-ux-input:focus,
 .yuzi-ux-textarea:focus {
     border-color: var(--yuzi-settings-accent, #5B7A6A);
-    background: var(--yuzi-settings-group-card, #FFFFFF);
-}
-
-.yuzi-ux-setting-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: var(--yuzi-phone-radius-lg, 10px);
-    background: var(--yuzi-settings-group-fill, #F7F8FA);
-}
-
-.yuzi-ux-setting-info {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-}
-
-.yuzi-ux-setting-label {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--yuzi-settings-text-primary, #111827);
-}
-
-.yuzi-ux-setting-hint {
-    font-size: 11px;
-    line-height: 1.35;
-    color: var(--yuzi-settings-text-secondary, #6B7280);
-    margin-top: 2px;
+    background: var(--yuzi-phone-form-surface, var(--yuzi-settings-group-card, #FFFFFF));
 }
 
 .yuzi-ux-checkbox {
@@ -517,19 +515,6 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
     accent-color: var(--yuzi-settings-accent, #5B7A6A);
     flex: 0 0 auto;
     cursor: pointer;
-}
-
-.yuzi-ux-num-input {
-    --yuzi-phone-form-surface: var(--yuzi-settings-group-card, #FFFFFF);
-    inline-size: 66px;
-    padding: 6px 8px;
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    border: 1px solid var(--yuzi-settings-border-strong, #D1D5DB);
-    background: var(--yuzi-settings-group-card, #FFFFFF);
-    color: var(--yuzi-settings-text-primary, #111827);
-    font-size: 13.5px;
-    text-align: center;
-    flex: 0 0 auto;
 }
 
 .yuzi-ux-modal-actions,
@@ -545,11 +530,14 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
 .yuzi-ux-btn-ghost {
     padding: 8px 14px;
     border-radius: var(--yuzi-phone-radius-lg, 10px);
-    border: none;
+    border: 1px solid transparent;
     background: var(--yuzi-settings-group-fill, #EEF0F3);
     color: var(--yuzi-settings-text-primary, #1F2937);
+    font-family: inherit;
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.3;
+    text-shadow: none;
     cursor: pointer;
 }
 
@@ -557,11 +545,14 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
 .yuzi-ux-btn-primary {
     padding: 8px 14px;
     border-radius: var(--yuzi-phone-radius-lg, 10px);
-    border: none;
+    border: 1px solid transparent;
     background: var(--yuzi-settings-accent, #5B7A6A);
     color: var(--yuzi-settings-text-inverse, #FFFFFF);
+    font-family: inherit;
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.3;
+    text-shadow: none;
     cursor: pointer;
 }
 
@@ -615,16 +606,466 @@ html[data-yuzi-phone-theme="dark"] .yuzi-ux-modal-backdrop,
     line-height: 1.5;
 }
 
-/* Minimal fallback for legacy social-feed disabled notice / story image */
+/* ---------- Shared Social Feed (WeChat Moments / LINE VOOM / WhatsApp Status) ---------- */
+.yuzi-ux-feed-wrap {
+    --yuzi-feed-surface: var(--yuzi-settings-surface, var(--yuzi-settings-group-card, #FFFFFF));
+    --yuzi-feed-bg: var(--yuzi-settings-bg, var(--yuzi-settings-group-page, #F4F5F7));
+    --yuzi-feed-text: var(--yuzi-settings-text-primary, #191919);
+    --yuzi-feed-text-secondary: var(--yuzi-settings-text-secondary, #6B7280);
+    --yuzi-feed-separator: var(--yuzi-settings-separator, var(--yuzi-settings-group-separator, rgba(58, 55, 49, 0.1)));
+    --yuzi-feed-accent: var(--yuzi-settings-accent, #5B7A6A);
+    --yuzi-feed-accent-ink: var(--yuzi-settings-text-inverse, #FFFFFF);
+    --yuzi-feed-link: #576B95;
+    --yuzi-feed-soft-fill: var(--yuzi-settings-group-fill, rgba(58, 55, 49, 0.06));
+    --yuzi-feed-photo-bg: linear-gradient(135deg, color-mix(in srgb, var(--yuzi-feed-accent) 8%, var(--yuzi-feed-surface)) 0%, var(--yuzi-feed-soft-fill) 100%);
+    --yuzi-feed-like-color: #E11D48;
+    --yuzi-feed-danger-color: #DC2626;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px 28px;
+    color: var(--yuzi-feed-text);
+    text-shadow: none;
+    box-sizing: border-box;
+}
+
+.yuzi-ux-feed-wrap * {
+    text-shadow: none;
+}
+
+.yuzi-ux-feed-wrap.is-wechat {
+    --yuzi-feed-surface: var(--yuzi-wx-surface, var(--yuzi-settings-surface, #FFFFFF));
+    --yuzi-feed-bg: var(--yuzi-wx-bg, var(--yuzi-settings-bg, var(--yuzi-settings-group-page, #EDEDED)));
+    --yuzi-feed-text: var(--yuzi-wx-text, var(--yuzi-settings-text-primary, #191919));
+    --yuzi-feed-text-secondary: var(--yuzi-wx-text-secondary, var(--yuzi-settings-text-secondary, #7F7F7F));
+    --yuzi-feed-separator: var(--yuzi-wx-border, var(--yuzi-settings-separator, rgba(0, 0, 0, 0.08)));
+    --yuzi-feed-accent: var(--yuzi-wx-green, #07C160);
+    --yuzi-feed-accent-ink: #FFFFFF;
+    --yuzi-feed-link: var(--yuzi-wx-link, #576B95);
+    --yuzi-feed-soft-fill: var(--yuzi-wx-surface-muted, #F2F2F2);
+}
+
+.yuzi-ux-feed-wrap.is-line {
+    --yuzi-feed-surface: var(--yuzi-ln-surface, var(--yuzi-settings-surface, #FFFFFF));
+    --yuzi-feed-bg: var(--yuzi-ln-bg-grouped, var(--yuzi-settings-bg, var(--yuzi-settings-group-page, #F4F5F7)));
+    --yuzi-feed-text: var(--yuzi-ln-text, var(--yuzi-settings-text-primary, #111111));
+    --yuzi-feed-text-secondary: var(--yuzi-ln-text-secondary, var(--yuzi-settings-text-secondary, #767676));
+    --yuzi-feed-separator: var(--yuzi-ln-border, var(--yuzi-settings-separator, rgba(0, 0, 0, 0.08)));
+    --yuzi-feed-accent: var(--yuzi-ln-green, #06C755);
+    --yuzi-feed-accent-ink: #FFFFFF;
+    --yuzi-feed-link: var(--yuzi-ln-green, #06C755);
+    --yuzi-feed-soft-fill: var(--yuzi-ln-pill-bg, #F3F4F6);
+}
+
+.yuzi-ux-feed-wrap.is-whatsapp {
+    --yuzi-feed-surface: var(--yuzi-wa-surface-elevated, var(--yuzi-settings-surface, #FFFFFF));
+    --yuzi-feed-bg: var(--yuzi-wa-bg-grouped, var(--yuzi-settings-bg, var(--yuzi-settings-group-page, #F2F2F7)));
+    --yuzi-feed-text: var(--yuzi-wa-text, var(--yuzi-settings-text-primary, #111B21));
+    --yuzi-feed-text-secondary: var(--yuzi-wa-text-secondary, var(--yuzi-settings-text-secondary, #667781));
+    --yuzi-feed-separator: var(--yuzi-wa-separator, var(--yuzi-settings-separator, rgba(17, 27, 33, 0.09)));
+    --yuzi-feed-accent: var(--yuzi-wa-green, #1DAA61);
+    --yuzi-feed-accent-ink: #FFFFFF;
+    --yuzi-feed-link: var(--yuzi-wa-green, #1DAA61);
+    --yuzi-feed-soft-fill: var(--yuzi-wa-pill-bg, #F2F2F5);
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap {
+    --yuzi-feed-surface: var(--yuzi-settings-group-card, var(--yuzi-settings-surface, #1F2220));
+    --yuzi-feed-bg: var(--yuzi-settings-bg, var(--yuzi-settings-group-page, #151715));
+    --yuzi-feed-text: var(--yuzi-settings-text-primary, #E6E3DB);
+    --yuzi-feed-text-secondary: var(--yuzi-settings-text-secondary, #B8B4AA);
+    --yuzi-feed-separator: var(--yuzi-settings-separator, var(--yuzi-settings-group-separator, rgba(230, 227, 219, 0.12)));
+    --yuzi-feed-accent: var(--yuzi-settings-accent, #8DAF9C);
+    --yuzi-feed-accent-ink: var(--yuzi-settings-text-inverse, #151715);
+    --yuzi-feed-link: #8FA8C8;
+    --yuzi-feed-soft-fill: rgba(255, 255, 255, 0.07);
+    --yuzi-feed-photo-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
+    --yuzi-feed-like-color: #FB7185;
+    --yuzi-feed-danger-color: #F87171;
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-wechat,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-wechat {
+    --yuzi-feed-surface: var(--yuzi-wx-surface, #191919);
+    --yuzi-feed-bg: var(--yuzi-wx-bg, #111111);
+    --yuzi-feed-text: var(--yuzi-wx-text, rgba(255, 255, 255, 0.9));
+    --yuzi-feed-text-secondary: var(--yuzi-wx-text-secondary, rgba(255, 255, 255, 0.56));
+    --yuzi-feed-separator: var(--yuzi-wx-border, rgba(255, 255, 255, 0.1));
+    --yuzi-feed-accent: var(--yuzi-wx-green, #07C160);
+    --yuzi-feed-accent-ink: #FFFFFF;
+    --yuzi-feed-link: var(--yuzi-wx-link, #7D90A9);
+    --yuzi-feed-soft-fill: var(--yuzi-wx-surface-muted, #242424);
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-line,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-line {
+    --yuzi-feed-surface: var(--yuzi-ln-surface, #1A1A1A);
+    --yuzi-feed-bg: var(--yuzi-ln-bg-grouped, #111111);
+    --yuzi-feed-text: var(--yuzi-ln-text, #F2F2F2);
+    --yuzi-feed-text-secondary: var(--yuzi-ln-text-secondary, rgba(255, 255, 255, 0.58));
+    --yuzi-feed-separator: var(--yuzi-ln-border, rgba(255, 255, 255, 0.1));
+    --yuzi-feed-accent: var(--yuzi-ln-green, #06C755);
+    --yuzi-feed-accent-ink: #FFFFFF;
+    --yuzi-feed-link: var(--yuzi-ln-green, #06C755);
+    --yuzi-feed-soft-fill: var(--yuzi-ln-pill-bg, #262626);
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-whatsapp,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-feed-wrap.is-whatsapp {
+    --yuzi-feed-surface: var(--yuzi-wa-surface-elevated, #1F2C34);
+    --yuzi-feed-bg: var(--yuzi-wa-bg-grouped, #0B141A);
+    --yuzi-feed-text: var(--yuzi-wa-text, #E9EDEF);
+    --yuzi-feed-text-secondary: var(--yuzi-wa-text-secondary, #8696A0);
+    --yuzi-feed-separator: var(--yuzi-wa-separator, rgba(233, 237, 239, 0.1));
+    --yuzi-feed-accent: var(--yuzi-wa-green, #25D366);
+    --yuzi-feed-accent-ink: #0B141A;
+    --yuzi-feed-link: var(--yuzi-wa-green, #25D366);
+    --yuzi-feed-soft-fill: var(--yuzi-wa-pill-bg, #202C33);
+}
+
 .yuzi-ux-feed-disabled {
-    padding: 28px 16px;
+    padding: 28px 18px;
     text-align: center;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    color: var(--yuzi-settings-text-secondary, #6B7280);
+    color: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #6B7280));
     font-size: 13.5px;
+    line-height: 1.55;
+    text-shadow: none;
+}
+
+.yuzi-ux-feed-disabled p {
+    margin: 0;
+    color: inherit;
+}
+
+.yuzi-ux-feed-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.yuzi-ux-chip-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--yuzi-feed-separator, var(--yuzi-settings-separator, var(--yuzi-settings-group-separator, rgba(58, 55, 49, 0.14))));
+    background: var(--yuzi-feed-surface, var(--yuzi-settings-surface, #FFFFFF));
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #1F2937));
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    text-shadow: none;
+    transition: opacity 0.14s ease, transform 0.12s ease, background-color 0.14s ease;
+}
+
+.yuzi-ux-chip-btn:active {
+    transform: scale(0.96);
+    opacity: 0.82;
+}
+
+.yuzi-ux-chip-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+    transform: none;
+}
+
+.yuzi-ux-chip-btn.is-accent {
+    background: var(--yuzi-feed-accent, var(--yuzi-settings-accent, #07C160));
+    border-color: var(--yuzi-feed-accent, var(--yuzi-settings-accent, #07C160));
+    color: var(--yuzi-feed-accent-ink, #FFFFFF);
+    font-weight: 600;
+}
+
+.yuzi-wa-app .yuzi-ux-chip-btn {
+    background: var(--yuzi-wa-surface-elevated, var(--yuzi-settings-surface, #FFFFFF));
+    border-color: var(--yuzi-wa-separator, rgba(17, 27, 33, 0.12));
+    color: var(--yuzi-wa-text, var(--yuzi-settings-text-primary, #111B21));
+}
+
+.yuzi-wa-app .yuzi-ux-chip-btn.is-accent {
+    background: var(--yuzi-wa-green, #1DAA61);
+    border-color: var(--yuzi-wa-green, #1DAA61);
+    color: #FFFFFF;
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-chip-btn,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-chip-btn {
+    background: var(--yuzi-feed-surface, var(--yuzi-settings-group-card, #222524));
+    border-color: var(--yuzi-feed-separator, rgba(255, 255, 255, 0.14));
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #E6E3DB));
+}
+
+html[data-yuzi-phone-theme="dark"] .yuzi-ux-chip-btn.is-accent,
+#yuzi-phone-standalone[data-yuzi-phone-theme="dark"] .yuzi-ux-chip-btn.is-accent {
+    background: var(--yuzi-feed-accent, var(--yuzi-settings-accent, #8DAF9C));
+    border-color: var(--yuzi-feed-accent, var(--yuzi-settings-accent, #8DAF9C));
+    color: var(--yuzi-feed-accent-ink, var(--yuzi-settings-text-inverse, #151715));
+}
+
+.yuzi-ux-post-card {
+    display: flex;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--yuzi-feed-surface, var(--yuzi-settings-surface, #FFFFFF));
+    border: 0.5px solid var(--yuzi-feed-separator, var(--yuzi-settings-separator, rgba(0, 0, 0, 0.08)));
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #191919));
+    box-sizing: border-box;
+}
+
+.yuzi-ux-post-avatar {
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #576B95, #3B82F6);
+    color: #FFFFFF;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+}
+
+.yuzi-ux-post-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    display: block;
+}
+
+.yuzi-ux-post-card.is-line .yuzi-ux-post-avatar,
+.yuzi-ux-post-card.is-whatsapp .yuzi-ux-post-avatar {
+    border-radius: 50%;
+}
+
+.yuzi-ux-post-card.is-line .yuzi-ux-post-avatar {
+    background: linear-gradient(135deg, #06C755, #00A847);
+}
+
+.yuzi-ux-post-card.is-whatsapp .yuzi-ux-post-avatar {
+    background: linear-gradient(135deg, #1DAA61, #128C7E);
+}
+
+.yuzi-ux-post-body {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.yuzi-ux-post-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.yuzi-ux-post-author {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--yuzi-feed-link, #576B95);
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yuzi-ux-post-time {
+    font-size: 11px;
+    color: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #9CA3AF));
+    flex: 0 0 auto;
+}
+
+.yuzi-ux-post-text {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #191919));
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.yuzi-ux-post-photo-wrap {
+    position: relative;
+    margin-top: 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.yuzi-ux-post-photo-wrap.has-image {
+    inline-size: 100%;
+    max-inline-size: 240px;
+    border-radius: var(--yuzi-phone-radius-lg, 10px);
+    overflow: hidden;
+}
+
+.yuzi-ux-post-photo-wrap.has-image .yuzi-ux-imggen-btn {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    z-index: 2;
+}
+
+.yuzi-ux-post-photo-card {
+    inline-size: 100%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--yuzi-feed-photo-bg, var(--yuzi-feed-soft-fill, #F3F4F6));
+    border: 0.5px solid var(--yuzi-feed-separator, rgba(0, 0, 0, 0.08));
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #374151));
+    font-size: 12.5px;
+    line-height: 1.45;
+    word-break: break-word;
+}
+
+.yuzi-ux-post-photo-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    margin-top: 2px;
+    color: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #6B7280));
+}
+
+.yuzi-ux-post-photo-desc {
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.yuzi-ux-post-loc {
+    font-size: 11.5px;
+    color: var(--yuzi-feed-link, #576B95);
+    line-height: 1.35;
+}
+
+.yuzi-ux-post-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.yuzi-ux-post-act {
+    background: none;
+    border: none;
+    padding: 3px 4px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    flex-shrink: 0;
+    color: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #6B7280));
+    cursor: pointer;
+    text-shadow: none;
+    transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.yuzi-ux-post-act:active {
+    background: var(--yuzi-feed-soft-fill, rgba(0, 0, 0, 0.06));
+}
+
+.yuzi-ux-post-act:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.yuzi-ux-post-act.is-liked {
+    color: var(--yuzi-feed-like-color, #E11D48);
+    font-weight: 600;
+}
+
+.yuzi-ux-post-act.is-danger {
+    color: var(--yuzi-feed-danger-color, #DC2626);
+    margin-left: auto;
+}
+
+.yuzi-ux-post-social-box {
+    background: var(--yuzi-feed-soft-fill, var(--yuzi-settings-group-fill, #F7F7F7));
+    border-radius: 7px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #191919));
+}
+
+.yuzi-ux-post-likes-line {
+    color: var(--yuzi-feed-link, #576B95);
+    font-weight: 500;
+    word-break: break-word;
+}
+
+.yuzi-ux-post-cmt-line {
+    color: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #191919));
+    word-break: break-word;
+}
+
+.yuzi-ux-post-cmt-who {
+    color: var(--yuzi-feed-link, #576B95);
+    font-weight: 600;
+}
+
+.yuzi-ux-post-cmt-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.yuzi-ux-post-cmt-form input {
+    --yuzi-phone-form-surface: var(--yuzi-feed-soft-fill, var(--yuzi-settings-surface-muted, #F3F4F6));
+    --yuzi-phone-form-text: var(--yuzi-feed-text, var(--yuzi-settings-text-primary, #191919));
+    --yuzi-phone-form-placeholder: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #6B7280));
+    --yuzi-phone-form-border: var(--yuzi-feed-separator, var(--yuzi-settings-border-strong, rgba(0, 0, 0, 0.12)));
+    --yuzi-phone-form-disabled-surface: var(--yuzi-feed-soft-fill, var(--yuzi-settings-group-fill, #F3F4F6));
+    --yuzi-phone-form-disabled-text: var(--yuzi-feed-text-secondary, var(--yuzi-settings-text-secondary, #6B7280));
+    --yuzi-phone-form-focus-ring: var(--yuzi-feed-accent, var(--yuzi-settings-accent, #5B7A6A));
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--yuzi-phone-form-border);
+    background: var(--yuzi-phone-form-surface);
+    color: var(--yuzi-phone-form-text);
+    font-size: 13px;
+    line-height: 1.35;
+    outline: none;
+    text-shadow: none;
+}
+
+.yuzi-ux-post-cmt-form input::placeholder {
+    color: var(--yuzi-phone-form-placeholder);
+}
+
+.yuzi-ux-post-cmt-form button {
+    flex: 0 0 auto;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    white-space: nowrap;
 }
 
 /* ---------- Unified Bookmarks / Keep / Notifications / Gift Cards / Location Cards ---------- */
@@ -913,9 +1354,11 @@ html[data-yuzi-phone-theme="dark"] .yuzi-kt-search-bar input,
 .yuzi-ux-post-photo-img {
     display: block;
     inline-size: 100%;
+    min-block-size: 160px;
     max-block-size: 240px;
     object-fit: cover;
     border-radius: var(--yuzi-phone-radius-lg, 10px);
+    background: var(--yuzi-feed-soft-fill, rgba(128, 128, 128, 0.12));
     cursor: zoom-in;
 }
 
@@ -1007,6 +1450,7 @@ html[data-yuzi-phone-theme="dark"] .yuzi-kt-media-card,
     position: absolute;
     top: 10px;
     right: 12px;
+    z-index: 2;
     padding: 3px 8px;
     border-radius: 999px;
     background: rgba(0, 0, 0, 0.36);
@@ -1461,19 +1905,27 @@ button.is-inert-decor:focus-visible {
 
 .yuzi-pf-media-viewer-close {
     position: absolute;
-    top: calc(var(--yuzi-phone-status-safe-height, 62px) - 6px);
+    top: calc(var(--yuzi-phone-status-safe-height, 62px) + 6px);
     right: 16px;
-    inline-size: 34px;
-    block-size: 34px;
-    border: 0;
+    z-index: 3;
+    inline-size: 36px;
+    block-size: 36px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.16);
+    background: rgba(24, 24, 28, 0.72);
     color: #FFFFFF;
     font-size: 22px;
     line-height: 1;
     display: grid;
     place-items: center;
     cursor: pointer;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+.yuzi-pf-media-viewer-close:active {
+    transform: scale(0.92);
+    background: rgba(255, 255, 255, 0.24);
 }
 
 .yuzi-pf-media-viewer-img,
@@ -1484,6 +1936,10 @@ button.is-inert-decor:focus-visible {
     object-fit: contain;
     display: block;
     background: #111111;
+}
+
+.yuzi-pf-media-viewer-img {
+    cursor: zoom-out;
 }
 
 .yuzi-pf-media-viewer-caption {

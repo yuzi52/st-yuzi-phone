@@ -14,13 +14,16 @@ import {
     getConversationPresence,
     getCurrentStoryFloor,
     getGlobalUxSettings,
+    getSocialPost,
     hydrateUxScope,
     listCallRecords,
     listConversationActivities,
     listDeferredConversations,
+    listSocialPosts,
     patchConversationActivity,
     patchConversationPresence,
     summarizeCallRecordById,
+    updateSocialPostImage,
 } from '../storage/ux-state-store.js';
 import {
     applyReplyPacingResult,
@@ -35,12 +38,21 @@ import {
     parseCallRingResponse,
     parseCallTurnResponse,
 } from '../prompt/call-prompt.js';
+import {
+    SOCIAL_FEED_SUPPORTED_PLATFORMS,
+    buildChatPromptSocialFeedContext,
+    buildSocialFeedWorldbookProjection,
+} from '../prompt/social-feed-prompt.js';
 import { getDB } from '../../phone-core/db-bridge.js';
 import {
     createQQV2DatabaseCurrentApiPreset,
     isQQV2DatabaseCurrentApiPresetId,
 } from '../database-current-api.js';
-import { createQQV2GlobalRuntimeSettings } from './global-runtime-settings.js';
+import {
+    createQQV2GlobalRuntimeSettings,
+    pickProactivePatchFields,
+    resolveProactiveTurnsFields,
+} from './global-runtime-settings.js';
 import { createQQV2VoicePresetTransaction } from './voice-preset-transaction.js';
 import { createQQV2Repository } from '../domain/repository.js';
 import { QQ_V2_BUILT_IN_PROMPT_PRESET_IDS } from '../domain/prompt-preset-ids.js';
@@ -302,9 +314,7 @@ function cloneGlobalSettings(settings) {
                 && !(explicitPlatforms.length === 1 && explicitPlatforms[0] === QQ_PLATFORM_ID);
             return {
                 enabled: source.proactive?.enabled === true,
-                everyTurns: Number.isInteger(Number(source.proactive?.everyTurns)) && Number(source.proactive.everyTurns) > 0
-                    ? Number(source.proactive.everyTurns)
-                    : defaults.proactive.everyTurns,
+                ...resolveProactiveTurnsFields(source.proactive, defaults.proactive.everyTurns),
                 privateWeight: Number.isInteger(Number(source.proactive?.privateWeight))
                     && Number(source.proactive.privateWeight) >= 0
                     && Number(source.proactive.privateWeight) <= 100
@@ -914,6 +924,38 @@ export function createQQV2ProductionRuntime(options = {}) {
             enabled: true,
             content,
         }), { scopeSession }).catch(() => ({ status: 'skipped' }));
+    };
+
+    const syncSocialFeedForScope = async (scopeId, {
+        scopeSession = null,
+        forceCleanup = false,
+        bookName = '',
+        allowTransition = false,
+    } = {}) => {
+        if (typeof projectionService.syncSocialFeedEntry !== 'function') return { status: 'skipped' };
+        const uxNow = getGlobalUxSettings();
+        const syncActive = uxNow.socialFeedEnabled === true && uxNow.socialFeedSyncWorldbook === true;
+        if (!syncActive && !forceCleanup) {
+            return { status: 'skipped' };
+        }
+        const wbSettings = await resolveWorldbookSettings(scopeId, { scopeSession }).catch(() => null);
+        if (!syncActive || wbSettings?.enabled !== true) {
+            return runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.syncSocialFeedEntry({
+                scopeId,
+                scopeSession: activeSession,
+                bookName,
+                enabled: false,
+                content: '',
+            }), { scopeSession, allowTransition }).catch(() => ({ status: 'skipped' }));
+        }
+        const projection = buildSocialFeedWorldbookProjection(scopeId);
+        return runActiveWorldbookMutation(scopeId, (activeSession) => projectionService.syncSocialFeedEntry({
+            scopeId,
+            scopeSession: activeSession,
+            bookName,
+            enabled: projection.enabled === true && Boolean(projection.content),
+            content: projection.content,
+        }), { scopeSession, allowTransition }).catch(() => ({ status: 'skipped' }));
     };
 
     const notifyProactiveMessageSubscribers = async (details = {}) => {
@@ -1585,7 +1627,8 @@ export function createQQV2ProductionRuntime(options = {}) {
                 currentMessage: input.currentMessage,
                 multiPlatform: context.multiPlatform === true,
             }));
-            if (getGlobalUxSettings().pacingEnabled === true && input.conversation?.kind === 'private' && !input.conversation?.assistantCharacterId) {
+            const uxNow = getGlobalUxSettings();
+            if (uxNow.pacingEnabled === true && input.conversation?.kind === 'private' && !input.conversation?.assistantCharacterId) {
                 const pacingRule = buildRealisticPacingPromptRule(input.scopeId, input.conversation.conversationId);
                 if (pacingRule) {
                     // Append right before the final user message so identity/rules stay first and pacing cleanly extends <qq> protocol.
@@ -1593,6 +1636,29 @@ export function createQQV2ProductionRuntime(options = {}) {
                     messages.splice(insertIndex, 0, Object.freeze({
                         role: 'system',
                         content: pacingRule,
+                    }));
+                }
+            }
+            const convPlatform = normalizeMessagingPlatform(input.conversation?.platform);
+            if (
+                uxNow.socialFeedEnabled === true
+                && !input.conversation?.assistantCharacterId
+                && SOCIAL_FEED_SUPPORTED_PLATFORMS.includes(convPlatform)
+            ) {
+                const convFacts = input.scope ? resolveConversationFacts(input.scope, input.conversation) : null;
+                const participantNames = convFacts && convFacts.people.length > 0
+                    ? convFacts.people.map((person) => asText(person?.formalName, 120)).filter(Boolean)
+                    : Object.values(asObject(context.protocolNames?.people)).filter(Boolean);
+                const socialContext = buildChatPromptSocialFeedContext({
+                    scopeId: input.scopeId,
+                    platform: convPlatform,
+                    participantNames,
+                });
+                if (socialContext) {
+                    const insertIndex = Math.max(0, messages.length - 1);
+                    messages.splice(insertIndex, 0, Object.freeze({
+                        role: 'system',
+                        content: socialContext,
                     }));
                 }
             }
@@ -1841,6 +1907,28 @@ export function createQQV2ProductionRuntime(options = {}) {
         proactiveRetryTasks.set(scopeId, { token: retryToken, task: retryTask });
     };
 
+    const proactiveRandom = typeof options.random === 'function' ? options.random : Math.random;
+
+    const pickProactiveTargetTurns = (minTurns, maxTurns) => {
+        if (minTurns >= maxTurns) return minTurns;
+        const roll = Math.min(0.999999, Math.max(0, Number(proactiveRandom()) || 0));
+        return minTurns + Math.floor(roll * (maxTurns - minTurns + 1));
+    };
+
+    const resolveActiveProactiveTarget = (settings, progress) => {
+        const turns = resolveProactiveTurnsFields(settings);
+        const minTurns = turns.minTurns ?? turns.everyTurns;
+        const maxTurns = turns.maxTurns ?? turns.everyTurns;
+        if (minTurns >= maxTurns) {
+            return { minTurns, maxTurns, activeTarget: minTurns, hasRange: false };
+        }
+        const savedTarget = Number(progress?.targetTurns);
+        const activeTarget = Number.isInteger(savedTarget) && savedTarget >= minTurns && savedTarget <= maxTurns
+            ? savedTarget
+            : pickProactiveTargetTurns(minTurns, maxTurns);
+        return { minTurns, maxTurns, activeTarget, hasRange: true };
+    };
+
     async function enqueuePersistedDueProactive(scopeId, scopeSession, { retryWhenBusy = true } = {}) {
         if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
         const [progress, settings] = await Promise.all([
@@ -1848,11 +1936,11 @@ export function createQQV2ProductionRuntime(options = {}) {
             proactiveService.getState(scopeId, { scopeSession }),
         ]);
         if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
-        const everyTurns = Number(settings?.everyTurns);
+        const { minTurns, maxTurns, activeTarget, hasRange } = resolveActiveProactiveTarget(settings, progress);
         const counter = Number.isInteger(Number(progress?.counter))
             ? Math.max(0, Number(progress.counter))
             : 0;
-        if (settings?.enabled !== true || !Number.isInteger(everyTurns) || everyTurns <= 0 || counter < everyTurns) {
+        if (settings?.enabled !== true || !Number.isInteger(activeTarget) || activeTarget <= 0 || counter < activeTarget) {
             return;
         }
 
@@ -1864,7 +1952,9 @@ export function createQQV2ProductionRuntime(options = {}) {
             context: {
                 scopeId,
                 counter,
-                everyTurns,
+                everyTurns: activeTarget,
+                minTurns,
+                maxTurns,
                 queued: enqueueResult?.queued === true,
                 skipped: asText(enqueueResult?.skipped, 80),
             },
@@ -1877,11 +1967,13 @@ export function createQQV2ProductionRuntime(options = {}) {
             return;
         }
 
-        const remainingCounter = Math.max(0, counter - everyTurns);
+        const remainingCounter = Math.max(0, counter - activeTarget);
+        const nextTarget = hasRange ? pickProactiveTargetTurns(minTurns, maxTurns) : null;
         await repository.updateProactiveProgress(scopeId, {
             counter: remainingCounter,
+            targetTurns: nextTarget,
         }, { scopeSession });
-        if (remainingCounter >= everyTurns) {
+        if (remainingCounter >= (nextTarget || minTurns)) {
             schedulePendingProactiveRetry(scopeId);
         }
     }
@@ -1945,8 +2037,8 @@ export function createQQV2ProductionRuntime(options = {}) {
                 }, { scopeSession });
                 return;
             }
-            const everyTurns = Number(settings?.everyTurns);
-            if (!Number.isInteger(everyTurns) || everyTurns <= 0) return;
+            const { minTurns, maxTurns, activeTarget, hasRange } = resolveActiveProactiveTarget(settings, progress);
+            if (!Number.isInteger(activeTarget) || activeTarget <= 0) return;
             const currentCounter = Number.isInteger(Number(progress?.counter))
                 ? Math.max(0, Number(progress.counter))
                 : 0;
@@ -1954,6 +2046,7 @@ export function createQQV2ProductionRuntime(options = {}) {
             await repository.updateProactiveProgress(scopeId, {
                 counter: nextCounter,
                 lastStoryMessageKey: storyMessageKey,
+                targetTurns: hasRange ? activeTarget : null,
             }, { scopeSession });
             options.logger?.debug?.({
                 action: 'proactive.counter.advanced',
@@ -1962,12 +2055,14 @@ export function createQQV2ProductionRuntime(options = {}) {
                     scopeId,
                     messageId,
                     counter: nextCounter,
-                    everyTurns,
-                    due: nextCounter >= everyTurns,
+                    everyTurns: activeTarget,
+                    minTurns,
+                    maxTurns,
+                    due: nextCounter >= activeTarget,
                 },
             });
             if (!scopeSessionIsCurrent(scopeSession) || scopeSession?.isReady?.() !== true) return;
-            if (nextCounter >= everyTurns) {
+            if (nextCounter >= activeTarget) {
                 await enqueuePersistedDueProactive(scopeId, scopeSession);
             }
         });
@@ -1982,12 +2077,18 @@ export function createQQV2ProductionRuntime(options = {}) {
     const finalizeHostScopeDeletion = async (scopeId) => {
         const projection = await runWorldbookMutation(() => removeInactiveScopeProjections(scopeId));
         if (projection?.status !== 'removed') return { status: 'pending', scopeId };
+        const socialImagePaths = listSocialPosts(scopeId)
+            .map((post) => asText(post?.generatedImagePath, 2048))
+            .filter(Boolean);
         const deletion = await repository.deleteScope(scopeId);
         await deleteUxScopeState(scopeId).catch((error) => {
             options.logger?.warn?.('[QQ v2] deleteUxScopeState failed', { scopeId, error });
         });
         clearScopeRuntimeState(scopeId);
-        await deleteStoredImages(deletion?.releasedGeneratedImagePaths);
+        await deleteStoredImages([
+            ...asArray(deletion?.releasedGeneratedImagePaths),
+            ...socialImagePaths,
+        ]);
         return { status: 'deleted', scopeId };
     };
 
@@ -2033,10 +2134,17 @@ export function createQQV2ProductionRuntime(options = {}) {
                     storyTime: getStoryTime(),
                 }), { scopeSession, allowTransition: true });
             }
-            if (getGlobalUxSettings().liveStatusWorldbookEnabled === true) {
+            const uxOnScope = getGlobalUxSettings();
+            if (uxOnScope.liveStatusWorldbookEnabled === true) {
                 await syncLiveStatusForScope(scope.scopeId, {
                     scopeSession,
                     forceCleanup: true,
+                });
+            }
+            if (uxOnScope.socialFeedEnabled === true && uxOnScope.socialFeedSyncWorldbook === true) {
+                await syncSocialFeedForScope(scope.scopeId, {
+                    scopeSession,
+                    allowTransition: true,
                 });
             }
         },
@@ -2748,13 +2856,7 @@ export function createQQV2ProductionRuntime(options = {}) {
         async configureProactive({ scopeId, settings = {} }) {
             const scopeSession = captureReadyScopeSession(scopeId);
             const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
-            const raw = asObject(settings);
-            const cleanProactive = {
-                ...(hasOwn(raw, 'enabled') ? { enabled: raw.enabled === true } : {}),
-                ...(hasOwn(raw, 'everyTurns') ? { everyTurns: raw.everyTurns } : {}),
-                ...(hasOwn(raw, 'privateWeight') ? { privateWeight: raw.privateWeight } : {}),
-                ...(hasOwn(raw, 'enabledPlatforms') ? { enabledPlatforms: raw.enabledPlatforms } : {}),
-            };
+            const cleanProactive = pickProactivePatchFields(settings);
             await updateSharedRuntimeSettings(normalizedScopeId, { proactive: cleanProactive }, { scopeSession });
             const result = await proactiveService.getState(normalizedScopeId, { scopeSession });
             await notifySubscribers(normalizedScopeId);
@@ -2823,13 +2925,7 @@ export function createQQV2ProductionRuntime(options = {}) {
                 delete scalarPatch[key];
             }
             if (hasOwn(source, 'proactive')) {
-                const proactive = asObject(source.proactive);
-                sharedPatch.proactive = {
-                    ...(hasOwn(proactive, 'enabled') ? { enabled: proactive.enabled === true } : {}),
-                    ...(hasOwn(proactive, 'everyTurns') ? { everyTurns: proactive.everyTurns } : {}),
-                    ...(hasOwn(proactive, 'privateWeight') ? { privateWeight: proactive.privateWeight } : {}),
-                    ...(hasOwn(proactive, 'enabledPlatforms') ? { enabledPlatforms: proactive.enabledPlatforms } : {}),
-                };
+                sharedPatch.proactive = pickProactivePatchFields(source.proactive);
             }
             // 语音设置跨聊天共享，必须和 proactive 一样走共享设置；写进
             // scope.settings 会被共享默认值盖掉，表现为开关和地址改不动。
@@ -2851,21 +2947,38 @@ export function createQQV2ProductionRuntime(options = {}) {
                     userName: asText(userName, 256),
                     storyTime: asText(storyTime, 128),
                 }), { scopeSession }));
-                if (getGlobalUxSettings().liveStatusWorldbookEnabled === true) {
+                const uxAfterWb = getGlobalUxSettings();
+                const syncLiveWb = uxAfterWb.liveStatusWorldbookEnabled === true;
+                const syncSocialWb = uxAfterWb.socialFeedEnabled === true && uxAfterWb.socialFeedSyncWorldbook === true;
+                if (syncLiveWb || syncSocialWb) {
                     const nextBookName = asText(
                         (await repository.getWorldbookSettings(normalizedScopeId).catch(() => null))?.bookName,
                         256,
                     );
-                    if (previousBookName && previousBookName !== nextBookName) {
-                        await runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.syncLiveStatusEntry({
-                            scopeId: normalizedScopeId,
-                            scopeSession: activeSession,
-                            bookName: previousBookName,
-                            enabled: false,
-                            content: '',
-                        }), { scopeSession }).catch(() => {});
+                    if (syncLiveWb) {
+                        if (previousBookName && previousBookName !== nextBookName) {
+                            await runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.syncLiveStatusEntry({
+                                scopeId: normalizedScopeId,
+                                scopeSession: activeSession,
+                                bookName: previousBookName,
+                                enabled: false,
+                                content: '',
+                            }), { scopeSession }).catch(() => {});
+                        }
+                        await syncLiveStatusForScope(normalizedScopeId, { scopeSession, forceCleanup: true });
                     }
-                    await syncLiveStatusForScope(normalizedScopeId, { scopeSession, forceCleanup: true });
+                    if (syncSocialWb) {
+                        if (previousBookName && previousBookName !== nextBookName) {
+                            await runActiveWorldbookMutation(normalizedScopeId, (activeSession) => projectionService.syncSocialFeedEntry({
+                                scopeId: normalizedScopeId,
+                                scopeSession: activeSession,
+                                bookName: previousBookName,
+                                enabled: false,
+                                content: '',
+                            }), { scopeSession }).catch(() => {});
+                        }
+                        await syncSocialFeedForScope(normalizedScopeId, { scopeSession, forceCleanup: true });
+                    }
                 }
             }
             if (Object.keys(sharedPatch).length > 0) {
@@ -3161,6 +3274,283 @@ export function createQQV2ProductionRuntime(options = {}) {
                 scopeSession,
                 forceCleanup: reconcileConversations === true,
             });
+        },
+        async syncSocialFeedWorldbook({ scopeId, forceCleanup = false } = {}) {
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            return syncSocialFeedForScope(normalizedScopeId, {
+                scopeSession,
+                forceCleanup: forceCleanup === true,
+            });
+        },
+        async runSocialFeedPrompt({
+            scopeId,
+            platform = 'wechat',
+            candidateConversationIds = [],
+            userPrompt = '',
+            purpose = 'social-feed',
+        } = {}) {
+            if (getGlobalUxSettings().socialFeedEnabled !== true) {
+                throw new Error('请先开启社交动态功能');
+            }
+            const normalizedPlatform = normalizeMessagingPlatform(platform);
+            const platformLabel = resolveMessagingPlatformLabel(normalizedPlatform);
+            const attempt = failureLog.begin({
+                scopeId: asText(scopeId, 512),
+                source: `${platformLabel} · 社交动态(${asText(purpose, 32) || 'social-feed'})`,
+                kind: 'qq',
+            });
+            try {
+                const promptText = asText(userPrompt, 12000);
+                if (!promptText) {
+                    const err = new Error('社交动态提示词不能为空');
+                    err.code = 'messages_missing';
+                    throw err;
+                }
+                const scopeSession = captureReadyScopeSession(scopeId);
+                const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+                attempt.scopeId = normalizedScopeId;
+                const scope = await repository.getScope(normalizedScopeId);
+                assertReadyScopeSession(scopeSession);
+
+                const settings = await resolveRuntimeSettings(normalizedScopeId, scope, { scopeSession });
+                assertReadyScopeSession(scopeSession);
+                const activeApiPresetId = asText(settings.activeApiPresetId, 256);
+                const apiPreset = activeApiPresetId ? await resolveApiPreset(activeApiPresetId) : null;
+                if (!apiPreset) {
+                    const err = new Error('请先在「QQ、微信设置」中选择 AI API 预设');
+                    err.code = 'preset_missing';
+                    throw err;
+                }
+                attempt.model = asText(apiPreset.model, 240);
+                attempt.apiKey = asText(apiPreset.apiKey, 8192);
+
+                const requestedIds = new Set(
+                    asArray(candidateConversationIds).map((id) => asText(id, 256)).filter(Boolean),
+                );
+                const platformPrivateConvs = Object.values(asObject(scope?.conversations))
+                    .filter((conv) => (
+                        conv
+                        && conv.kind === 'private'
+                        && !conv.assistantCharacterId
+                        && conv.status === 'active'
+                        && normalizeMessagingPlatform(conv.platform) === normalizedPlatform
+                    ))
+                    .sort((left, right) => (Number(right.lastSequence) || 0) - (Number(left.lastSequence) || 0));
+
+                const selectedConvs = (requestedIds.size > 0
+                    ? platformPrivateConvs.filter((conv) => requestedIds.has(conv.conversationId))
+                    : platformPrivateConvs
+                ).slice(0, 6);
+
+                const userName = getUserName() || '用户';
+                const resolvePersonName = (pid) => asText(scope?.people?.[pid]?.formalName, 120);
+                const candidateContexts = [];
+                for (const conv of selectedConvs) {
+                    const person = scope?.people?.[conv.personId] || null;
+                    const formalName = asText(person?.formalName, 120);
+                    if (!person || !formalName) continue;
+                    const rawMessages = await repository.listMessages(normalizedScopeId, conv.conversationId, { limit: 12 })
+                        .catch(() => []);
+                    const visibleMessages = asArray(rawMessages)
+                        .filter((msg) => (
+                            msg
+                            && ['text', 'voice', 'image'].includes(msg.type)
+                            && msg.senderType !== 'system'
+                            && msg.senderId !== '__system__'
+                            && msg.isTimeSeparator !== true
+                        ))
+                        .slice(-3);
+                    const summaries = visibleMessages
+                        .map((msg) => {
+                            const who = (msg.senderId === SELF_ID || msg.senderType === 'self')
+                                ? userName
+                                : formalName;
+                            const body = formatQQV2MessageSemantic(msg, {
+                                selfName: userName,
+                                resolvePersonName,
+                                resolveCallSummary: (callId) => summarizeCallRecordById(normalizedScopeId, callId),
+                            });
+                            const compact = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+                            return compact ? `${who}：${compact}` : '';
+                        })
+                        .filter(Boolean);
+                    candidateContexts.push({
+                        person,
+                        formalName,
+                        recentMessages: visibleMessages,
+                        summaries,
+                    });
+                }
+                assertReadyScopeSession(scopeSession);
+
+                const storyMessages = safeRead(() => host.readStoryMessages(), []);
+                const candidateNames = candidateContexts.map((item) => item.formalName);
+                const worldbookConversations = candidateContexts.map((item) => ({
+                    messages: formatWorldbookHistory(
+                        item.recentMessages,
+                        new Map([[item.person.personId, item.person]]),
+                    ),
+                }));
+                const worldbookContent = await resolveWorldbookContent({
+                    scopeId: normalizedScopeId,
+                    scopeSession,
+                    hostMessages: storyMessages,
+                    people: candidateNames,
+                    conversations: worldbookConversations,
+                });
+                assertReadyScopeSession(scopeSession);
+
+                const storyContext = buildQQV2StoryContext(storyMessages, settings.hostContextTurns, {
+                    extractTag: settings.hostContextExtractTag,
+                    excludeTags: settings.hostContextExcludeTags,
+                });
+                const storyTime = getStoryTime();
+
+                const candidateSection = candidateContexts.length > 0
+                    ? candidateContexts.map((item) => {
+                        const sig = asText(item.person.signature, 80);
+                        const header = sig ? `- ${item.formalName}（签名：${sig}）` : `- ${item.formalName}`;
+                        return item.summaries.length > 0
+                            ? `${header}｜近期私聊：${item.summaries.join(' / ')}`
+                            : header;
+                    }).join('\n')
+                    : '无';
+
+                const systemParts = [
+                    `你是手机「${platformLabel}」的社交动态引擎。严格遵守当前故事的世界观设定、角色人设、关系状态与平台信息隔离；仅限从提供的本软件候选好友中取材，严禁编造名单外角色。`,
+                    `【当前主角】${userName}`,
+                    storyTime ? `【当前故事时间】${storyTime}` : '',
+                    `【本软件（${platformLabel}）候选好友与近期私聊摘要】\n${candidateSection}`,
+                    worldbookContent && worldbookContent !== '无' ? `【世界书与人物设定】\n${worldbookContent}` : '',
+                    storyContext && storyContext !== '无' ? `【近期正文上下文】\n${storyContext}` : '',
+                ].filter(Boolean);
+
+                attempt.stage = 'request';
+                const response = await backend.generate({
+                    preset: apiPreset,
+                    messages: Object.freeze([
+                        Object.freeze({ role: 'system', content: systemParts.join('\n\n') }),
+                        Object.freeze({ role: 'user', content: promptText }),
+                    ]),
+                    signal: scopeSession.signal,
+                });
+                if (!scopeSessionIsCurrent(scopeSession)) {
+                    throw scopeInactiveError();
+                }
+
+                const rawText = asText(response?.content ?? response, 8000);
+                attempt.response = rawText;
+                attempt.finishReason = asText(response?.finishReason, 128);
+                if (!rawText) {
+                    const emptyError = new Error('AI 未返回社交动态内容');
+                    emptyError.code = 'empty_response';
+                    emptyError.failureKind = 'empty';
+                    throw emptyError;
+                }
+                attempt.stage = 'completed';
+                return {
+                    ok: true,
+                    text: rawText,
+                    content: rawText,
+                    platform: normalizedPlatform,
+                    storyTime,
+                };
+            } catch (error) {
+                failureLog.record(attempt, error);
+                throw error;
+            }
+        },
+        async generateSocialPostImage({
+            scopeId,
+            postId,
+            authorName = '',
+            isSelf = false,
+            description = '',
+        } = {}) {
+            if (!composeCharacterImagePrompt) {
+                throw imageGenerationError('QQ 人物提示词服务不可用', 'image_prompt_composer_unavailable');
+            }
+            if (typeof imageGenerationService?.generateAndStore !== 'function') {
+                throw imageGenerationError('生图服务不可用', 'image_generation_unavailable');
+            }
+            const scopeSession = captureReadyScopeSession(scopeId);
+            const normalizedScopeId = await ensureScope(scopeId, null, { scopeSession });
+            const normalizedPostId = asText(postId, 128);
+            const desc = asText(description, 1000);
+            if (!normalizedPostId) throw imageGenerationError('动态 ID 不能为空', 'social_post_required');
+            if (!desc) throw imageGenerationError('配图描述不能为空', 'image_description_empty');
+
+            const resolvedAuthorName = isSelf === true
+                ? (await getPersonaName({ scopeId: normalizedScopeId, postId: normalizedPostId })) || asText(authorName, 120)
+                : asText(authorName, 120);
+            assertReadyScopeSession(scopeSession);
+
+            const promptResult = await composeCharacterImagePrompt({
+                explicitNames: resolvedAuthorName ? [resolvedAuthorName] : [],
+                description: desc,
+                scanDescription: true,
+            });
+            const naturalPrompt = asText(
+                typeof promptResult === 'string' ? promptResult : promptResult?.prompt,
+            );
+            if (!naturalPrompt) throw imageGenerationError('最终生图提示词为空', 'image_prompt_empty');
+            assertReadyScopeSession(scopeSession);
+
+            const imageGenerationConfig = normalizeImageGenerationSettings(
+                safeRead(getImageGenerationConfig, {}),
+            );
+            let generatedPath = '';
+            let committed = false;
+            try {
+                const generated = asObject(await imageGenerationOrchestrator.generate({
+                    naturalPrompt,
+                    timeoutMs: imageGenerationConfig.timeoutMs,
+                    ...(imageGenerationConfig.promptTranslationEnabled
+                        ? {
+                            translation: {
+                                apiPresetId: imageGenerationConfig.promptTranslationApiPresetId,
+                                imageGenerationPresetId: imageGenerationConfig.promptTranslationPresetId,
+                            },
+                        }
+                        : {}),
+                    filterSettings: imageGenerationConfig,
+                    width: null,
+                    height: null,
+                    folder: 'yuzi-phone-generated',
+                    filename: `social-${normalizedPostId}-${Math.trunc(Number(now()) || Date.now())}`,
+                    signal: scopeSession.signal,
+                }));
+                generatedPath = asText(generated.path, 2048);
+                if (generated.ok === false || !generatedPath) {
+                    throw imageGenerationError(
+                        asText(generated.error?.message || generated.message, 1000) || '图片生成失败',
+                        asText(generated.error?.code || generated.status, 128) || 'image_generation_failed',
+                    );
+                }
+                if (!scopeSessionIsCurrent(scopeSession)) {
+                    throw scopeInactiveError();
+                }
+                const existingPost = getSocialPost(normalizedScopeId, normalizedPostId);
+                const previousImagePath = asText(existingPost?.generatedImagePath, 2048);
+                const updatedPost = existingPost
+                    ? updateSocialPostImage(normalizedScopeId, normalizedPostId, generatedPath)
+                    : null;
+                committed = true;
+                if (previousImagePath && previousImagePath !== generatedPath) {
+                    await deleteStoredImage(previousImagePath);
+                }
+                return {
+                    postId: normalizedPostId,
+                    path: generatedPath,
+                    generatedImagePath: generatedPath,
+                    previousImagePath,
+                    post: updatedPost,
+                };
+            } catch (error) {
+                if (generatedPath && !committed) await deleteStoredImage(generatedPath);
+                throw error;
+            }
         },
         async translateImagePrompt(input = {}) {
             return resolveImagePromptTranslation(input);

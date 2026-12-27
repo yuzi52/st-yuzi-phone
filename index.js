@@ -558,10 +558,12 @@ async function doInitialize() {
     }
 
     await initializePhoneSettings();
-    await initializeQQV2Runtime();
-    await initializeBodyDialogue();
+    if (isDestroying) return;
 
-    const { settings } = await initializePhoneBootstrapUi({
+    // 并行推进外壳 UI 装配、正文气泡与 QQ 运行时初始化，避免互不依赖的异步 I/O 串行阻塞入口挂载。
+    // 注：initializePhoneBootstrapUi() 在首拍同步完成旧设置迁移与 DOM 装配；
+    //     initializeQQV2Runtime() 也在同步首拍创建 runtime 实例，保证后续 getQQV2Facade() 立即可用。
+    const bootstrapUiPromise = initializePhoneBootstrapUi({
         migrateLegacyPhoneSettings,
         getPhoneSettings,
         createPhoneSettingsPanel,
@@ -569,6 +571,17 @@ async function doInitialize() {
         registerEventListeners,
         onToggle: togglePhone,
     });
+    const bodyDialogueInitPromise = initializeBodyDialogue();
+    // 提前挂载捕获，防止下方 await 提前抛错时并行分支产生未处理拒绝。
+    bootstrapUiPromise.catch(() => {});
+    bodyDialogueInitPromise.catch(() => {});
+
+    await initializeQQV2Runtime();
+    const [{ settings }] = await Promise.all([
+        bootstrapUiPromise,
+        bodyDialogueInitPromise,
+    ]);
+    if (isDestroying) return;
 
     setFullscreenOverlayNotificationClickHandler(handleFullscreenOverlayNotificationClick);
     phoneToggleUnreadSettingsUnsubscribe?.();
@@ -649,6 +662,8 @@ async function doInitialize() {
             stopPhoneBackgroundServices('initialize-failed');
             destroyQQV2Runtime();
             destroyBodyDialogue();
+            destroyPhoneSettingsPanel();
+            unmountPhoneBootstrapUi();
             releaseSingletonGuard();
             handleError(error, t("玉子手机初始化失败"));
             // 重置初始化状态，允许重试

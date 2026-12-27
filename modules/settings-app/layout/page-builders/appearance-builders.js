@@ -270,6 +270,7 @@ export function buildButtonStylePageHtml({
     currentCover,
     floatingToggleEnabled = true,
     floatingToggleUnreadBadgeEnabled = false,
+    phoneInteractionFeelEnabled = false,
 }) {
     const previewHtml = buildToggleCoverPreviewHtml(currentShape, currentCover, currentSize);
 
@@ -300,6 +301,16 @@ export function buildButtonStylePageHtml({
             <button type="button" class="phone-ios-row is-action" id="phone-toggle-position-reset-btn">${t`重置位置`}</button>
         </section>
         <p class="phone-ios-group-footer">${t("隐藏按钮不影响已打开的手机。")}</p>
+
+        <section class="phone-ios-group">
+            <label class="phone-ios-row" for="phone-interaction-feel-enabled">
+                <span class="phone-ios-row-label">${t`交互手感`}</span>
+                <span class="phone-ios-switch">
+                    <input type="checkbox" id="phone-interaction-feel-enabled" role="switch" ${phoneInteractionFeelEnabled ? 'checked' : ''}>
+                    <span class="phone-ios-switch-track" aria-hidden="true"></span>
+                </span>
+            </label>
+        </section>
 
         <h2 class="phone-ios-group-header">${t("按钮大小")}</h2>
         <section class="phone-ios-group">

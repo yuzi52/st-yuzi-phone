@@ -9,6 +9,7 @@ import {
 import {
     addOrMigratePrivateContact,
     bindBubbleLongPress,
+    captureScrollAnchor,
     copyTextToClipboard,
     createPlatformMediaCache,
     createPlatformSessionController,
@@ -21,6 +22,7 @@ import {
     openPlatformMediaViewer,
     openPlatformStickerSheet,
     openPlatformWorldbookSheet,
+    restoreScrollAnchor,
     stripCallIdSuffix,
 } from './platform-chat-core.js';
 import {
@@ -64,6 +66,7 @@ import {
     openCallTranscriptModal,
     parseCallBubbleMessage,
 } from './call-overlay.js';
+import { buildSocialFeedStreamNode } from './social-feed.js';
 import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
 import {
     buildImageGenButton,
@@ -345,7 +348,7 @@ export function createLineApp({
     const ready = new Promise((resolve) => { resolveReady = resolve; });
     const settleReady = (ok) => { resolveReady?.(ok); resolveReady = null; };
 
-    let activeTab = 'chats'; // 'home' | 'chats' | 'wallet' (VOOM tab is pure static 1:1 decor)
+    let activeTab = 'chats'; // 'home' | 'chats' | 'voom' | 'wallet'
     let activeFolder = 'all'; // 'all' | 'friends' | 'groups' | 'unread'
     const pageStack = [];
     const underlayStack = [];
@@ -1843,7 +1846,7 @@ export function createLineApp({
         const tabs = [
             { id: 'home', label: '主页', icon: LN_ICONS.tabHome, badge: 0, inert: false },
             { id: 'chats', label: '聊天', icon: LN_ICONS.tabChats, badge: totalUnread, inert: false },
-            { id: 'voom', label: 'VOOM', icon: LN_ICONS.tabVoom, badge: 0, inert: true },
+            { id: 'voom', label: 'VOOM', icon: LN_ICONS.tabVoom, badge: 0, inert: false },
             { id: 'wallet', label: '钱包', icon: LN_ICONS.tabWallet, badge: 0, inert: false },
         ];
         tabs.forEach((item) => {
@@ -2305,6 +2308,43 @@ export function createLineApp({
         paintFolders();
         body.append(renderSearchBox('搜索', paintRows), folderBar, listContainer);
         paintRows();
+        frag.append(body, renderTabBar(stateData.totalUnread));
+        return frag;
+    }
+
+    // ---------- TAB 3: VOOM ----------
+    function renderVoomTab(stateData) {
+        const frag = document.createDocumentFragment();
+        const header = el('header', 'yuzi-ln-header');
+        const title = el('h1', 'yuzi-ln-big-title');
+        title.textContent = 'VOOM';
+        header.append(title, el('div'));
+        frag.append(header);
+
+        const body = createLineBody(true);
+        const selfName = asText(stateData.context.user?.name) || '我';
+        const selfProfile = {
+            formalName: selfName,
+            ...stateData.selfProfile,
+            avatarUrl: stateData.context.user?.avatar,
+        };
+        body.append(buildSocialFeedStreamNode({
+            platform: LINE_PLATFORM_ID,
+            scopeId: activeScopeId,
+            facade,
+            friends: stateData.lineConversations,
+            selfProfile,
+            selfName,
+            storyTime: stateData.context.storyTime,
+            mediaCache,
+            hostEl: root,
+            getSettings,
+            onMutated: () => { scheduleCoalescedRefresh(); },
+            onToast: showToast,
+            onPreviewImage: (src, caption) => openImageLightbox(src, caption || '图片预览'),
+            onOpenSettings: () => openSettingsEntry('comm_worldbook', { returnOnBack: true }),
+        }));
+
         frag.append(body, renderTabBar(stateData.totalUnread));
         return frag;
     }
@@ -3815,7 +3855,8 @@ export function createLineApp({
                 const meta = el('div', 'yuzi-ux-bookmark-meta');
                 const who = el('span');
                 who.textContent = item.isMemo ? 'Keep 随手记' : `${item.senderName} · ${item.conversationTitle}`;
-                const del = btn('删除', 'yuzi-ux-post-act is-danger');
+                const del = btn('删除', 'yuzi-ln-search-clear', { 'aria-label': '删除笔记' });
+                del.style.color = 'var(--yuzi-ln-danger, #DC2626)';
                 del.addEventListener('click', (e) => {
                     e.stopPropagation();
                     removeBookmarkById(activeScopeId, item.id);
@@ -3997,6 +4038,7 @@ export function createLineApp({
             else if (current?.type === 'themes') content = renderThemesPage();
             else if (current?.type === 'notifications') content = await renderNotificationsPage(stateData);
             else if (activeTab === 'home') content = renderHomeTab(stateData);
+            else if (activeTab === 'voom') content = renderVoomTab(stateData);
             else if (activeTab === 'wallet') content = await renderWalletTab(stateData);
             else content = renderChatsTab(stateData);
 
@@ -4015,9 +4057,15 @@ export function createLineApp({
             let prevStreamAtBottom = true;
             let focusSnapshot = null;
 
+            let sameSceneBodyAnchor = null;
             if (oldScene && lastSceneKey) {
                 const prevScrollEl = oldScene.querySelector('.yuzi-ln-body');
-                if (prevScrollEl) sceneScrollTops.set(lastSceneKey, prevScrollEl.scrollTop);
+                if (prevScrollEl) {
+                    sceneScrollTops.set(lastSceneKey, prevScrollEl.scrollTop);
+                    if (lastSceneKey === nextKey) {
+                        sameSceneBodyAnchor = captureScrollAnchor(prevScrollEl);
+                    }
+                }
                 if (lastSceneKey === nextKey && current?.type === 'chat') {
                     const prevStream = oldScene.querySelector('.yuzi-ln-stream');
                     if (prevStream) {
@@ -4103,9 +4151,12 @@ export function createLineApp({
                     }
                     const composerEl = nextScene.querySelector('[data-ln-input="1"]');
                     if (composerEl) composerAutoHeight.schedule(composerEl);
-                } else if (nextKey === lastSceneKey && sceneScrollTops.has(nextKey)) {
+                } else if (nextKey === lastSceneKey) {
                     const bd = nextScene.querySelector('.yuzi-ln-body');
-                    if (bd) bd.scrollTop = sceneScrollTops.get(nextKey);
+                    if (bd) {
+                        if (sameSceneBodyAnchor) restoreScrollAnchor(bd, sameSceneBodyAnchor);
+                        else if (sceneScrollTops.has(nextKey)) bd.scrollTop = sceneScrollTops.get(nextKey);
+                    }
                 }
             } else {
                 oldScene.classList.remove('is-push-in', 'is-pop-in');

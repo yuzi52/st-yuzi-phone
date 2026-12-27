@@ -34,7 +34,6 @@
   "ignorePatterns": [
     "dist/",
     "node_modules/",
-    ".analysis-archive/",
     "docs/",
     "scripts/check-*.cjs"
   ]

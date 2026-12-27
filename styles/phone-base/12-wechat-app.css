@@ -2137,23 +2137,56 @@ html[data-yuzi-phone-theme='dark'] .yuzi-wx-avatar.is-group-grid,
     position: relative;
     block-size: 210px;
     background: linear-gradient(135deg, #27374D 0%, #526D82 55%, #344955 100%);
+    background-size: cover;
+    background-position: center;
     margin-bottom: 34px;
+}
+
+.yuzi-wx-moments-cover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.5) 100%);
+    pointer-events: none;
+    z-index: 1;
 }
 
 .yuzi-wx-moments-me {
     position: absolute;
     right: 16px;
     bottom: -22px;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 12px;
+}
+
+.yuzi-wx-moments-me .yuzi-wx-avatar,
+.yuzi-wx-moments-me-avatar {
+    inline-size: 64px;
+    block-size: 64px;
+    border-radius: 8px;
+    overflow: hidden;
+    flex: 0 0 auto;
+    border: 2px solid var(--yuzi-wx-surface, #FFFFFF);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+}
+
+.yuzi-wx-moments-me .yuzi-wx-avatar > img,
+.yuzi-wx-moments-me-avatar img,
+.yuzi-wx-moments-me img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    display: block;
 }
 
 .yuzi-wx-moments-me-name {
     color: #FFFFFF;
     font-size: 16.5px;
     font-weight: 600;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.58);
     margin-bottom: 16px;
 }
 

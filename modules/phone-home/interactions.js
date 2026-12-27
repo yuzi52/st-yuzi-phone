@@ -1,4 +1,5 @@
 import { handleDockAction } from './actions.js';
+import { getHomeAppTapTimings, recordLaunchOriginFromElement } from '../phone-core/route-motion.js';
 
 const HOME_GRID_BOUND_FLAG = 'homeGridInteractionsBound';
 const HOME_DOCK_BOUND_FLAG = 'homeDockInteractionsBound';
@@ -34,6 +35,20 @@ function scheduleRuntimeTimeout(runtime, callback, delay) {
     return window.setTimeout(callback, delay);
 }
 
+function triggerIconTapAndNavigate(runtime, itemEl, onNavigate) {
+    const iconEl = itemEl.querySelector('.phone-app-icon');
+    recordLaunchOriginFromElement(iconEl instanceof HTMLElement ? iconEl : itemEl);
+    const { tapClassMs, navDelayMs } = getHomeAppTapTimings();
+    if (iconEl instanceof HTMLElement) {
+        iconEl.classList.add('phone-app-tap');
+        scheduleRuntimeTimeout(runtime, () => iconEl.classList.remove('phone-app-tap'), tapClassMs);
+    }
+    scheduleRuntimeTimeout(runtime, () => {
+        if (isRuntimeDisposed(runtime)) return;
+        onNavigate();
+    }, navDelayMs);
+}
+
 export function requestHomeAppNavigation(route, navigateTo) {
     const safeRoute = String(route ?? '').trim();
     if (!safeRoute || typeof navigateTo !== 'function') return false;
@@ -66,16 +81,10 @@ export function bindHomeGridInteractions(grid, deps = {}) {
         const route = String(appEl.dataset.route || '').trim();
         if (!route) return;
 
-        const icon = appEl.querySelector('.phone-app-icon');
-        if (icon instanceof HTMLElement) {
-            icon.classList.add('phone-app-tap');
-            scheduleRuntimeTimeout(runtime, () => icon.classList.remove('phone-app-tap'), 180);
-        }
-
-        scheduleRuntimeTimeout(runtime, () => {
-            if (isRuntimeDisposed(runtime) || typeof navigateTo !== 'function') return;
+        triggerIconTapAndNavigate(runtime, appEl, () => {
+            if (typeof navigateTo !== 'function') return;
             requestHomeAppNavigation(route, navigateTo);
-        }, 150);
+        });
     }, { passive: true });
 }
 
@@ -122,19 +131,13 @@ export function bindHomeDockInteractions(dock, dockApps, container, deps = {}) {
         const app = dockAppsRef.find((it) => String(it.id) === appId);
         if (!app) return;
 
-        const iconEl = itemEl.querySelector('.phone-app-icon');
-        if (iconEl instanceof HTMLElement) {
-            iconEl.classList.add('phone-app-tap');
-            scheduleRuntimeTimeout(runtime, () => iconEl.classList.remove('phone-app-tap'), 180);
-        }
-        scheduleRuntimeTimeout(runtime, () => {
-            if (isRuntimeDisposed(runtime)) return;
+        triggerIconTapAndNavigate(runtime, itemEl, () => {
             handleDockAction(app, container, {
                 navigateTo,
                 openVisualizerWithStatus,
                 openDatabaseUiWithStatus: openDatabaseEntryWithStatus,
                 runtime,
             });
-        }, 150);
+        });
     }, { passive: true });
 }

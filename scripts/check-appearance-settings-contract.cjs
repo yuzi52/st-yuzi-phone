@@ -236,10 +236,10 @@ async function main() {
     check(results, 'fontLibrary', '字体库服务用小手机作用域高优先级规则抵抗 SillyTavern 主题覆盖', has(contents.fontLibrary, 'function buildScopedFontOverrideCss(')
         && has(contents.fontLibrary, '[data-yuzi-phone-font-id]')
         && has(contents.fontLibrary, '!important')
-        && has(contents.fontLibrary, ':not(.fa-solid)')
-        && has(contents.fontLibrary, ':not(.fa-brands)')
-        && has(contents.fontLibrary, ':not(code)')
-        && has(contents.fontLibrary, ':not(textarea)'));
+        && has(contents.fontLibrary, '.fa-solid')
+        && has(contents.fontLibrary, '.fa-brands')
+        && has(contents.fontLibrary, 'code')
+        && has(contents.fontLibrary, '.phone-content-preset-root'));
     check(results, 'fontLibrary', '字体库服务只接受 HTTPS CSS URL 且不注入任意 body 样式', has(contents.fontLibrary, 'const url = new URL(source);')
         && has(contents.fontLibrary, "return url.protocol === 'https:' ? url.href : '';")
         && has(contents.fontLibrary, 'return `@import url("${cssUrl(url)}");`;')

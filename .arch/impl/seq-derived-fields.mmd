@@ -1,0 +1,64 @@
+sequenceDiagram
+    participant Host as 宿主与生命周期
+    participant Bg as 后台服务调度器
+    participant Service as 派生字段调度器
+    participant DB as 外部表格数据库
+
+    Host->>Bg: 启用后台服务
+    Bg->>Service: 按新代次启动派生服务
+    Service->>DB: 订阅填表开始与表格更新
+    opt 订阅异常、无效退订句柄或代次失效
+        Service->>Service: 解除已有订阅并清空运行状态
+        Bg->>Service: 幂等回滚全部派生服务
+    end
+
+    DB-->>Service: 通知填表开始
+    Service->>Service: 置填表暂停并清空全部定时器
+    DB-->>Service: 发出表格更新通知
+    Service->>Service: 解除暂停、递增版本并启动 600ms 合并防抖
+
+    Service->>DB: 读取表可用性快照与运行条件
+    alt 数据库运行时未就绪
+        Service->>Service: 1000ms 可用性重试（不消耗失败预算）
+    else 运行条件或签名查询失败
+        Service->>Service: 按 1s、2s、5s 有界退避重试
+    else 条件就绪
+        Service->>DB: 查询写前源签名与待更新行数
+        Service->>Service: 源签名变化时重置同源写入预算
+        alt 待更新行数为零
+            Service->>Service: 标记已确认并清理读侧重试
+        else 同源写入已达两次上限
+            Service->>Service: 触发熔断阻断，等待输入或代次变化
+        else 同源预算允许写入
+            Service->>DB: 执行派生 SQL 写入
+            alt 写入失败或写后确认仍有待更新
+                Service->>Service: 累加同源次数（第 1 次后 2s 重试，达 2 次熔断）
+            else 写后源签名已变化
+                Service->>Service: 同轮有界重跑一次
+            else 写后同源且待更新为零
+                Service->>Service: 标记确认完成（不返还同源次数）
+            end
+        end
+    end
+
+    opt 执行期间收到新更新版本
+        Service->>Service: 同轮最多续跑一次或重新防抖
+    end
+
+    Host->>Bg: 触发聊天切换
+    Bg->>Service: 递增代次并停止旧派生服务
+    Bg->>DB: 订阅切聊屏障表格更新
+    DB-->>Bg: 第一段更新（清空中间态，忽略）
+    alt 收到第二段更新（新聊天最终态）
+        DB-->>Bg: 第二段更新到达
+        Bg->>Bg: 退订并等待 250ms 稳定期
+    else 3.5 秒超时未收齐
+        Bg->>Bg: 触发超时兜底恢复
+    end
+    Bg->>Service: 按最新代次重启派生服务
+
+    Host->>Bg: 停用扩展或卸载销毁
+    Bg->>Bg: 递增代次并取消切聊屏障
+    Bg->>Service: 停止派生服务
+    Service->>DB: 解除填表开始与表格更新订阅
+    Service->>Service: 清空四类定时器、签名与写入预算

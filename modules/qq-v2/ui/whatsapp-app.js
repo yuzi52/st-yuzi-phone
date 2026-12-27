@@ -20,11 +20,17 @@ import {
     patchConvPrefs,
 } from '../storage/ux-state-store.js';
 import {
+    deleteSocialPost,
+    getGlobalUxSettings,
     getMessageReactions,
     isMessageBookmarked,
     listBookmarks,
+    listSocialPosts,
     toggleMessageBookmark,
     toggleMessageReaction,
+    toggleSocialPostLike,
+    updateGlobalUxSettings,
+    updateSocialPostImage,
 } from './client-store.js';
 import {
     getPresenceUiForPlatform,
@@ -56,6 +62,7 @@ import {
 import {
     addOrMigratePrivateContact,
     bindBubbleLongPress,
+    captureScrollAnchor,
     copyTextToClipboard,
     createPlatformMediaCache,
     createPlatformSessionController,
@@ -68,11 +75,21 @@ import {
     openPlatformMediaViewer,
     openPlatformStickerSheet,
     openPlatformWorldbookSheet,
+    restoreScrollAnchor,
 } from './platform-chat-core.js';
 import {
     openShowToStoryMultiPicker,
     showChatMessagesToStory,
+    showSocialPostToStory,
 } from './show-to-story.js';
+import {
+    filterActiveSocialFriends,
+    openComposeSocialPostModal,
+    refreshPlatformSocialFeed,
+    syncSocialFeedWorldbookNow,
+} from './social-feed.js';
+
+const generatingStatusPostIds = new Set();
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SELF_ID = '__self__';
@@ -311,12 +328,14 @@ export function createWhatsAppApp({
     const ready = new Promise((res) => { resolveReady = res; });
     const settleReady = (v) => { resolveReady?.(v); resolveReady = null; };
 
-    // Navigation & View State ('chats' | 'calls' | 'settings'; 'updates' & 'communities' are pure inert decor)
+    // Navigation & View State ('updates' | 'calls' | 'chats' | 'settings'; 'communities' is pure inert decor)
     let activeTab = 'chats';
     let activeFilter = 'all'; // 'all' | 'unread' | 'favs' | 'groups'
     let searchQuery = '';
     const pageStack = []; // { type: 'chat' | 'info' | 'starred' | 'profile', conversationId? }
     let lastDepth = 0;
+    let lastSceneKey = '';
+    const sceneScrollTops = new Map();
     let skipNextTransition = false;
     let transitionTimer = null;
     const underlayCache = [];
@@ -328,6 +347,7 @@ export function createWhatsAppApp({
     let activeCallHandle = null;
     let forceScrollBottomConvId = '';
     const streamCleanups = [];
+    const viewedStatusIds = new Set();
     const voiceStateByMsg = new Map(); // msgId -> { showTranscript: bool }
     const drafts = new Map();
     const replyTargetByConv = new Map();
@@ -343,6 +363,10 @@ export function createWhatsAppApp({
     const composerAutoHeight = createComposerAutoHeightController();
 
     const topPage = () => pageStack[pageStack.length - 1] || null;
+    const currentSceneKey = () => {
+        const top = topPage();
+        return top ? `${pageStack.length}:${top.type}:${top.conversationId || ''}` : `tab:${activeTab}`;
+    };
     const isActive = (token) => !disposed && isCurrent() && isVisible() && token === renderEpoch;
     const report = (err) => { try { onError(err); } catch { /* ignore */ } };
 
@@ -1343,7 +1367,7 @@ export function createWhatsAppApp({
     function renderBottomTabBar(unreadTotal) {
         const bar = el('nav', 'yuzi-wa-tabbar', { 'data-phone-bottom-bar': '', 'aria-label': 'WhatsApp 导航' });
         const tabs = [
-            { id: 'updates', label: '动态', icon: WA_ICONS.tabUpdates, inert: true },
+            { id: 'updates', label: '动态', icon: WA_ICONS.tabUpdates, inert: false },
             { id: 'calls', label: '通话', icon: WA_ICONS.tabCalls, inert: false },
             { id: 'communities', label: '社群', icon: WA_ICONS.tabCommunities, inert: true },
             { id: 'chats', label: '对话', icon: WA_ICONS.tabChats, badge: unreadTotal, inert: false },
@@ -1677,6 +1701,443 @@ export function createWhatsAppApp({
 
         paintList();
         frag.append(topBar, titleWrap, searchWrap, filterBar, body, renderBottomTabBar(stateData.unreadTotal));
+        return frag;
+    }
+
+    // ---------- TAB 1: 动态 (Updates / Status Stories) ----------
+    function openStatusStoryViewer({ post, stateData } = {}) {
+        if (!post?.postId) return;
+        closeOverlays();
+        viewedStatusIds.add(post.postId);
+
+        let currentPost = {
+            ...post,
+            likes: Array.isArray(post.likes) ? [...post.likes] : [],
+            comments: Array.isArray(post.comments) ? [...post.comments] : [],
+        };
+        const selfName = asText(stateData?.context?.user?.name) || '我';
+        const selfProfileObj = {
+            formalName: selfName,
+            ...asObject(stateData?.selfProfile),
+            avatarUrl: stateData?.context?.user?.avatar,
+        };
+        const authorEntity = currentPost.isSelf
+            ? selfProfileObj
+            : (asArray(stateData?.conversations).find((c) => c.conversationId === currentPost.conversationId)
+                || asArray(stateData?.allFriends).find((f) => f.conversationId === currentPost.conversationId)
+                || {
+                    conversationId: currentPost.conversationId || '',
+                    title: currentPost.authorName,
+                    formalName: currentPost.authorName,
+                    avatarAssetId: currentPost.authorAvatarAssetId || '',
+                });
+
+        const gradients = [
+            'linear-gradient(155deg, #134E5E 0%, #3E8E7E 55%, #71B280 100%)',
+            'linear-gradient(155deg, #1F1C2C 0%, #5B4B8A 55%, #928DAB 100%)',
+            'linear-gradient(155deg, #0F2027 0%, #2C5364 100%)',
+            'linear-gradient(155deg, #1E3A5F 0%, #3A6073 100%)',
+        ];
+        const overlay = el('div', 'yuzi-wa-story-overlay', {
+            'data-wa-story-viewer': currentPost.postId,
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': `${currentPost.authorName || '动态'} 的动态`,
+        });
+        overlay.style.background = gradients[hashSeed(currentPost.authorName || currentPost.postId) % gradients.length];
+
+        let closeViewer = () => {};
+
+        const prog = el('div', 'yuzi-wa-story-progress');
+        const bar = el('div', 'yuzi-wa-story-bar');
+        bar.append(el('div', 'yuzi-wa-story-bar-fill'));
+        prog.append(bar);
+
+        const head = el('div', 'yuzi-wa-story-head');
+        const meta = el('div', '');
+        meta.style.cssText = 'flex:1;min-width:0;';
+        const nm = el('div', '');
+        nm.style.cssText = 'font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        nm.textContent = currentPost.isSelf ? `${currentPost.authorName || selfName}（我）` : (currentPost.authorName || '好友');
+        const tm = el('div', '');
+        tm.style.cssText = 'font-size:12px;opacity:.82;';
+        tm.textContent = formatListTime(currentPost.storyTime, stateData?.context?.storyTime) || '刚刚';
+        meta.append(nm, tm);
+
+        const closeBtn = btn('', 'yuzi-wa-icon-btn', { 'aria-label': '关闭动态', 'data-wa-story-close': '1' });
+        closeBtn.style.color = '#FFFFFF';
+        closeBtn.append(WA_ICONS.close());
+        closeBtn.addEventListener('click', () => {
+            closeViewer();
+            void render();
+        });
+        head.append(renderAvatar(authorEntity, 'is-nav'), meta, closeBtn);
+
+        const body = el('div', 'yuzi-wa-story-body');
+        if (asText(currentPost.generatedImagePath)) {
+            const pImg = el('img', 'yuzi-ux-post-photo-img', {
+                src: currentPost.generatedImagePath,
+                alt: asText(currentPost.imageDesc) || '动态配图',
+            });
+            pImg.style.maxBlockSize = '260px';
+            pImg.style.maxInlineSize = '100%';
+            pImg.addEventListener('click', () => {
+                const closeMedia = openPlatformMediaViewer({
+                    url: currentPost.generatedImagePath,
+                    title: asText(currentPost.imageDesc) || asText(currentPost.text) || '动态配图',
+                    kind: 'image',
+                    container: root,
+                    fallbackHost: root,
+                    onToast: showToast,
+                });
+                if (typeof closeMedia === 'function') {
+                    trackOverlay(closeMedia, null, { syncTheme: false, blocksGestures: true });
+                }
+            });
+            body.append(pImg);
+            if (asText(currentPost.text)) {
+                const cap = el('div', 'yuzi-wa-story-caption');
+                cap.style.fontSize = '16px';
+                cap.textContent = currentPost.text;
+                body.append(cap);
+            }
+        } else {
+            const cap = el('div', 'yuzi-wa-story-caption');
+            if (asText(currentPost.text)) {
+                const txtLine = el('div', '');
+                txtLine.textContent = asText(currentPost.text);
+                cap.append(txtLine);
+            }
+            if (asText(currentPost.imageDesc)) {
+                const descRow = el('div', 'yuzi-wa-story-desc-row');
+                const descIco = el('span', 'yuzi-wa-story-desc-ico', { 'aria-hidden': 'true' });
+                descIco.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6-3-3-4 4"/></svg>';
+                const descTxt = el('span', '');
+                descTxt.textContent = asText(currentPost.imageDesc);
+                descRow.append(descIco, descTxt);
+                cap.append(descRow);
+            }
+            if (!cap.childNodes.length) {
+                cap.textContent = '（无文字动态）';
+            }
+            body.append(cap);
+        }
+
+        if (asText(currentPost.location)) {
+            const loc = el('div', 'yuzi-wa-story-loc-tag');
+            loc.textContent = `📍 ${asText(currentPost.location)}`;
+            body.append(loc);
+        }
+
+        if (
+            asText(currentPost.imageDesc)
+            && imageGenController.isEnabled()
+            && typeof facade?.intent?.generateSocialPostImage === 'function'
+        ) {
+            const postId = currentPost.postId;
+            const genBtn = buildImageGenButton({
+                hasImage: Boolean(asText(currentPost.generatedImagePath)),
+                loading: generatingStatusPostIds.has(postId),
+                label: asText(currentPost.generatedImagePath) ? '🔄 重新生成配图' : '✨ 生成动态配图',
+                attrs: { 'data-wa-status-imggen': postId },
+                onClick: async () => {
+                    if (generatingStatusPostIds.has(postId)) return;
+                    generatingStatusPostIds.add(postId);
+                    genBtn.disabled = true;
+                    genBtn.classList.add('is-loading');
+                    genBtn.textContent = '⏳ 生成中…';
+                    try {
+                        const res = await facade.intent.generateSocialPostImage({
+                            postId,
+                            authorName: currentPost.authorName,
+                            isSelf: currentPost.isSelf === true,
+                            description: currentPost.imageDesc,
+                        });
+                        const path = asText(res?.result?.path || res?.path);
+                        if (!res?.ok || !path) {
+                            showToast(res?.error?.message || '动态配图生成失败', true);
+                            return;
+                        }
+                        const latestPost = listSocialPosts(activeScopeId, WHATSAPP_PLATFORM_ID)
+                            .find((p) => p.postId === postId);
+                        if (asText(latestPost?.generatedImagePath) !== path) {
+                            updateSocialPostImage(activeScopeId, postId, path);
+                        }
+                        currentPost = { ...currentPost, generatedImagePath: path };
+                        showToast('动态配图生成完成');
+                        openStatusStoryViewer({ post: currentPost, stateData });
+                        scheduleRender();
+                    } catch (err) {
+                        showToast(err?.message || '动态配图生成失败', true);
+                    } finally {
+                        generatingStatusPostIds.delete(postId);
+                        if (genBtn.isConnected) {
+                            genBtn.disabled = false;
+                            genBtn.classList.remove('is-loading');
+                            genBtn.textContent = asText(currentPost.generatedImagePath) ? '🔄 重新生成配图' : '✨ 生成动态配图';
+                        }
+                    }
+                },
+            });
+            body.append(genBtn);
+        }
+
+        // Action strip: Like / Show to Story / Delete (self)
+        const actionStrip = el('div', 'yuzi-wa-story-actions');
+
+        const makeStoryActBtn = (label, attrs = {}, danger = false) => (
+            btn(label, `yuzi-wa-story-act-btn${danger ? ' is-danger' : ''}`, attrs)
+        );
+
+        const likeBtn = makeStoryActBtn('', { 'data-wa-story-like': currentPost.postId });
+        const syncLikeBtn = () => {
+            const likes = asArray(currentPost.likes);
+            const liked = likes.includes(selfName) || likes.includes('我');
+            likeBtn.textContent = liked
+                ? `♥ 已赞${likes.length ? ` (${likes.length})` : ''}`
+                : `♡ 赞${likes.length ? ` (${likes.length})` : ''}`;
+        };
+        syncLikeBtn();
+        likeBtn.addEventListener('click', async () => {
+            likeBtn.disabled = true;
+            try {
+                const toggled = toggleSocialPostLike(activeScopeId, currentPost.postId, selfName, ['我']);
+                if (toggled?.post && Array.isArray(toggled.post.likes)) {
+                    currentPost = { ...currentPost, likes: [...toggled.post.likes] };
+                } else {
+                    const refreshed = listSocialPosts(activeScopeId, WHATSAPP_PLATFORM_ID)
+                        .find((p) => p.postId === currentPost.postId);
+                    if (refreshed) currentPost = refreshed;
+                }
+                syncLikeBtn();
+                await syncSocialFeedWorldbookNow(activeScopeId, facade);
+                scheduleRender();
+            } finally {
+                if (likeBtn.isConnected) likeBtn.disabled = false;
+            }
+        });
+
+        const showStoryBtn = makeStoryActBtn('👁 给正文看', { 'data-wa-story-show': currentPost.postId });
+        showStoryBtn.addEventListener('click', () => {
+            void showSocialPostToStory({ platform: WHATSAPP_PLATFORM_ID, post: currentPost, onToast: showToast });
+        });
+
+        actionStrip.append(likeBtn, showStoryBtn);
+        if (currentPost.isSelf) {
+            const delBtn = makeStoryActBtn('删除', { 'data-wa-story-delete': currentPost.postId }, true);
+            delBtn.addEventListener('click', async () => {
+                deleteSocialPost(activeScopeId, currentPost.postId);
+                await syncSocialFeedWorldbookNow(activeScopeId, facade);
+                closeViewer();
+                showToast('已删除动态');
+                await render();
+            });
+            actionStrip.append(delBtn);
+        }
+
+        overlay.append(prog, head, body, actionStrip);
+
+        if (!currentPost.isSelf && asText(currentPost.conversationId)) {
+            const replyBar = el('div', 'yuzi-wa-story-reply-bar');
+            const replyInput = el('input', 'yuzi-wa-story-reply-input', {
+                type: 'text',
+                placeholder: `回复 ${currentPost.authorName || '对方'} 的动态…`,
+                'data-wa-story-reply-input': '1',
+            });
+            const sendBtn = btn('', 'yuzi-wa-send-circle', {
+                'aria-label': '发送动态回复',
+                'data-wa-story-reply-send': '1',
+            });
+            sendBtn.append(WA_ICONS.sendPlane());
+            let sending = false;
+            const sendStoryReply = async () => {
+                if (sending) return;
+                const replyText = asText(replyInput.value);
+                if (!replyText) return;
+                sending = true;
+                sendBtn.disabled = true;
+                replyInput.disabled = true;
+                try {
+                    const snippet = asText(currentPost.text).slice(0, 28)
+                        || asText(currentPost.imageDesc).slice(0, 28)
+                        || '动态';
+                    const res = await session.sendText(
+                        currentPost.conversationId,
+                        `回复你的动态「${snippet}」：${replyText}`,
+                        { isGroup: false },
+                    );
+                    if (!res?.ok) {
+                        showToast(res?.error?.message || '回复动态失败', true);
+                        sending = false;
+                        if (sendBtn.isConnected) sendBtn.disabled = false;
+                        if (replyInput.isConnected) replyInput.disabled = false;
+                        return;
+                    }
+                    closeViewer();
+                    showToast('已回复动态');
+                    await render();
+                } catch (err) {
+                    sending = false;
+                    if (sendBtn.isConnected) sendBtn.disabled = false;
+                    if (replyInput.isConnected) replyInput.disabled = false;
+                    report(err);
+                }
+            };
+            sendBtn.addEventListener('click', () => { void sendStoryReply(); });
+            replyInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void sendStoryReply();
+                }
+            });
+            replyBar.append(replyInput, sendBtn);
+            overlay.append(replyBar);
+        }
+
+        closeViewer = mountWaOverlay(overlay, { statusBarTone: 'light', closeOnEscape: true });
+    }
+
+    function renderUpdatesTab(stateData) {
+        const frag = document.createDocumentFragment();
+        const topBar = el('div', 'yuzi-wa-top-bar');
+        topBar.append(el('div'), el('div'));
+        const titleWrap = el('div', 'yuzi-wa-large-title-wrap');
+        const h1 = el('h1', 'yuzi-wa-large-title');
+        h1.textContent = '动态';
+        titleWrap.append(h1);
+
+        const body = createScrollBody(false);
+        const ux = getGlobalUxSettings();
+        const selfName = asText(stateData.context.user?.name) || '我';
+        const selfProfileObj = {
+            formalName: selfName,
+            ...stateData.selfProfile,
+            avatarUrl: stateData.context.user?.avatar,
+        };
+        const activeFriends = filterActiveSocialFriends(stateData.conversations, WHATSAPP_PLATFORM_ID);
+
+        if (!ux.socialFeedEnabled) {
+            const off = el('div', 'yuzi-ux-feed-disabled', { 'data-wa-feed-disabled': '1' });
+            const p = el('p', '');
+            p.textContent = '社交动态默认关闭（0 token 消耗），开启后可刷好友动态或发布你的 WhatsApp 动态。';
+            const en = btn('开启社交动态', 'yuzi-ux-btn is-primary', { 'data-ux-enable-feed': '1' });
+            en.addEventListener('click', async () => {
+                en.disabled = true;
+                updateGlobalUxSettings({ socialFeedEnabled: true });
+                await syncSocialFeedWorldbookNow(activeScopeId, facade);
+                await render();
+            });
+            off.append(p, en);
+            body.append(off);
+            frag.append(topBar, titleWrap, body, renderBottomTabBar(stateData.unreadTotal));
+            return frag;
+        }
+
+        // 「我的动态」 row (real self avatar via mediaCache, green ring, + badge)
+        const myRow = btn('', 'yuzi-wa-status-row', { 'data-wa-my-status': '1' });
+        const myRing = el('span', 'yuzi-wa-status-ring');
+        myRing.append(renderAvatar(selfProfileObj, 'is-status'));
+        const addBadge = el('span', 'yuzi-wa-status-add-badge');
+        addBadge.textContent = '+';
+        myRing.append(addBadge);
+        const myCopy = el('div', 'yuzi-wa-chat-row-body');
+        const myNm = el('div', 'yuzi-wa-chat-row-name');
+        myNm.textContent = '我的动态';
+        const mySub = el('div', 'yuzi-wa-chat-row-preview');
+        mySub.textContent = '点击发布新的 WhatsApp 动态';
+        myCopy.append(myNm, mySub);
+        myRow.append(myRing, myCopy);
+        myRow.addEventListener('click', () => openComposeSocialPostModal({
+            hostEl: root,
+            scopeId: activeScopeId,
+            platform: WHATSAPP_PLATFORM_ID,
+            selfName,
+            selfProfile: selfProfileObj,
+            friends: activeFriends,
+            facade,
+            storyTime: stateData.context.storyTime,
+            onToast: showToast,
+            onPublished: () => { void render(); },
+        }));
+        body.append(myRow);
+
+        const tools = el('div', 'yuzi-ux-feed-toolbar');
+        tools.style.padding = '8px 16px 6px';
+        const refBtn = btn('↻ 刷新好友动态', 'yuzi-ux-chip-btn', { 'data-wa-status-refresh': '1' });
+        refBtn.addEventListener('click', async () => {
+            if (refBtn.disabled) return;
+            refBtn.disabled = true;
+            refBtn.textContent = '刷新中…';
+            try {
+                const res = await refreshPlatformSocialFeed({
+                    scopeId: activeScopeId,
+                    platform: WHATSAPP_PLATFORM_ID,
+                    friends: activeFriends,
+                    facade,
+                    storyTime: stateData.context.storyTime,
+                });
+                if (!res?.ok) {
+                    showToast(res?.error || res?.message || '刷新失败', true);
+                } else {
+                    const count = asArray(res.posts).length;
+                    showToast(count > 0 ? `已刷新 ${count} 条好友动态` : '刷新完成');
+                }
+                await render();
+            } catch (err) {
+                report(err);
+            } finally {
+                if (refBtn.isConnected) {
+                    refBtn.disabled = false;
+                    refBtn.textContent = '↻ 刷新好友动态';
+                }
+            }
+        });
+        const cfgBtn = btn('⚙ 同步设置', 'yuzi-ux-chip-btn', { 'data-wa-status-settings': '1' });
+        cfgBtn.addEventListener('click', () => openSettingsEntry('comm_worldbook', { returnOnBack: true }));
+        tools.append(refBtn, cfgBtn);
+        body.append(tools);
+
+        const realPosts = listSocialPosts(activeScopeId, WHATSAPP_PLATFORM_ID);
+        if (realPosts.length) {
+            const sub = el('div', 'yuzi-wa-section-sub');
+            sub.style.marginTop = '8px';
+            sub.textContent = '最近更新';
+            body.append(sub);
+
+            realPosts.forEach((post) => {
+                const matched = post.isSelf
+                    ? selfProfileObj
+                    : (stateData.conversations.find((c) => c.conversationId === post.conversationId)
+                        || stateData.allFriends.find((f) => f.conversationId === post.conversationId)
+                        || {
+                            conversationId: post.conversationId || '',
+                            title: post.authorName,
+                            formalName: post.authorName,
+                            avatarAssetId: post.authorAvatarAssetId || '',
+                        });
+                const row = btn('', 'yuzi-wa-status-row', { 'data-wa-status-item': post.postId });
+                const ring = el('span', `yuzi-wa-status-ring${viewedStatusIds.has(post.postId) ? ' is-viewed' : ''}`);
+                ring.append(renderAvatar(matched, 'is-status'));
+                const cp = el('div', 'yuzi-wa-chat-row-body');
+                const nm = el('div', 'yuzi-wa-chat-row-name');
+                nm.textContent = post.isSelf ? `${post.authorName || selfName}（我）` : post.authorName;
+                const sb = el('div', 'yuzi-wa-chat-row-preview');
+                const timeStr = formatListTime(post.storyTime, stateData.context.storyTime);
+                const snippet = asText(post.text).slice(0, 36)
+                    || (asText(post.imageDesc) ? `[配图] ${asText(post.imageDesc).slice(0, 28)}` : '点击查看动态');
+                sb.textContent = timeStr ? `${timeStr} · ${snippet}` : snippet;
+                cp.append(nm, sb);
+                row.append(ring, cp);
+                row.addEventListener('click', () => openStatusStoryViewer({ post, stateData }));
+                body.append(row);
+            });
+        } else {
+            const empty = el('div', 'yuzi-wa-empty', { 'data-wa-status-empty': '1' });
+            empty.textContent = '暂无好友动态，点上方「刷新好友动态」或发布你的动态';
+            body.append(empty);
+        }
+
+        frag.append(topBar, titleWrap, body, renderBottomTabBar(stateData.unreadTotal));
         return frag;
     }
 
@@ -3351,6 +3812,7 @@ export function createWhatsAppApp({
             else if (current?.type === 'info') content = renderInfoPage(current, stateData);
             else if (current?.type === 'profile') content = renderSelfProfilePage(stateData);
             else if (current?.type === 'starred') content = await renderStarredPage();
+            else if (activeTab === 'updates') content = renderUpdatesTab(stateData);
             else if (activeTab === 'calls') content = renderCallsTab(stateData);
             else if (activeTab === 'settings') content = renderSettingsTab(stateData);
             else content = renderChatsTab(stateData);
@@ -3358,6 +3820,7 @@ export function createWhatsAppApp({
             if (!isActive(token)) return;
 
             const nextDepth = pageStack.length;
+            const nextKey = currentSceneKey();
             const mode = skipNextTransition
                 ? 'none'
                 : nextDepth > lastDepth
@@ -3368,6 +3831,16 @@ export function createWhatsAppApp({
             skipNextTransition = false;
 
             const prevScene = viewport.querySelector('.yuzi-wa-scene:last-of-type');
+            let sameSceneBodyAnchor = null;
+            if (prevScene && lastSceneKey) {
+                const prevBody = prevScene.querySelector('.yuzi-wa-body');
+                if (prevBody) {
+                    sceneScrollTops.set(lastSceneKey, prevBody.scrollTop);
+                    if (mode === 'none' && nextKey === lastSceneKey) {
+                        sameSceneBodyAnchor = captureScrollAnchor(prevBody);
+                    }
+                }
+            }
             const nextScene = el('div', 'yuzi-wa-scene');
             nextScene.append(content);
 
@@ -3396,7 +3869,7 @@ export function createWhatsAppApp({
 
             lastDepth = nextDepth;
 
-            // Scroll & focus restoration for chat stream / search
+            // Scroll & focus restoration for chat stream / non-chat body / search
             if (current?.type === 'chat') {
                 const nextStream = nextScene.querySelector('[data-wa-stream]');
                 const nextInput = nextScene.querySelector('[data-wa-input="1"]');
@@ -3416,15 +3889,26 @@ export function createWhatsAppApp({
                         }
                     }
                 });
-            } else if (focusedSearch && !hasActiveOverlay()) {
-                const nextSearch = nextScene.querySelector('.yuzi-wa-search-input');
-                if (nextSearch) {
-                    nextSearch.focus({ preventScroll: true });
-                    if (typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
-                        try { nextSearch.setSelectionRange(selectionStart, selectionEnd); } catch { /* ignore */ }
+            } else {
+                const nextBody = nextScene.querySelector('.yuzi-wa-body');
+                if (nextBody) {
+                    if (mode === 'none' && nextKey === lastSceneKey && sameSceneBodyAnchor) {
+                        restoreScrollAnchor(nextBody, sameSceneBodyAnchor);
+                    } else if ((mode === 'pop' || nextKey === lastSceneKey) && sceneScrollTops.has(nextKey)) {
+                        nextBody.scrollTop = sceneScrollTops.get(nextKey);
+                    }
+                }
+                if (focusedSearch && !hasActiveOverlay()) {
+                    const nextSearch = nextScene.querySelector('.yuzi-wa-search-input');
+                    if (nextSearch) {
+                        nextSearch.focus({ preventScroll: true });
+                        if (typeof selectionStart === 'number' && typeof selectionEnd === 'number') {
+                            try { nextSearch.setSelectionRange(selectionStart, selectionEnd); } catch { /* ignore */ }
+                        }
                     }
                 }
             }
+            lastSceneKey = nextKey;
 
             settleReady(true);
         } catch (error) {

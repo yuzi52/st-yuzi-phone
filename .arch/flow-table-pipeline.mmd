@@ -1,0 +1,86 @@
+flowchart TD
+    subgraph ReadDispatch["表格读取与统一导航目录分流"]
+        ReadSnapshot["读取数据库表格快照"]
+        BuildCatalog["按序号构建统一导航目录"]
+        RouteCheck{"允许尝试工坊预设？"}
+        TryPreset{"命中有效内容预设？"}
+        RenderPreset["渲染工坊内容预设"]
+        CatalogKind{"目录判定展示类型"}
+        RenderTheater["渲染小剧场场景视图"]
+        RenderGeneric["渲染通用表格列表与详情"]
+        EditRawBridge["编辑原表直达通用表格"]
+        CycleSwitch["同级跨表循环替换当前路由"]
+        CommitGuard["校验渲染令牌并同帧提交"]
+
+        ReadSnapshot --> BuildCatalog
+        BuildCatalog --> RouteCheck
+        RouteCheck -->|"物理表正常入口"| TryPreset
+        RouteCheck -->|"编辑原表或兼容入口"| CatalogKind
+        TryPreset -->|"命中"| RenderPreset
+        TryPreset -->|"未命中或失败"| CatalogKind
+        CatalogKind -->|"小剧场场景"| RenderTheater
+        CatalogKind -->|"通用表格"| RenderGeneric
+        RenderTheater -->|"编辑原表"| EditRawBridge
+        EditRawBridge --> RenderGeneric
+        RenderTheater -->|"切上一张或下一张"| CycleSwitch
+        RenderGeneric -->|"切上一张或下一张"| CycleSwitch
+        RenderPreset --> CommitGuard
+        RenderTheater --> CommitGuard
+        RenderGeneric --> CommitGuard
+    end
+
+    subgraph WriteQueue["行级写入排队与落库"]
+        MutationReq["发起行增改删或单元格更新"]
+        SerialQueue["进入全局串行写入队列"]
+        ValidityGuard{"页面与聊天仍有效？"}
+        CancelWrite["取消过期写入"]
+        WriteKind{"写入操作类型"}
+        RowWrite["执行单行增改或单元格写入"]
+        SqlReady{"满足批量 SQL 删除条件？"}
+        SqlBatchDelete["执行批量 SQL 删除"]
+        ChangesMatch{"影响行数等于请求数？"}
+        ReconcileRowIds["按行主键对账确认结果"]
+        LegacyLoopDelete["倒序逐行删除循环"]
+        WaitSettlement["等待数据库提交落定与通知"]
+
+        MutationReq --> SerialQueue
+        SerialQueue --> ValidityGuard
+        ValidityGuard -->|"已失效"| CancelWrite
+        ValidityGuard -->|"有效"| WriteKind
+        WriteKind -->|"单行增改"| RowWrite
+        WriteKind -->|"批量删除"| SqlReady
+        SqlReady -->|"是"| SqlBatchDelete
+        SqlReady -->|"否"| LegacyLoopDelete
+        SqlBatchDelete --> ChangesMatch
+        ChangesMatch -->|"是"| WaitSettlement
+        ChangesMatch -->|"否，跳过逐行回退"| ReconcileRowIds
+        ReconcileRowIds --> WaitSettlement
+        RowWrite --> WaitSettlement
+        LegacyLoopDelete --> WaitSettlement
+    end
+
+    subgraph ReviewBypass["审核与宿主旁路展示"]
+        DbNotify["数据库发出表格更新通知"]
+        DerivedTrigger["触发派生字段后台调度"]
+        ReviewService["本楼表格更新审核服务"]
+        CheckChangedSnap{"变更表权威快照完整？"}
+        HoldPending["保留待处理数据暂不发布"]
+        PublishReview["写入审核状态并发布结果通道"]
+        PhoneReviewJump["手机审核页跳转目标表或行"]
+        BottomViz["底部可视化面板刷新与编辑"]
+        OverlayCoord["全屏浮层调度弹幕与弹窗"]
+
+        DbNotify --> DerivedTrigger
+        DbNotify --> ReviewService
+        DbNotify --> BottomViz
+        ReviewService --> CheckChangedSnap
+        CheckChangedSnap -->|"不完整"| HoldPending
+        CheckChangedSnap -->|"完整"| PublishReview
+        PublishReview --> PhoneReviewJump
+        PublishReview --> BottomViz
+        PublishReview --> OverlayCoord
+    end
+
+    WaitSettlement -->|"数据库统一发通知"| DbNotify
+
+    click DerivedTrigger href "./impl/seq-derived-fields.mmd" "下钻派生字段后台调度时序"

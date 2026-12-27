@@ -79,6 +79,8 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         const width = document.documentElement.clientWidth || innerWidth;
         const shellRect = edge ? null : document.querySelector('#sheld')?.getBoundingClientRect();
         const chatRect = edge ? null : chat.getBoundingClientRect();
+        const composerTop = edge ? 0 : (document.querySelector('#form_sheld')?.getBoundingClientRect().top || chatRect.bottom);
+        const rootBottom = (edge || isFlow) ? 0 : root.getBoundingClientRect().bottom;
         const rect = shellRect ?? chatRect;
         const area = resolveRegion(layoutConfig, shellRect);
         const regionChanged = panel.dataset.region && panel.dataset.region !== area;
@@ -98,14 +100,13 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
             box(dock, left ? 0 : width - rail, top, rail, h);
             box(panel, left ? rail : 8, top, width - rail - 8, h);
         } else {
-            const composerTop = document.querySelector('#form_sheld')?.getBoundingClientRect().top || chatRect.bottom;
             const base = Math.min(bottom, composerTop, chatRect.bottom);
             if (!isFlow) {
                 set(dock, 'left', `${rect.left}px`); set(dock, 'width', `${rect.width}px`);
                 // root 的 inset:0 覆盖实际 fixed 定位参照；宿主 html 有 transform 时不能假定底边是 innerHeight。
-                set(dock, 'top', 'auto'); set(dock, 'bottom', `${root.getBoundingClientRect().bottom - base + 4}px`); set(dock, 'height', 'auto');
+                set(dock, 'top', 'auto'); set(dock, 'bottom', `${rootBottom - base + 4}px`); set(dock, 'height', 'auto');
             }
-            const dockRect = dock.getBoundingClientRect();
+            const dockRect = (!isFlow || !panel.hidden) ? dock.getBoundingClientRect() : null;
             // 固定导航只给自身留空间；面板开关和调高不改变它。
             if (!isFlow) set(anchor, 'height', `${dockRect.height + 8}px`);
             if (area === 'side') {
@@ -147,9 +148,10 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
     for (const node of [dock, document.querySelector('#sheld'), document.querySelector('#chat'), document.querySelector('#form_sheld')]) if (node) resize.observe(node);
     scope.registerCleanup(() => { releaseScroll?.(); resize.disconnect(); });
     const observer = new MutationObserver(schedule);
-    for (const node of document.querySelectorAll('#chat, #sheld')) observer.observe(node, { childList: true });
-    const sheld = document.querySelector('#sheld');
-    if (sheld) observer.observe(sheld, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    const chatNode = document.querySelector('#chat');
+    const sheldNode = document.querySelector('#sheld');
+    if (chatNode) observer.observe(chatNode, { childList: true });
+    if (sheldNode) observer.observe(sheldNode, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
     scope.registerCleanup(() => observer.disconnect());
     const drawers = new MutationObserver(records => {
         if (records.some(record => record.target.classList.contains('openDrawer'))) close();
@@ -166,8 +168,10 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
     });
     scope.addEventListener(panel, 'pointermove', event => {
         if (!drag) return;
-        config = { ...config, height: Math.max(25, Math.min(85, Math.round(drag.height + (drag.y - event.clientY) / innerHeight * 100))) };
-        measure();
+        const nextHeight = Math.max(25, Math.min(85, Math.round(drag.height + (drag.y - event.clientY) / innerHeight * 100)));
+        if (nextHeight === config.height) return;
+        config = { ...config, height: nextHeight };
+        schedule();
     });
     const release = () => {
         scope.clearTimeout(hold); hold = null;

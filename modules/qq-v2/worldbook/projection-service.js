@@ -14,8 +14,11 @@ import {
 } from './live-status-worldbook.js';
 
 const MARKER_KEY = 'yuziPhoneQQV2';
-const LIVE_STATUS_MARKER_CONVERSATION_ID = '__live_status__';
 const COMMENT_PREFIX = 'YuziQQ｜';
+const LIVE_STATUS_MARKER_CONVERSATION_ID = '__live_status__';
+const LIVE_STATUS_COMMENT = `${COMMENT_PREFIX}手机实时状态与防全知`;
+const SOCIAL_FEED_MARKER_CONVERSATION_ID = '__social_feed__';
+const SOCIAL_FEED_COMMENT = `${COMMENT_PREFIX}社交动态`;
 const SELF_ID = '__self__';
 const DEFAULT_WORLDBOOK_INJECTION_COUNT = 30;
 
@@ -278,12 +281,47 @@ function restoreOwnedEntries(book, scopeId, snapshot, conversationId = '') {
     }
 }
 
-function restoreConversationEntries(book, scopeId, conversationIds, snapshot) {
+function isLiveStatusEntry(entry) {
+    return entry?.extensions?.[MARKER_KEY]?.conversationId === LIVE_STATUS_MARKER_CONVERSATION_ID
+        || asText(entry?.comment) === LIVE_STATUS_COMMENT;
+}
+
+function isSocialFeedEntry(entry) {
+    return entry?.extensions?.[MARKER_KEY]?.conversationId === SOCIAL_FEED_MARKER_CONVERSATION_ID
+        || asText(entry?.comment) === SOCIAL_FEED_COMMENT;
+}
+
+function isAuxProjectionEntryForScope(entry, scopeId) {
+    if (!isLiveStatusEntry(entry) && !isSocialFeedEntry(entry)) return false;
+    const markerScopeId = asText(entry?.extensions?.[MARKER_KEY]?.scopeId, 512);
+    const normalizedScopeId = asText(scopeId, 512);
+    return !markerScopeId || !normalizedScopeId || markerScopeId === normalizedScopeId;
+}
+
+function auxProjectionEntriesForScope(book, scopeId) {
+    return Object.entries(ensureEntries(book)).filter(([, entry]) => (
+        isAuxProjectionEntryForScope(entry, scopeId)
+    ));
+}
+
+function removeAuxProjectionEntriesForScope(book, scopeId) {
+    const entries = ensureEntries(book);
+    let removed = false;
+    for (const [key] of auxProjectionEntriesForScope(book, scopeId)) {
+        delete entries[key];
+        removed = true;
+    }
+    return removed;
+}
+
+function restoreConversationEntries(book, scopeId, conversationIds, snapshot, { includeAux = false } = {}) {
     const ids = conversationIds instanceof Set ? conversationIds : new Set(conversationIds);
     removeEntriesForConversations(book, scopeId, ids);
+    if (includeAux) removeAuxProjectionEntriesForScope(book, scopeId);
     const entries = ensureEntries(book);
     for (const [key, entry] of snapshot) {
-        const replaceable = ids.has(currentProjectionConversationId(entries[key]));
+        const replaceable = ids.has(currentProjectionConversationId(entries[key]))
+            || (includeAux && isAuxProjectionEntryForScope(entries[key], scopeId));
         if (entries[key] && !replaceable) {
             throw new Error(t`QQ 世界书条目 ${key} 已被占用`);
         }
@@ -614,11 +652,12 @@ export function createQQV2WorldbookProjectionService(options = {}) {
         scopeId,
         conversationId = '',
         conversationIds = null,
+        includeAux = false,
         allowInactiveScope = false,
         scopeSession = null,
     }) => {
         const current = await loadBook(name, scopeId, allowInactiveScope, scopeSession);
-        if (conversationIds) restoreConversationEntries(current, scopeId, conversationIds, entries);
+        if (conversationIds) restoreConversationEntries(current, scopeId, conversationIds, entries, { includeAux });
         else restoreOwnedEntries(current, scopeId, entries, conversationId);
         await saveBook(name, current, scopeId, allowInactiveScope, scopeSession);
     };
@@ -783,13 +822,17 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             for (const name of names) {
                 const book = await loadOptionalBook(name, scopeId, allowInactiveScope, scopeSession);
                 if (!book) continue;
-                const entries = ownedEntriesForConversations(book, scopeId, conversationIds)
+                const convEntries = ownedEntriesForConversations(book, scopeId, conversationIds)
                     .map(([key, entry]) => [key, clone(entry)]);
-                assertNoDuplicateProjectionEntries(entries);
-                loadedBooks.push({ name, book, entries });
+                assertNoDuplicateProjectionEntries(convEntries);
+                const auxEntries = auxProjectionEntriesForScope(book, scopeId)
+                    .map(([key, entry]) => [key, clone(entry)]);
+                loadedBooks.push({ name, book, entries: [...convEntries, ...auxEntries] });
             }
             for (const { name, book, entries } of loadedBooks) {
-                if (removeEntriesForConversations(book, scopeId, conversationIds)) {
+                const removedConv = removeEntriesForConversations(book, scopeId, conversationIds);
+                const removedAux = removeAuxProjectionEntriesForScope(book, scopeId);
+                if (removedConv || removedAux) {
                     snapshots.push({ name, entries });
                     await saveBook(name, book, scopeId, allowInactiveScope, scopeSession);
                 }
@@ -812,7 +855,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 rollback: async () => {
                     try {
                         for (const snapshot of snapshots) {
-                            await restoreBook({ ...snapshot, scopeId, conversationIds, allowInactiveScope, scopeSession });
+                            await restoreBook({ ...snapshot, scopeId, conversationIds, includeAux: true, allowInactiveScope, scopeSession });
                         }
                         for (const [conversationId, projection] of previous) {
                             await runScoped(
@@ -870,13 +913,17 @@ export function createQQV2WorldbookProjectionService(options = {}) {
         }
         const oldBook = await loadBook(oldName, scopeId, false, scopeSession);
         const newBook = await loadBook(newName, scopeId, false, scopeSession);
-        const oldSnapshot = ownedEntriesForConversations(oldBook, scopeId, conversationIds)
+        const oldConvEntries = ownedEntriesForConversations(oldBook, scopeId, conversationIds);
+        const newConvEntries = ownedEntriesForConversations(newBook, scopeId, conversationIds);
+        const oldAuxEntries = auxProjectionEntriesForScope(oldBook, scopeId);
+        const newAuxEntries = auxProjectionEntriesForScope(newBook, scopeId);
+        const oldSnapshot = [...oldConvEntries, ...oldAuxEntries]
             .map(([key, entry]) => [key, clone(entry)]);
-        const newSnapshot = ownedEntriesForConversations(newBook, scopeId, conversationIds)
+        const newSnapshot = [...newConvEntries, ...newAuxEntries]
             .map(([key, entry]) => [key, clone(entry)]);
         try {
-            assertNoDuplicateProjectionEntries(oldSnapshot);
-            assertNoDuplicateProjectionEntries(newSnapshot);
+            assertNoDuplicateProjectionEntries(oldConvEntries);
+            assertNoDuplicateProjectionEntries(newConvEntries);
         } catch (error) {
             for (const conversation of conversations) {
                 await setPending(
@@ -894,6 +941,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
         ]));
         const states = new Map();
         removeEntriesForConversations(newBook, scopeId, conversationIds);
+        removeAuxProjectionEntriesForScope(newBook, scopeId);
         for (const data of dataList) {
             data.settings = clone(next);
             if (!data.conversation.injection.enabled) {
@@ -907,6 +955,26 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 entryUid: entry?.uid ?? null,
             });
         }
+        const migratedAuxKinds = new Set();
+        const migratedDepth = Number.isFinite(Number(next?.depth)) ? Math.max(0, Math.trunc(Number(next.depth))) : 4;
+        for (const [, auxEntry] of oldAuxEntries) {
+            const auxKind = isSocialFeedEntry(auxEntry)
+                ? SOCIAL_FEED_MARKER_CONVERSATION_ID
+                : (isLiveStatusEntry(auxEntry) ? LIVE_STATUS_MARKER_CONVERSATION_ID : '');
+            if (!auxKind || migratedAuxKinds.has(auxKind)) continue;
+            migratedAuxKinds.add(auxKind);
+            const targetEntries = ensureEntries(newBook);
+            const uid = nextUid(targetEntries);
+            targetEntries[String(uid)] = {
+                ...clone(auxEntry),
+                uid,
+                ...qqV2WorldbookPlacement(migratedDepth),
+                extensions: {
+                    ...(auxEntry?.extensions || {}),
+                    [MARKER_KEY]: markerFor(scopeId, auxKind),
+                },
+            };
+        }
 
         let newWriteStarted = false;
         let oldWriteStarted = false;
@@ -914,7 +982,9 @@ export function createQQV2WorldbookProjectionService(options = {}) {
         try {
             newWriteStarted = true;
             await saveBook(newName, newBook, scopeId, false, scopeSession);
-            if (removeEntriesForConversations(oldBook, scopeId, conversationIds)) {
+            const removedOldConv = removeEntriesForConversations(oldBook, scopeId, conversationIds);
+            const removedOldAux = removeAuxProjectionEntriesForScope(oldBook, scopeId);
+            if (removedOldConv || removedOldAux) {
                 oldWriteStarted = true;
                 await saveBook(oldName, oldBook, scopeId, false, scopeSession);
             }
@@ -948,12 +1018,12 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             };
             if (oldWriteStarted) {
                 await rollbackStep(() => restoreBook({
-                    name: oldName, entries: oldSnapshot, scopeId, conversationIds, scopeSession,
+                    name: oldName, entries: oldSnapshot, scopeId, conversationIds, includeAux: true, scopeSession,
                 }));
             }
             if (newWriteStarted) {
                 await rollbackStep(() => restoreBook({
-                    name: newName, entries: newSnapshot, scopeId, conversationIds, scopeSession,
+                    name: newName, entries: newSnapshot, scopeId, conversationIds, includeAux: true, scopeSession,
                 }));
             }
             if (settingsWriteStarted) {
@@ -1114,10 +1184,6 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
             if (!book) return { status: 'skipped' };
             if (!book.entries || typeof book.entries !== 'object') book.entries = {};
-            const isLiveStatusEntry = (entry) => (
-                entry?.extensions?.[MARKER_KEY]?.conversationId === LIVE_STATUS_MARKER_CONVERSATION_ID
-                || asText(entry?.comment) === `${COMMENT_PREFIX}手机实时状态与防全知`
-            );
             const existing = Object.entries(book.entries).filter(([, entry]) => isLiveStatusEntry(entry));
             const trimmed = asText(content, 12000);
             if (!enabled || !trimmed) {
@@ -1129,7 +1195,8 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 return { status: 'removed' };
             }
             const firstEntry = existing[0]?.[1] || null;
-            const uid = firstEntry ? Number(firstEntry.uid) : nextUid(book.entries);
+            const parsedUid = Number(firstEntry?.uid);
+            const uid = Number.isInteger(parsedUid) && parsedUid >= 0 ? parsedUid : nextUid(book.entries);
             const key = String(uid);
             for (const [k] of existing) {
                 if (k !== key) delete book.entries[k];
@@ -1138,7 +1205,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             book.entries[key] = {
                 ...(firstEntry ? clone(firstEntry) : {}),
                 uid,
-                comment: `${COMMENT_PREFIX}手机实时状态与防全知`,
+                comment: LIVE_STATUS_COMMENT,
                 content: trimmed,
                 key: [],
                 keysecondary: [],
@@ -1150,6 +1217,52 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 extensions: {
                     ...(firstEntry?.extensions || {}),
                     [MARKER_KEY]: markerFor(scopeId, LIVE_STATUS_MARKER_CONVERSATION_ID),
+                },
+            };
+            await saveBook(bookName, book, scopeId, false, scopeSession);
+            worldbookGateway.refreshEditors?.([bookName]);
+            return { status: 'saved', uid };
+        },
+        async syncSocialFeedEntry({ scopeId, scopeSession = null, bookName: overrideBookName = '', enabled = false, content = '' } = {}) {
+            const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
+            const bookName = asText(overrideBookName, 256) || asText(global?.bookName, 256);
+            if (!bookName) return { status: 'skipped' };
+            const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
+            if (!book) return { status: 'skipped' };
+            if (!book.entries || typeof book.entries !== 'object') book.entries = {};
+            const existing = Object.entries(book.entries).filter(([, entry]) => isSocialFeedEntry(entry));
+            const trimmed = asText(content, 24000);
+            if (!enabled || !trimmed) {
+                if (existing.length) {
+                    for (const [k] of existing) delete book.entries[k];
+                    await saveBook(bookName, book, scopeId, false, scopeSession);
+                    worldbookGateway.refreshEditors?.([bookName]);
+                }
+                return { status: 'removed' };
+            }
+            const firstEntry = existing[0]?.[1] || null;
+            const parsedUid = Number(firstEntry?.uid);
+            const uid = Number.isInteger(parsedUid) && parsedUid >= 0 ? parsedUid : nextUid(book.entries);
+            const key = String(uid);
+            for (const [k] of existing) {
+                if (k !== key) delete book.entries[k];
+            }
+            const depth = Number.isFinite(Number(global?.depth)) ? Math.max(0, Math.trunc(Number(global.depth))) : 4;
+            book.entries[key] = {
+                ...(firstEntry ? clone(firstEntry) : {}),
+                uid,
+                comment: SOCIAL_FEED_COMMENT,
+                content: trimmed,
+                key: [],
+                keysecondary: [],
+                constant: true,
+                disable: false,
+                selective: false,
+                order: 97,
+                ...qqV2WorldbookPlacement(depth),
+                extensions: {
+                    ...(firstEntry?.extensions || {}),
+                    [MARKER_KEY]: markerFor(scopeId, SOCIAL_FEED_MARKER_CONVERSATION_ID),
                 },
             };
             await saveBook(bookName, book, scopeId, false, scopeSession);

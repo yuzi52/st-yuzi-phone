@@ -90,7 +90,7 @@ export function showImageViewerDialog({ imagePath, altText = t("图片预览"), 
     });
     bind(closeButton, 'click', close);
     bind(overlay, 'click', (event) => {
-        if (event.target === overlay) close();
+        if (frameless || event.target === overlay) close();
     });
     bind(document, 'keydown', (event) => {
         if(frameless && event.key === 'Tab') { event.preventDefault(); dialog.focus(); return; }

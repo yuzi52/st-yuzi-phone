@@ -9,6 +9,7 @@ import {
     resolveMessagingPlatformLabel,
     tryParseMessagingPlatform,
 } from '../platforms.js';
+import { resolveProactiveTurnsFields } from '../application/global-runtime-settings.js';
 
 function resolveEnabledPlatforms(value) {
     if (!Array.isArray(value)) return [QQ_PLATFORM_ID];
@@ -33,11 +34,11 @@ function requireRepository(repository) {
 }
 
 function cloneState(state) {
-    const everyTurns = Number(state?.everyTurns);
+    const turns = resolveProactiveTurnsFields(state);
     const privateWeight = Number(state?.privateWeight);
     return Object.freeze({
         enabled: state?.enabled === true,
-        everyTurns: Number.isInteger(everyTurns) && everyTurns > 0 ? everyTurns : 5,
+        ...turns,
         privateWeight: Number.isInteger(privateWeight) && privateWeight >= 0 && privateWeight <= 100
             ? privateWeight
             : 50,

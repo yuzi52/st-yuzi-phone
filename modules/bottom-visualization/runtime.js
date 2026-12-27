@@ -45,6 +45,7 @@ export function createBottomVisualization(initialSettings) {
     let raw = null, config;
     let unsubscribeTable = null;
     let renderedSheet = '', renderedMode = 'view';
+    let lastNavHtml = '', lastNavBusy = false;
     const scrolls = new Map();
     const editor = createBottomEditSession(() => !scope.isDisposed());
     scope.registerCleanup(editor.cancel);
@@ -74,11 +75,11 @@ export function createBottomVisualization(initialSettings) {
     function captureScroll() {
         return { top: content.scrollTop, left: content.scrollLeft, cards: new Map([...content.querySelectorAll('[data-row]')].filter(node => !node.closest('[data-staging]')).map(node => [node.dataset.row, node.scrollTop])) };
     }
-    function render(preserveScroll = false, { capturePreviousScroll = true, reviewState } = {}) {
+    function render(preserveScroll = false, { capturePreviousScroll = true, reviewState, layoutIfChanged = false } = {}) {
         if (!config) return;
         const mode = editor.active ? 'edit' : deletion.active ? 'delete' : 'view';
         const busy = editor.saving || deletion.deleting;
-        if (capturePreviousScroll) scrolls.set(`${renderedSheet}:${renderedMode}`, captureScroll());
+        if (capturePreviousScroll && renderedSheet) scrolls.set(`${renderedSheet}:${renderedMode}`, captureScroll());
         const descending = isTableSortDescending(requestedSheet, config);
         const edge = config.position === 'edge';
         const table = requestedSheet && requestedSheet !== 'review' ? buildTableContent(raw, requestedSheet, descending, editor, deletion) : null;
@@ -89,46 +90,72 @@ export function createBottomVisualization(initialSettings) {
         const scroll = preserveScroll || active !== renderedSheet || mode !== renderedMode
             ? scrolls.get(`${active}:${mode}`) : null;
         if (lastEdge !== 'review' && !raw?.[lastEdge]) lastEdge = 'review';
-        nav.hidden = edge ? !active : collapsed;
-        railToggle.hidden = !edge || !active;
-        bar.hidden = edge || !collapsed;
-        launch.hidden = !edge || !!active;
-        const railTop = edge || preserveScroll ? nav.querySelector('.yuzi-bottom-tabs')?.scrollTop || 0 : 0;
-        nav.innerHTML = `<div id="yuzi-bottom-tabs" class="yuzi-bottom-tabs">${buildNavigation(raw, active)}</div><div class="yuzi-bottom-controls">${controls()}</div>`;
-        nav.querySelectorAll('[data-sheet]').forEach(button => { button.disabled = busy; });
-        nav.querySelector('.yuzi-bottom-tabs').scrollTop = railTop;
-        panel.hidden = !active;
+        const nextNavHidden = edge ? !active : collapsed;
+        const nextRailToggleHidden = !edge || !active;
+        const nextBarHidden = edge || !collapsed;
+        const nextLaunchHidden = !edge || !!active;
+        const nextPanelHidden = !active;
+        const visibilityChanged = nav.hidden !== nextNavHidden
+            || railToggle.hidden !== nextRailToggleHidden
+            || bar.hidden !== nextBarHidden
+            || launch.hidden !== nextLaunchHidden
+            || panel.hidden !== nextPanelHidden;
+        nav.hidden = nextNavHidden;
+        railToggle.hidden = nextRailToggleHidden;
+        bar.hidden = nextBarHidden;
+        launch.hidden = nextLaunchHidden;
+        const navHtml = `<div id="yuzi-bottom-tabs" class="yuzi-bottom-tabs">${buildNavigation(raw, active)}</div><div class="yuzi-bottom-controls">${controls()}</div>`;
+        const navChanged = navHtml !== lastNavHtml;
+        if (navChanged) {
+            const railTop = edge || preserveScroll ? nav.querySelector('.yuzi-bottom-tabs')?.scrollTop || 0 : 0;
+            nav.innerHTML = navHtml;
+            lastNavHtml = navHtml;
+            nav.querySelector('.yuzi-bottom-tabs').scrollTop = railTop;
+        }
+        if (navChanged || busy !== lastNavBusy) {
+            nav.querySelectorAll('[data-sheet]').forEach(button => { button.disabled = busy; });
+            lastNavBusy = busy;
+        }
+        panel.hidden = nextPanelHidden;
         content.dataset.review = String(active === 'review');
         content.dataset.editing = String(editor.active);
         panel.setAttribute('aria-busy', String(busy));
-        const resize = iconButton('resize', t('长按调整高度'), 'M8 9h8M8 15h8');
-        const editButtons = editor.active
-            ? `<div class="yuzi-bottom-edit-actions">${iconButton('save', editor.saving ? t('保存中...') : t('保存所有修改'), 'm5 12 4 4L19 6', editor.saving)}${iconButton('cancel-edit', t('退出编辑'), 'm6 6 12 12M6 18 18 6')}</div>`
-            : deletion.active ? iconButton('cancel-delete', t('完成'), 'm5 12 4 4L19 6', busy)
-                : table ? iconButton('edit', t('进入编辑'), 'm16 3 5 5-12 12-6 1 1-6L16 3M14 5l5 5') + iconButton('delete', t('进入删除模式'), 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7') : '';
-        const deleteActions = deletion.active ? `<div class="yuzi-bottom-delete-actions"><button type="button" class="phone-ios-mini-btn" data-action="select-all-delete"${busy ? ' disabled' : ''}>${t('全选')}</button><button type="button" class="phone-ios-mini-btn" data-action="clear-delete"${busy ? ' disabled' : ''}>${t('取消选择')}</button><button type="button" class="phone-ios-mini-btn is-danger" data-action="delete-selected"${busy || !deletion.count ? ' disabled' : ''}>${busy ? t('删除中...') : t`删 ${deletion.count}`}</button></div>` : '';
-        panel.querySelector('header').innerHTML = `<div><strong>${html(table?.title || t('审核'))}</strong>${table ? `<small>${t`共 ${table.count} 项`}${editor.active ? ` · ${t('编辑中')}` : ''}</small>` : ''}</div><div class="yuzi-bottom-controls">${table && !beautified ? iconButton('sort', descending ? t('倒序') : t('正序'), 'M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4', busy) : ''}${editButtons}${resize}${iconButton('close', t('关闭'), 'm6 6 12 12M6 18 18 6', busy)}</div>${deleteActions}`;
-        if (!beautified) {
-            content.innerHTML = active === 'review'
-                ? `<div class="yuzi-bottom-review tur-page tur-content">${buildTableUpdateReviewContentHtml(reviewState ?? getReviewState(), { readOnly: true })}</div>`
-                : table?.html ?? '';
+        if (active) {
+            const resize = iconButton('resize', t('长按调整高度'), 'M8 9h8M8 15h8');
+            const editButtons = editor.active
+                ? `<div class="yuzi-bottom-edit-actions">${iconButton('save', editor.saving ? t('保存中...') : t('保存所有修改'), 'm5 12 4 4L19 6', editor.saving)}${iconButton('cancel-edit', t('退出编辑'), 'm6 6 12 12M6 18 18 6')}</div>`
+                : deletion.active ? iconButton('cancel-delete', t('完成'), 'm5 12 4 4L19 6', busy)
+                    : table ? iconButton('edit', t('进入编辑'), 'm16 3 5 5-12 12-6 1 1-6L16 3M14 5l5 5') + iconButton('delete', t('进入删除模式'), 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7') : '';
+            const deleteActions = deletion.active ? `<div class="yuzi-bottom-delete-actions"><button type="button" class="phone-ios-mini-btn" data-action="select-all-delete"${busy ? ' disabled' : ''}>${t('全选')}</button><button type="button" class="phone-ios-mini-btn" data-action="clear-delete"${busy ? ' disabled' : ''}>${t('取消选择')}</button><button type="button" class="phone-ios-mini-btn is-danger" data-action="delete-selected"${busy || !deletion.count ? ' disabled' : ''}>${busy ? t('删除中...') : t`删 ${deletion.count}`}</button></div>` : '';
+            panel.querySelector('header').innerHTML = `<div><strong>${html(table?.title || t('审核'))}</strong>${table ? `<small>${t`共 ${table.count} 项`}${editor.active ? ` · ${t('编辑中')}` : ''}</small>` : ''}</div><div class="yuzi-bottom-controls">${table && !beautified ? iconButton('sort', descending ? t('倒序') : t('正序'), 'M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4', busy) : ''}${editButtons}${resize}${iconButton('close', t('关闭'), 'm6 6 12 12M6 18 18 6', busy)}</div>${deleteActions}`;
+            if (!beautified) {
+                content.innerHTML = active === 'review'
+                    ? `<div class="yuzi-bottom-review tur-page tur-content">${buildTableUpdateReviewContentHtml(reviewState ?? getReviewState(), { readOnly: true })}</div>`
+                    : table?.html ?? '';
+            }
+        } else if (!beautified && content.childNodes.length) {
+            content.innerHTML = '';
         }
-        layout.update(config);
-        resizeEditFields();
-        content.scrollTop = scroll?.top || 0; content.scrollLeft = scroll?.left || 0;
-        if (scroll) content.querySelectorAll('[data-row]').forEach(node => { node.scrollTop = scroll.cards.get(node.dataset.row) || 0; });
+        if (!layoutIfChanged || active || visibilityChanged || navChanged) {
+            layout.update(config);
+        }
+        if (editor.active) resizeEditFields();
+        if (active) {
+            content.scrollTop = scroll?.top || 0; content.scrollLeft = scroll?.left || 0;
+            if (scroll) content.querySelectorAll('[data-row]').forEach(node => { node.scrollTop = scroll.cards.get(node.dataset.row) || 0; });
+        }
         renderedSheet = active; renderedMode = mode;
     }
-    function refreshContent() {
-        render(true);
+    function refreshContent(renderOptions = {}) {
+        render(true, renderOptions);
         options.update(raw, config.optionsEnabled);
     }
-    function refreshTableData() {
+    function refreshTableData(renderOptions = {}) {
         raw = getTableData();
         const interrupted = editor.sync(raw);
         const deleteInterrupted = deletion.sync(raw);
         if (deleteInterrupted) { deleteDialog?.dispose(); deleteDialog = null; }
-        refreshContent();
+        refreshContent(renderOptions);
         if (interrupted && active) showInlineToast(panel, t('表格已更新，已退出编辑'), true);
         if (deleteInterrupted && active) showInlineToast(panel, t('表格已更新，请重新选择要删除的条目'), true);
     }
@@ -257,8 +284,8 @@ export function createBottomVisualization(initialSettings) {
     scope.addEventListener(content, 'change', handleFieldEdit);
     function connect(attempt = 0) {
         if (scope.isDisposed()) return;
-        unsubscribeTable = subscribeTableUpdate(refreshTableData);
-        if (unsubscribeTable) { scope.registerCleanup(unsubscribeTable); if (attempt) refreshTableData(); }
+        unsubscribeTable = subscribeTableUpdate(() => refreshTableData({ layoutIfChanged: true }));
+        if (unsubscribeTable) { scope.registerCleanup(unsubscribeTable); if (attempt) refreshTableData({ layoutIfChanged: true }); }
         else if (attempt < 20) scope.setTimeout(() => connect(attempt + 1), 500);
     }
     applySettings(initialSettings);

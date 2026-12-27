@@ -4,12 +4,17 @@
 
 ## 入口
 
+- [`.arch/context.mmd`](../.arch/context.mmd) — 可视化架构图总入口（`.arch/` 共含 8 张 `.mmd` 架构图：[`context.mmd`](../.arch/context.mmd)、[`flow-lifecycle.mmd`](../.arch/flow-lifecycle.mmd)、[`flow-table-pipeline.mmd`](../.arch/flow-table-pipeline.mmd)、[`impl/seq-derived-fields.mmd`](../.arch/impl/seq-derived-fields.mmd)、[`body-dialogue/flow.mmd`](../.arch/body-dialogue/flow.mmd)、[`qq-v2/context.mmd`](../.arch/qq-v2/context.mmd)、[`qq-v2/impl/seq-worldbook-sync.mmd`](../.arch/qq-v2/impl/seq-worldbook-sync.mmd)、[`qq-v2/impl/state-scope-session.mmd`](../.arch/qq-v2/impl/state-scope-session.mmd)）。
 - [`architecture-guide.md`](./architecture-guide.md) — 玉子手机当前稳定架构事实、模块边界、调用链与新增功能检查清单。
+- [`../CONTEXT.md`](../CONTEXT.md) — 统一领域词典与硬业务边界。
 - [`phone-ui-variables.md`](./phone-ui-variables.md) — 小手机公共视觉 token、主界面 Figma 映射与禁止硬编码规则。
-- [`review-issue-ledger.md`](./review-issue-ledger.md) — 深挖审查阶段的问题、风险、修复记录、验证方式与回退方式台账。
+- [`content-preset-authoring-handoff.md`](./content-preset-authoring-handoff.md) — 内容预设作者交接与公开能力同步规则。
+- [`review-issue-ledger.md`](./review-issue-ledger.md) — 1.4.0–1.4.2 工程结构审查历史台账。
 - [`../BUILD.md`](../BUILD.md) — 构建、检查、发布与 `dist/` 提交规则。
 - [`reference/`](./reference) — SillyTavern 宿主、数据库 API、模板语法和数据样本参考资料。
-- **QQ 页面显示问题**：从 [`renderPage()`](../modules/qq-v2/ui/app.js) 找对应页面：聊天界面看 `renderChat()`，联系人列表看 `renderContactsRoot()`。
+- **QQ 与多平台聊天页面显示问题**：QQ 从 [`renderPage()`](../modules/qq-v2/ui/app.js) 找对应页面（聊天看 `renderChat()`，联系人看 `renderContactsRoot()`）；微信 / LINE / WhatsApp / KakaoTalk 对应 `modules/qq-v2/ui/{wechat,line,whatsapp,kakaotalk}-app.js`，跨端共享交互与媒体租约见 [`platform-chat-core.js`](../modules/qq-v2/ui/platform-chat-core.js)。
+
+> **AI 检索忽略目录**：排查运行时源码时忽略 `dist/`（构建产物）、`docs/图片与前端知识库/`（外部参考代码）、`.scratch/`（历史访谈草稿）；除非任务明确涉及美化制作工作台，也不要将 `玉子美化/` 混入扩展运行时上下文。
 
 ## 表格显示：按问题找源码
 
@@ -36,12 +41,14 @@
 | [`reference/syntax-reference.md`](./reference/syntax-reference.md) | 模板变量与条件表达式语法参考 | 编写或调试数据库模板变量、条件表达式和 `<if>` 标签时查阅 |
 | [`reference/自定义表建表指南.md`](./reference/自定义表建表指南.md) | 自定义表结构参考 | 设计或解释用户自定义表结构时查阅 |
 | [`reference/theater-scene-extension-spec.md`](./reference/theater-scene-extension-spec.md) | 小剧场 scene 扩展规范 | 新增 theater scene 时查阅 scene contract、删除规则和样式入口 |
+| [`reference/builtin-theater-beautify.md`](./reference/builtin-theater-beautify.md) | 内置小剧场美化说明 | 查阅内置广场、论坛、直播、日记、日历美化的字段、存储与测试入口 |
 | [`reference/merged-template-sample.json`](./reference/merged-template-sample.json) | 物品表字段样例 | 通用表新增或编辑时，若“类型”或“品质”的下拉选项不对，可对照样例里的建表语句（DDL）和[字段控件检查](../scripts/check-generic-ddl-field-controls.cjs) |
 | [`reference/table-source-format.md`](./reference/table-source-format.md) | 表格 Markdown 事实源格式 | 维护 `tables/sources/**` 并合成 `tables/generated/**.json` 时查阅 |
+| [`reference/全屏透明浮层美化方法总结.md`](./reference/全屏透明浮层美化方法总结.md) | 早期外部弹幕脚本调研笔记（历史参考） | 了解酒馆正文上方透明覆盖层的基本思路；当前实现以 `modules/fullscreen-overlay/` 为准 |
 
 ## 与 plans/ 的关系
 
 - [`docs/`](.)：稳定事实参考——**当前代码怎么工作**、**宿主和数据库 API 怎么调用**、**新增功能必须遵守什么边界**。
 - [`plans/`](../plans)：演进规划——**接下来怎么改**、**为什么这么改**、**哪些事项尚未落地**。
 
-每次新增或修订稳定事实参考类文档放入 [`docs/`](.)；每次新增重构或优化方案放入 [`plans/`](../plans)。未实施的计划不写入 [`architecture-guide.md`](./architecture-guide.md)，已实施且会影响后续维护的稳定结论必须同步进入 [`architecture-guide.md`](./architecture-guide.md) 或对应 [`reference/`](./reference) 文档。
+每次新增或修订稳定事实参考类文档放入 [`docs/`](.)；每次新增重构或优化方案放入 [`plans/`](../plans)。未实施的计划不写入 [`architecture-guide.md`](./architecture-guide.md)，已实施且会影响后续维护的稳定结论必须同步进入 [`.arch/`](../.arch/context.mmd)、[`architecture-guide.md`](./architecture-guide.md) 或对应 [`reference/`](./reference) 文档。

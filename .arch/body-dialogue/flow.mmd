@@ -1,0 +1,51 @@
+flowchart TD
+    subgraph TriggerLayer["宿主事件与流式门禁"]
+        HostEvents["楼层渲染、编辑、切聊与角色删除事件"]
+        ProseObserver["正文容器变更观察器"]
+        StreamCheck{"当前处于流式生成？"}
+        SuspendStream["断开观察并还原生成中楼层"]
+        DebounceRefresh["合并防抖并筛选目标窗口楼层"]
+
+        HostEvents --> StreamCheck
+        ProseObserver --> StreamCheck
+        StreamCheck -->|"是"| SuspendStream
+        StreamCheck -->|"否"| DebounceRefresh
+    end
+
+    subgraph RenderLayer["增量渲染与模块隔离"]
+        LoadAssets["按角色卡加载人物库与美化模块"]
+        DigestCheck{"楼层指纹与版本未变化？"}
+        PatchStyle["仅就地同步纯外观样式"]
+        RenderBubble["渲染对白、情绪头像与双语排版"]
+        MountShadow["在独立 Shadow DOM 挂载时间栏与用户模块"]
+
+        DebounceRefresh --> LoadAssets
+        LoadAssets --> DigestCheck
+        DigestCheck -->|"是"| PatchStyle
+        DigestCheck -->|"否"| RenderBubble
+        DigestCheck -->|"否"| MountShadow
+    end
+
+    subgraph VoiceLayer["按需朗读与预生成"]
+        VoiceTrigger["用户点击朗读、重生成或后台预生成"]
+        VoiceCache{"命中聊天级语音缓存？"}
+        SynthTts["复用主设置 TTS 通道合成并写入音频仓"]
+        PlayAudio["播放音频并同步按钮状态"]
+
+        RenderBubble --> VoiceTrigger
+        VoiceTrigger --> VoiceCache
+        VoiceCache -->|"是"| PlayAudio
+        VoiceCache -->|"否"| SynthTts
+        SynthTts --> PlayAudio
+    end
+
+    subgraph ProjectionLayer["提示词投影与生命周期清理"]
+        ConfigChange["模块开关、提示词或人物语言变更"]
+        SyncMainBook["仅同步非空受管条目至角色卡主世界书"]
+        Teardown["关闭、切聊或删卡删聊"]
+        RestoreHost["恢复酒馆原生正文并回收音频与受管条目"]
+
+        ConfigChange --> SyncMainBook
+        HostEvents -->|"切聊或删卡删聊"| Teardown
+        Teardown --> RestoreHost
+    end

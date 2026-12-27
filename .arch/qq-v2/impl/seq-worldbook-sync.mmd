@@ -1,0 +1,63 @@
+sequenceDiagram
+    participant Host as 宿主事件与接口
+    participant Runtime as QQ 生产运行时
+    participant Repo as 领域仓储
+    participant Proj as 世界书投影服务
+    participant WB as 世界书网关
+
+    Note over Runtime,WB: 活跃域读写前后均校验当代次会话，见 ./state-scope-session.mmd
+
+    Host->>Runtime: 触发聊天切换（进入串行宿主队列）
+    Runtime->>Repo: 读取全部历史作用域元数据
+    Runtime->>Runtime: 登记全部非当前作用域为待清理
+
+    loop 逐个清理非当前作用域投影
+        Runtime->>Proj: 清理非当前作用域（允许非活跃域）
+        Proj->>WB: 读取目标书与历史受管世界书
+        alt 同会话命中多条新版条目
+            Proj->>Repo: 标记会话待处理（冲突阻断）
+            Proj-->>Runtime: 返回冲突待处理
+        else 唯一命中或无残留
+            Proj->>WB: 移除新版命名空间条目并即时保存
+            Proj->>Repo: 清空该作用域会话投影记录
+            Proj-->>Runtime: 返回已移除
+        end
+    end
+
+    Runtime->>Runtime: 重试历史待删宿主作用域清理
+
+    alt 非当前作用域全部清理完成
+        Runtime->>Proj: 对齐重建当前作用域单聊与群聊投影
+        Proj->>WB: 校验代次并读取目标书与旧受管书
+        alt 任一书存在同会话多条新版条目
+            Proj->>Repo: 标记会话待处理（冲突阻断）
+        else 无冲突
+            Proj->>Proj: 按新版名称完整会话标识找回原条目（忽略旧格式）
+            Proj->>WB: 合并变更、复用原编号并即时保存
+            Proj->>WB: 清理旧受管书中的同会话残留
+            Proj->>Repo: 更新投影目标书与条目编号
+        end
+    else 仍有未清完的旧作用域投影
+        Runtime->>Runtime: 暂缓重建当前投影并保留待清理记录
+    end
+
+    Host->>Runtime: 触发角色聊天删除（进入串行宿主队列）
+    Runtime->>Repo: 按文件名匹配历史作用域元数据
+    alt 跨角色存在多个同名候选
+        Runtime->>Host: 逐候选角色查询现存聊天列表
+        alt 列表查询失败、零个消失或多个同时消失
+            Runtime->>Runtime: 判定身份未决并保持原状
+        else 唯一候选确认已从宿主消失
+            Runtime->>Runtime: 锁定唯一被删作用域
+        end
+    end
+
+    opt 已唯一确定被删作用域
+        Runtime->>Repo: 标记作用域待删并取消在途请求与主动任务
+        Runtime->>Proj: 复用非当前作用域投影清理协议
+        alt 投影明确返回已移除
+            Runtime->>Repo: 删除本地作用域状态与关联媒体
+        else 投影失败或冲突阻断
+            Runtime->>Runtime: 保留待删标记与完整数据待后续重试
+        end
+    end

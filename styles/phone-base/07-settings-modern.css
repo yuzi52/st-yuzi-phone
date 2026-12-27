@@ -1967,6 +1967,28 @@
     font-variant-numeric: tabular-nums;
 }
 
+#yuzi-phone-standalone .phone-comm-range-inputs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+#yuzi-phone-standalone .yuzi-phone-shell .phone-comm-range-inputs input.phone-ios-inline-input.phone-comm-num-input {
+    width: 48px;
+    text-align: center;
+    padding: 3px 4px;
+    border-radius: 6px;
+    border: 1px solid var(--yuzi-settings-separator, rgba(58, 55, 49, 0.12)) !important;
+    background: var(--yuzi-settings-group-fill, rgba(58, 55, 49, 0.06)) !important;
+}
+
+#yuzi-phone-standalone .phone-comm-range-sep {
+    color: var(--yuzi-settings-text-secondary, #7A7772);
+    font-size: 13px;
+    line-height: 1;
+}
+
 #yuzi-phone-standalone .phone-comm-lib-nav-actions {
     display: inline-flex;
     align-items: center;

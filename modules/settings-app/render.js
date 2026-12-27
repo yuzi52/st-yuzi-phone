@@ -19,6 +19,7 @@ import { createInputShortcutsSettingsService } from '../input-shortcuts/settings
 
 import { getTableData, getTableDataAsync } from '../phone-core/data-api.js';
 import { navigateBack } from '../phone-core/routing.js';
+import { applySettingsMotionAttribute } from '../phone-core/route-motion.js';
 import { bindPhoneScrollGuards } from '../phone-core/scroll-guards.js';
 import { getPhoneSettings, savePhoneSetting } from '../settings.js';
 import { createContentPresetWorkshopService, createUnavailableContentPresetWorkshopService } from '../content-presets/workshop-service.js';
@@ -183,6 +184,7 @@ export function renderSettings(container) {
         const currentPage = currentPageSession?.mode === nextMode
             ? currentPageSession.page
             : null;
+        const previousMode = currentPageSession?.mode || '';
         const canUpdateInPlace = !!currentPage && typeof currentPage.update === 'function';
 
         if (currentPageSession?.mode === 'home') captureScroll('homeScrollTop');
@@ -202,6 +204,9 @@ export function renderSettings(container) {
         const activePage = currentPageSession.page;
         const lifecycleMethod = canUpdateInPlace ? 'update' : 'mount';
         activePage[lifecycleMethod]();
+        if (!canUpdateInPlace) {
+            applySettingsMotionAttribute({ container, previousMode, nextMode });
+        }
 
         // 设置 App 内部子视图会反复 innerHTML 重渲染，需要每次重绑滚动守卫。
         bindPhoneScrollGuards(container);

@@ -1,0 +1,102 @@
+flowchart TD
+    subgraph HostLayer["外部宿主与数据源"]
+        STHost["SillyTavern 宿主"]
+        TableDB["神·数据库插件"]
+    end
+
+    subgraph EntryLayer["扩展入口与桥接"]
+        ExtensionEntry["扩展入口与生命周期"]
+        HostBridge["宿主集成与事件桥"]
+        DataBridge["表格数据与写入桥"]
+    end
+
+    subgraph CoreLayer["手机壳与后台核心"]
+        PhoneShell["手机壳与路由核心"]
+        BackgroundServices["后台调度与派生服务"]
+    end
+
+    subgraph TableDomain["表格展示域"]
+        HomeScreen["主屏与应用入口"]
+        TableCatalog["统一表格导航目录"]
+        ContentPreset["工坊内容预设"]
+        TheaterScene["小剧场视图"]
+        GenericTable["通用表格查看器"]
+        UpdateReview["本楼表格更新审核"]
+        TemplateFusion["模板缝合工作台"]
+        VariableManager["宿主变量管理"]
+    end
+
+    subgraph BypassDomain["宿主旁路展示域"]
+        BottomPanel["底部可视化面板"]
+        FullscreenOverlay["全屏浮层与弹幕"]
+        BodyDialogue["正文对话气泡"]
+    end
+
+    subgraph MessagingDomain["独立实时聊天域"]
+        QQDomain["QQ 多平台聊天域"]
+    end
+
+    subgraph StorageDomain["设置与资产存储域"]
+        SettingsApp["手机设置与配置库"]
+        AssetRuntime["主题字体与生图资产"]
+        WorldbookReader["世界书只读目录"]
+    end
+
+    ExtensionEntry -->|"订阅与注册"| HostBridge
+    ExtensionEntry -->|"启停与显隐"| PhoneShell
+    ExtensionEntry -->|"启用态托管"| BackgroundServices
+    ExtensionEntry -->|"转发聊天事件"| QQDomain
+    ExtensionEntry -->|"随扩展启停"| BodyDialogue
+    ExtensionEntry -->|"读取与迁移"| SettingsApp
+
+    PhoneShell -->|"主屏路由"| HomeScreen
+    PhoneShell -->|"表格路由"| TableCatalog
+    PhoneShell -->|"系统应用路由"| UpdateReview
+    PhoneShell -->|"系统应用路由"| TemplateFusion
+    PhoneShell -->|"系统应用路由"| VariableManager
+    PhoneShell -->|"系统应用路由"| QQDomain
+    PhoneShell -->|"系统应用路由"| SettingsApp
+
+    HomeScreen -->|"生成表入口"| TableCatalog
+    TableCatalog -->|"优先尝试"| ContentPreset
+    TableCatalog -->|"场景匹配"| TheaterScene
+    TableCatalog -->|"默认回落"| GenericTable
+    UpdateReview -->|"跳转表或行"| TableCatalog
+
+    ContentPreset -->|"读取快照"| DataBridge
+    TheaterScene -->|"读写与级联删"| DataBridge
+    GenericTable -->|"读写与查锁"| DataBridge
+    TemplateFusion -->|"导入模板"| DataBridge
+    VariableManager -->|"读写变量"| HostBridge
+
+    BackgroundServices -->|"派生查询与写回"| DataBridge
+    BackgroundServices -->|"托管审核服务"| UpdateReview
+    BackgroundServices -->|"托管启停与暂停"| BottomPanel
+    BackgroundServices -->|"托管启停与暂停"| FullscreenOverlay
+
+    UpdateReview -->|"同步审核状态"| BottomPanel
+    UpdateReview -->|"发布稳定结果"| FullscreenOverlay
+    BottomPanel -->|"读写表格"| DataBridge
+
+    QQDomain -->|"投递消息通知"| FullscreenOverlay
+    QQDomain -->|"读写世界书与聊天"| HostBridge
+    QQDomain -->|"复用生图能力"| AssetRuntime
+    QQDomain -.->|"虚拟预设受限调用"| TableDB
+
+    BodyDialogue -->|"监听楼层与世界书"| HostBridge
+    BodyDialogue -->|"读取配置"| SettingsApp
+
+    SettingsApp -->|"管理外观与生图"| AssetRuntime
+    SettingsApp -->|"配置候选世界书"| WorldbookReader
+    WorldbookReader -->|"读取世界书目录"| HostBridge
+
+    HostBridge -->|"宿主上下文与事件"| STHost
+    DataBridge -->|"快照、行操作与 SQL"| TableDB
+
+    click ExtensionEntry href "./flow-lifecycle.mmd" "下钻扩展启停与聊天切换主干流"
+    click PhoneShell href "./flow-lifecycle.mmd" "下钻手机显隐激活主干流"
+    click TableCatalog href "./flow-table-pipeline.mmd" "下钻表格读取、分流与写入主干流"
+    click DataBridge href "./flow-table-pipeline.mmd" "下钻表格写入排队与落库流"
+    click BackgroundServices href "./impl/seq-derived-fields.mmd" "下钻派生字段后台调度时序"
+    click BodyDialogue href "./body-dialogue/flow.mmd" "下钻正文对话气泡渲染与投影流"
+    click QQDomain href "./qq-v2/context.mmd" "下钻 QQ 独立实时聊天域"

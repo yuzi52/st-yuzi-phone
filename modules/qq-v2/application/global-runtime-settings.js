@@ -81,9 +81,36 @@ function isDefaultSingleQQPlatforms(platforms) {
     return Array.isArray(platforms) && platforms.length === 1 && platforms[0] === DEFAULT_PROACTIVE_PLATFORMS[0];
 }
 
+export function resolveProactiveTurnsFields(raw, fallbackEvery = 5) {
+    const proactive = asObject(raw);
+    const everyTurns = normalizeEveryTurns(proactive.everyTurns, fallbackEvery);
+    if (!Object.hasOwn(proactive, 'minTurns') && !Object.hasOwn(proactive, 'maxTurns')) {
+        return { everyTurns };
+    }
+    const minCandidate = normalizeEveryTurns(proactive.minTurns, everyTurns);
+    const maxCandidate = normalizeEveryTurns(proactive.maxTurns, minCandidate);
+    const low = Math.min(minCandidate, maxCandidate);
+    const high = Math.max(minCandidate, maxCandidate);
+    return low === high
+        ? { everyTurns: low }
+        : { everyTurns: low, minTurns: low, maxTurns: high };
+}
+
+export function pickProactivePatchFields(raw) {
+    const source = asObject(raw);
+    return {
+        ...(Object.hasOwn(source, 'enabled') ? { enabled: source.enabled === true } : {}),
+        ...(Object.hasOwn(source, 'everyTurns') ? { everyTurns: source.everyTurns } : {}),
+        ...(Object.hasOwn(source, 'minTurns') ? { minTurns: source.minTurns } : {}),
+        ...(Object.hasOwn(source, 'maxTurns') ? { maxTurns: source.maxTurns } : {}),
+        ...(Object.hasOwn(source, 'privateWeight') ? { privateWeight: source.privateWeight } : {}),
+        ...(Object.hasOwn(source, 'enabledPlatforms') ? { enabledPlatforms: source.enabledPlatforms } : {}),
+    };
+}
+
 function normalizeProactiveConfig(raw) {
     const proactive = asObject(raw);
-    const everyTurns = normalizeEveryTurns(proactive.everyTurns);
+    const turns = resolveProactiveTurnsFields(proactive);
     const privateWeight = Math.max(0, Math.min(100, normalizeNonNegativeInteger(
         proactive.privateWeight,
         GLOBAL_RUNTIME_DEFAULTS.proactive.privateWeight,
@@ -92,7 +119,7 @@ function normalizeProactiveConfig(raw) {
     const normalizedPlatforms = hasExplicitPlatforms ? normalizeProactivePlatforms(proactive.enabledPlatforms) : null;
     return {
         enabled: proactive.enabled === true,
-        everyTurns,
+        ...turns,
         privateWeight,
         ...(normalizedPlatforms && !isDefaultSingleQQPlatforms(normalizedPlatforms)
             ? { enabledPlatforms: normalizedPlatforms }
@@ -339,6 +366,23 @@ function applyPatch(current, patch) {
             throw new RangeError(t("主动消息轮数必须是正整数"));
         }
         next.proactive.everyTurns = everyTurns;
+        if (!Object.hasOwn(proactive, 'minTurns') && !Object.hasOwn(proactive, 'maxTurns')) {
+            delete next.proactive.minTurns;
+            delete next.proactive.maxTurns;
+        }
+    }
+    if (Object.hasOwn(proactive, 'minTurns') || Object.hasOwn(proactive, 'maxTurns')) {
+        const minTurns = Object.hasOwn(proactive, 'minTurns')
+            ? Number(proactive.minTurns)
+            : Number(next.proactive.minTurns || next.proactive.everyTurns || 5);
+        const maxTurns = Object.hasOwn(proactive, 'maxTurns')
+            ? Number(proactive.maxTurns)
+            : Number(next.proactive.maxTurns || minTurns);
+        if (!Number.isInteger(minTurns) || minTurns <= 0 || !Number.isInteger(maxTurns) || maxTurns <= 0) {
+            throw new RangeError(t("主动消息轮数区间必须是正整数"));
+        }
+        next.proactive.minTurns = minTurns;
+        next.proactive.maxTurns = maxTurns;
     }
     if (Object.hasOwn(proactive, 'privateWeight')) {
         const privateWeight = Number(proactive.privateWeight);

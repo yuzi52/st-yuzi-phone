@@ -6,7 +6,7 @@
  * - `createComposerBatchSubmitter` & `normalizeComposerSubmission` (batch send mode + zero `[object Object]`)
  * - `pacing-engine.js` & `ux-state-store.js` (offline silence, staggered bubble filtering, pin/mute prefs)
  * - `createRenderLeaseCoordinator` (bounded LRU Blob URL lease management)
- * - `mountPhoneTemporaryLayer` & `showImageViewerDialog` (full-screen temporary layer host + native viewer)
+ * - `mountPhoneTemporaryLayer` (full-screen temporary layer host + built-in media viewer)
  * - `createLazyLoader` (`../../utils/observers.js`) + 4-concurrency bounded queue for media library picker
  * - `writeToClipboard` (`../../utils/clipboard.js`)
  * - `pickQQVoice` (`../voice/picker.js`) for Fish Audio contact voice binding
@@ -53,7 +53,6 @@ import {
     showSettingsSheet,
 } from '../../settings-app/ui/settings-layer.js';
 import { showConfirmDialog } from '../../settings-app/ui/confirm-dialog.js';
-import { showImageViewerDialog } from '../../settings-app/services/image-viewer-dialog.js';
 import { pickImageFiles } from '../../settings-app/services/media-upload.js';
 import { writeToClipboard } from '../../utils/clipboard.js';
 import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
@@ -2358,7 +2357,126 @@ export async function openPlatformStickerSheet({
 }
 
 /**
- * 图片大图查看（复用主线 `showImageViewerDialog`）与视频 / 无头环境临时层查看器。
+ * 捕获可滚动页面容器当前的滚动位置与可见动态锚点，
+ * 用于重新渲染（如生成/重生成配图、点赞、评论）后稳住视口不回顶。
+ */
+export function captureScrollAnchor(scrollEl) {
+    if (!scrollEl) return null;
+    const scrollTop = Math.max(0, Number(scrollEl.scrollTop) || 0);
+    let anchorPostId = '';
+    let anchorOffsetTop = 0;
+
+    if (typeof scrollEl.getBoundingClientRect === 'function') {
+        const containerRect = scrollEl.getBoundingClientRect();
+        let targetCard = scrollEl.querySelector?.('[data-ux-post-id][data-ux-active-card="1"]') || null;
+        if (!targetCard && typeof document !== 'undefined' && document.activeElement && scrollEl.contains(document.activeElement)) {
+            targetCard = document.activeElement.closest?.('[data-ux-post-id]') || null;
+        }
+        if (!targetCard && scrollTop > 0) {
+            const cards = scrollEl.querySelectorAll?.('[data-ux-post-id]');
+            if (cards?.length) {
+                for (const card of cards) {
+                    const r = card.getBoundingClientRect();
+                    if (r.bottom > containerRect.top + 8) {
+                        targetCard = card;
+                        break;
+                    }
+                }
+            }
+        }
+        if (targetCard) {
+            const pid = asText(targetCard.getAttribute?.('data-ux-post-id'), 128);
+            if (pid) {
+                anchorPostId = pid;
+                anchorOffsetTop = targetCard.getBoundingClientRect().top - containerRect.top;
+            }
+        }
+    }
+
+    return { scrollTop, anchorPostId, anchorOffsetTop };
+}
+
+/**
+ * 恢复可滚动容器的滚动位置（含异步图片解码完成后的二次校准，用户主动滚动时立即让权）。
+ */
+export function restoreScrollAnchor(scrollEl, snapshot) {
+    if (!scrollEl || !snapshot) return;
+    const targetTop = Math.max(0, Number(snapshot.scrollTop) || 0);
+    const anchorPostId = asText(snapshot.anchorPostId, 128);
+    const anchorOffsetTop = Number(snapshot.anchorOffsetTop);
+
+    const applyOnce = () => {
+        if (!scrollEl.isConnected) return;
+        if (anchorPostId && Number.isFinite(anchorOffsetTop) && typeof scrollEl.getBoundingClientRect === 'function') {
+            const escId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+                ? CSS.escape(anchorPostId)
+                : anchorPostId.replace(/["\\]/g, '\\$&');
+            const card = scrollEl.querySelector(`[data-ux-post-id="${escId}"]`);
+            if (card) {
+                const delta = (card.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top) - anchorOffsetTop;
+                if (Math.abs(delta) > 0.5) {
+                    scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + delta);
+                }
+                return;
+            }
+        }
+        scrollEl.scrollTop = targetTop;
+    };
+
+    scrollEl.scrollTop = targetTop;
+    applyOnce();
+
+    if (typeof window === 'undefined') return;
+    let userInteracted = false;
+    const cleanups = [];
+    const cancel = () => {
+        if (userInteracted) return;
+        userInteracted = true;
+        while (cleanups.length) {
+            try { cleanups.pop()(); } catch { /* ignore */ }
+        }
+    };
+    for (const evt of ['wheel', 'touchstart', 'pointerdown']) {
+        scrollEl.addEventListener(evt, cancel, { passive: true, once: true });
+        cleanups.push(() => scrollEl.removeEventListener(evt, cancel));
+    }
+
+    const reapply = () => {
+        if (userInteracted || !scrollEl.isConnected) {
+            cancel();
+            return;
+        }
+        applyOnce();
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+        const raf1 = requestAnimationFrame(() => {
+            reapply();
+            const raf2 = requestAnimationFrame(reapply);
+            cleanups.push(() => cancelAnimationFrame(raf2));
+        });
+        cleanups.push(() => cancelAnimationFrame(raf1));
+    }
+
+    const imgs = scrollEl.querySelectorAll?.('img');
+    if (imgs?.length) {
+        imgs.forEach((img) => {
+            if (img.complete) return;
+            img.addEventListener('load', reapply, { once: true });
+            img.addEventListener('error', reapply, { once: true });
+            cleanups.push(() => {
+                img.removeEventListener('load', reapply);
+                img.removeEventListener('error', reapply);
+            });
+        });
+    }
+
+    const timer = setTimeout(cancel, 1200);
+    cleanups.push(() => clearTimeout(timer));
+}
+
+/**
+ * 全屏图片 / 视频查看器（带安全区右上角关闭按钮，轻触图片、黑底、× 或按 Esc 均可直接返回）。
  */
 export function openPlatformMediaViewer({
     type = '',
@@ -2380,16 +2498,6 @@ export function openPlatformMediaViewer({
     let currentUrl = asText(url, 4096) || asText(message?.generatedImagePath, 4096);
     const captionText = asText(title, 4000) || asText(caption, 4000) || asText(message?.content, 4000);
 
-    if (!isVideo && currentUrl && getPhoneTemporaryLayerHost()) {
-        const close = showImageViewerDialog({
-            imagePath: currentUrl,
-            altText: captionText || '图片预览',
-            runtime,
-            frameless: true,
-        });
-        if (close) return close;
-    }
-
     if (typeof document === 'undefined') return null;
 
     const viewer = document.createElement('div');
@@ -2402,6 +2510,7 @@ export function openPlatformMediaViewer({
     closeBtn.type = 'button';
     closeBtn.className = 'yuzi-pf-media-viewer-close';
     closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.setAttribute('data-pf-media-close', '1');
     closeBtn.textContent = '×';
     viewer.append(closeBtn);
 
@@ -2421,7 +2530,6 @@ export function openPlatformMediaViewer({
         img.src = currentUrl;
         img.alt = captionText || '图片预览';
         img.decoding = 'async';
-        img.addEventListener('click', (event) => event.stopPropagation());
         mediaEl = img;
         viewer.append(img);
     }
@@ -2455,7 +2563,9 @@ export function openPlatformMediaViewer({
         close();
     });
     viewer.addEventListener('click', (event) => {
-        if (event.target === viewer) close();
+        if (event.target === viewer || (!isVideo && event.target === mediaEl)) {
+            close();
+        }
     });
 
     if (!isVideo && imageGenController?.isEnabled?.() && conversationId && message?.messageId) {
@@ -2483,7 +2593,6 @@ export function openPlatformMediaViewer({
                         nextImg.src = currentUrl;
                         nextImg.alt = captionText || '图片预览';
                         nextImg.decoding = 'async';
-                        nextImg.addEventListener('click', (event) => event.stopPropagation());
                         if (mediaEl?.parentNode) {
                             mediaEl.replaceWith(nextImg);
                         } else if (captionEl?.parentNode) {

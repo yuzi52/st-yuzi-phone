@@ -102,8 +102,8 @@ function collectMediaKeys(state) {
     return keys;
 }
 
-function prepareStateForPersistence(value) {
-    const state = normalizeState(value);
+function prepareStateForPersistence(value, copy = true) {
+    const state = normalizeState(value, copy);
     const writes = new Map();
     const keys = new Set();
     visitMediaRecords(state, (record, fallbackKey) => {
@@ -153,7 +153,7 @@ export function createQQV2SharedResourceStorage(options = {}) {
                 if (!state.sharedResources || typeof state.sharedResources !== 'object' || Array.isArray(state.sharedResources)) {
                     state.sharedResources = {};
                 }
-                state.sharedResources[resourceKey] = value;
+                state.sharedResources[resourceKey] = clone(value);
             });
         },
         async delete(key) {
@@ -279,12 +279,20 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         throw new Error(t("当前环境不支持 IndexedDB"));
     }
     let databasePromise = null;
+    let cachedState = null;
+    let hasCachedState = false;
+    let cacheGeneration = 0;
     let pending = Promise.resolve();
     const uxPendingByScope = new Map();
 
     const database = () => {
         if (!databasePromise) databasePromise = openDatabase(indexedDb);
         return databasePromise;
+    };
+    const invalidateStateCache = () => {
+        cacheGeneration += 1;
+        cachedState = null;
+        hasCachedState = false;
     };
     const enqueueUxScope = (scopeId, fn) => {
         const normalizedKey = uxScopeKey(scopeId);
@@ -299,16 +307,26 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         return task;
     };
     const readState = async () => {
+        if (hasCachedState) {
+            return clone(cachedState);
+        }
+        const generation = cacheGeneration;
         const db = await database();
         const transaction = db.transaction([STORE_NAME], 'readonly');
         const record = await requestResult(transaction.objectStore(STORE_NAME).get(STATE_KEY), '读取 QQ v2 状态');
         await transactionDone(transaction, '读取 QQ v2 状态');
         // IndexedDB 已返回独立副本；旧 clone fallback 的类型转换仍需保留。
-        return normalizeState(record?.value, typeof globalThis.structuredClone !== 'function');
+        const normalized = normalizeState(record?.value, typeof globalThis.structuredClone !== 'function');
+        if (generation === cacheGeneration) {
+            cachedState = normalized;
+            hasCachedState = true;
+            return clone(cachedState);
+        }
+        return normalized;
     };
     const writeState = async (state, previousKeys) => {
         const db = await database();
-        const prepared = prepareStateForPersistence(state);
+        const prepared = prepareStateForPersistence(state, false);
         const transaction = db.transaction([STORE_NAME, MEDIA_STORE_NAME], 'readwrite');
         transaction.objectStore(STORE_NAME).put({ id: STATE_KEY, value: prepared.state });
         const mediaStore = transaction.objectStore(MEDIA_STORE_NAME);
@@ -317,6 +335,7 @@ export function createIndexedDbQQV2StateStore(options = {}) {
             if (!prepared.keys.has(id)) mediaStore.delete(id);
         });
         await transactionDone(transaction, '保存 QQ v2 状态');
+        return prepared.state;
     };
     const readMedia = async (key) => {
         const normalizedKey = mediaKey(key);
@@ -381,7 +400,16 @@ export function createIndexedDbQQV2StateStore(options = {}) {
                 // 本次读取已是独立草稿；旧状态只需保留媒体键用于提交时回收。
                 const previousKeys = collectMediaKeys(draft);
                 const result = await mutator(draft);
-                await writeState(draft, previousKeys);
+                let preparedState;
+                try {
+                    preparedState = await writeState(draft, previousKeys);
+                } catch (error) {
+                    invalidateStateCache();
+                    throw error;
+                }
+                cacheGeneration += 1;
+                cachedState = preparedState;
+                hasCachedState = true;
                 return clone(result);
             });
             pending = task.catch(() => {});
@@ -407,6 +435,7 @@ export function createIndexedDbQQV2StateStore(options = {}) {
             return enqueueUxScope(normalizedKey, () => deleteUxScopeRecord(normalizedKey));
         },
         async close() {
+            invalidateStateCache();
             if (!databasePromise) return;
             const db = await databasePromise;
             db.close();

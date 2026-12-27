@@ -368,9 +368,11 @@ function ensureScopeQQV2State(scope) {
         ? scope.proactiveProgress
         : {};
     const proactiveCounter = Number(proactiveProgress.counter);
+    const proactiveTarget = Number(proactiveProgress.targetTurns);
     scope.proactiveProgress = {
         counter: Number.isInteger(proactiveCounter) && proactiveCounter >= 0 ? proactiveCounter : 0,
         lastStoryMessageKey: asText(proactiveProgress.lastStoryMessageKey, 512),
+        ...(Number.isInteger(proactiveTarget) && proactiveTarget > 0 ? { targetTurns: proactiveTarget } : {}),
     };
     const usesLegacyZeroDefaults = needsSettingsMigration
         && Number(scope.settings.hostContextTurns) === 0
@@ -1425,6 +1427,16 @@ export function createQQV2Repository(options = {}) {
                 }
                 if (Object.hasOwn(patch, 'lastStoryMessageKey')) {
                     next.lastStoryMessageKey = asText(patch.lastStoryMessageKey, 512);
+                }
+                if (Object.hasOwn(patch, 'targetTurns')) {
+                    if (patch.targetTurns === null || patch.targetTurns === 0 || patch.targetTurns === '') {
+                        delete next.targetTurns;
+                    } else {
+                        const targetTurns = Number(patch.targetTurns);
+                        if (Number.isInteger(targetTurns) && targetTurns > 0) {
+                            next.targetTurns = targetTurns;
+                        }
+                    }
                 }
                 scope.proactiveProgress = next;
                 return copy(next);

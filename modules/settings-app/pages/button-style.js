@@ -6,6 +6,7 @@ import { STORAGE_BUDGETS } from '../constants.js';
 import { buildButtonStylePageHtml } from '../layout/frame.js';
 import { pickImageFile, estimateBase64Bytes } from '../services/media-upload.js';
 import { PHONE_ICONS } from '../../phone-home/icons.js';
+import { syncPhoneInteractionFeelAttribute } from '../../phone-core/route-motion.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 
@@ -67,6 +68,7 @@ export function renderButtonStylePage(ctx) {
     const currentShape = String(settings.phoneToggleStyleShape || 'circle') === 'rounded' ? 'rounded' : 'circle';
     const floatingToggleEnabled = settings.floatingToggleEnabled !== false;
     const floatingToggleUnreadBadgeEnabled = settings.floatingToggleUnreadBadgeEnabled === true;
+    const phoneInteractionFeelEnabled = settings.phoneInteractionFeelEnabled === true;
 
     container.innerHTML = buildButtonStylePageHtml({
         currentSize,
@@ -74,6 +76,7 @@ export function renderButtonStylePage(ctx) {
         currentCover: readCover(settings),
         floatingToggleEnabled,
         floatingToggleUnreadBadgeEnabled,
+        phoneInteractionFeelEnabled,
     });
 
     const runtime = pageRuntime && typeof pageRuntime === 'object' ? pageRuntime : null;
@@ -128,6 +131,7 @@ export function renderButtonStylePage(ctx) {
     const preview = container.querySelector('#phone-toggle-cover-preview');
     const floatingToggleCheckbox = container.querySelector('#phone-floating-toggle-enabled');
     const floatingToggleUnreadBadgeCheckbox = container.querySelector('#phone-floating-toggle-unread-badge-enabled');
+    const interactionFeelCheckbox = container.querySelector('#phone-interaction-feel-enabled');
     const resetPositionBtn = container.querySelector('#phone-toggle-position-reset-btn');
 
     const emitToggleStyleUpdated = () => {
@@ -188,6 +192,14 @@ export function renderButtonStylePage(ctx) {
         if (!(floatingToggleUnreadBadgeCheckbox instanceof HTMLInputElement)) return;
         savePhoneSetting('floatingToggleUnreadBadgeEnabled', floatingToggleUnreadBadgeCheckbox.checked);
         showToast(container, floatingToggleUnreadBadgeCheckbox.checked ? t("已开启未读红点与弹跳") : t("已关闭未读红点与弹跳"));
+    });
+
+    addListener(interactionFeelCheckbox, 'change', () => {
+        if (!(interactionFeelCheckbox instanceof HTMLInputElement)) return;
+        const enabled = interactionFeelCheckbox.checked;
+        savePhoneSetting('phoneInteractionFeelEnabled', enabled);
+        syncPhoneInteractionFeelAttribute(null, { phoneInteractionFeelEnabled: enabled });
+        showToast(container, enabled ? t("已开启交互手感") : t("已关闭交互手感"));
     });
 
     addListener(resetPositionBtn, 'click', () => {

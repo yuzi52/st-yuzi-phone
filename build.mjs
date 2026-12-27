@@ -6,7 +6,7 @@
 //      node build.mjs --outdir <path>         （输出到受控目录）
 
 import * as esbuild from 'esbuild';
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -150,27 +150,10 @@ function assertBuildOutput(filePath, label) {
     return stats.size;
 }
 
-function normalizeSourceMapLineEndings(filePath) {
-    if (!existsSync(filePath)) return;
-
-    const raw = readFileSync(filePath, 'utf8');
-    const sourceMap = JSON.parse(raw);
-    if (!Array.isArray(sourceMap.sourcesContent)) return;
-
-    sourceMap.sourcesContent = sourceMap.sourcesContent.map((content) => {
-        if (typeof content !== 'string') return content;
-        return content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    });
-
-    const normalizedRaw = `${JSON.stringify(sourceMap)}\n`;
-    if (normalizedRaw === raw) return;
-    writeFileSync(filePath, normalizedRaw, 'utf8');
-}
-
 const sharedOptions = {
     bundle: true,
     minify: !isDev,
-    sourcemap: isDev ? 'inline' : true,
+    sourcemap: isDev ? 'inline' : false,
     target: ['es2022'],
     format: 'esm',
     platform: 'browser',
@@ -212,8 +195,6 @@ if (isWatch) {
         esbuild.build(jsBuild),
         esbuild.build(cssBuild),
     ]);
-    normalizeSourceMapLineEndings(`${jsOutfile}.map`);
-    normalizeSourceMapLineEndings(`${cssOutfile}.map`);
 
     const jsSize = assertBuildOutput(jsOutfile, 'JS');
     const cssSize = assertBuildOutput(cssOutfile, 'CSS');

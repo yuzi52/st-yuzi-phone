@@ -27,11 +27,10 @@ npm install
 生产构建输出：
 
 - `dist/yuzi-phone.bundle.js`
-- `dist/yuzi-phone.bundle.js.map`
 - `dist/yuzi-phone.bundle.css`
-- `dist/yuzi-phone.bundle.css.map`
+- `dist/assets/phone-home-wallpaper-light.jpg`
 
-日常调试使用 `build:dev` 或 `build:watch`，它们也输出到同一组 `dist/` 文件。`check` 与 `check:ci` 任选其一；发布流程使用一次 `check:ci`。发版前重新执行 `npm run build`，不要提交开发构建产物。
+`build:dev` 与 `build:watch` 会内联 sourcemap 以便本地调试，生产构建 `npm run build` 不再生成并提交 `.map` 文件以控制仓库体积。日常调试输出到同一组 `dist/` 文件；`check` 与 `check:ci` 任选其一，发布流程使用一次 `check:ci`。发版前重新执行 `npm run build`，不要提交开发构建产物。
 
 需要隔离构建、不改动正式 `dist/` 时，可指定项目目录之外的输出目录：
 
@@ -87,6 +86,6 @@ npm run build
 ## 调试技巧
 
 - 浏览器 Network 标签确认加载的是 `dist/yuzi-phone.bundle.js` 和 `dist/yuzi-phone.bundle.css`。
-- 如果 Console 报错，优先看 sourcemap 映射到的源码位置。
+- 如果 Console 报错需要精确源码行号，本地运行 `npm run build:dev`（内联 sourcemap）复现排查。
 - 如果样式异常，先确认 `dist/yuzi-phone.bundle.css` 是否重新生成。
 - 如果扩展完全不加载，先检查 `manifest.json` 的 `js` / `css` 路径是否指向存在的文件。

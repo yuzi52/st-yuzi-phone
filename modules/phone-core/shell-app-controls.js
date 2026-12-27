@@ -42,11 +42,13 @@ function isVisibleWithinPage(element, page) {
     return false;
 }
 
-function findVisibleBottomBar(page) {
+function findVisibleBottomBar(page, bottomBars = null) {
     if (!page) return null;
 
-    return Array.from(page.querySelectorAll?.(BOTTOM_BAR_SELECTOR) || [])
-        .find((bar) => isVisibleWithinPage(bar, page)) || null;
+    const bars = Array.isArray(bottomBars)
+        ? bottomBars
+        : Array.from(page.querySelectorAll?.(BOTTOM_BAR_SELECTOR) || []);
+    return bars.find((bar) => isVisibleWithinPage(bar, page)) || null;
 }
 
 function getBottomBarBackground(bottomBar) {
@@ -71,21 +73,47 @@ function isComposerStyleMutation(mutation) {
         || target?.classList?.contains?.('yuzi-qq-composer-input');
 }
 
-function shouldRefreshForMutations(mutations, screen, root) {
+function isSelfOrAncestorOfTrackedBottomBar(target, trackedBottomBars, stopAt) {
+    if (!target || !Array.isArray(trackedBottomBars) || trackedBottomBars.length === 0) {
+        return false;
+    }
+    for (const bar of trackedBottomBars) {
+        for (let current = bar; current; current = current.parentElement || current.parentNode) {
+            if (current === target) return true;
+            if (current === stopAt) break;
+        }
+    }
+    return false;
+}
+
+function shouldRefreshForMutations(mutations, screen, root, trackedBottomBars = []) {
     const records = Array.from(mutations || []);
-    const containsBottomBar = node => node?.matches?.(BOTTOM_BAR_SELECTOR)
+    const containsBottomBar = (node) => node?.matches?.(BOTTOM_BAR_SELECTOR)
         || !!node?.querySelector?.(BOTTOM_BAR_SELECTOR);
+    const hasRelevantChildNode = (nodes) => {
+        if (!nodes || nodes.length === 0) return false;
+        for (const node of nodes) {
+            if (!node || (node.nodeType && node.nodeType !== 1)) continue;
+            if (node.tagName === 'STYLE'
+                || isSelfOrAncestorOfTrackedBottomBar(node, trackedBottomBars, screen)
+                || containsBottomBar(node)) {
+                return true;
+            }
+        }
+        return false;
+    };
     return records.length === 0 || records.some((mutation) => {
         if (isComposerStyleMutation(mutation)) return false;
-        if (mutation.target === screen || mutation.target === root) return true;
-        if (mutation.target?.tagName === 'STYLE') return true;
-        if (mutation.type === 'attributes') {
+        const target = mutation?.target;
+        if (target === screen || target === root || target?.tagName === 'STYLE') return true;
+        if (mutation?.type === 'attributes') {
             return mutation.attributeName === 'data-phone-bottom-bar'
-                || mutation.target?.classList?.contains?.('phone-page')
-                || containsBottomBar(mutation.target);
+                || target?.classList?.contains?.('phone-page')
+                || target?.matches?.(BOTTOM_BAR_SELECTOR)
+                || isSelfOrAncestorOfTrackedBottomBar(target, trackedBottomBars, screen);
         }
-        return [...(mutation.addedNodes || []), ...(mutation.removedNodes || [])]
-            .some(node => node?.tagName === 'STYLE' || containsBottomBar(node));
+        return hasRelevantChildNode(mutation?.addedNodes)
+            || hasRelevantChildNode(mutation?.removedNodes);
     });
 }
 
@@ -100,13 +128,16 @@ export function bindPhoneShellAppControls(root, {
     const unregisterTemporaryLayerHost = registerPhoneTemporaryLayerHost(temporaryLayerHost);
     const disposeProactiveIsland = bindPhoneProactiveIsland(root);
     const view = root?.ownerDocument?.defaultView || globalThis.window;
+    let trackedBottomBars = [];
 
     const refresh = () => {
         if (!indicator) return;
         const page = getCurrentPage(screen);
+        const bottomBars = page ? Array.from(page.querySelectorAll?.(BOTTOM_BAR_SELECTOR) || []) : [];
+        trackedBottomBars = bottomBars;
         const committedRoute = page?.dataset?.yuziPhoneRoute;
         const hidden = isHomeRoute(committedRoute || getCurrentRoute());
-        const bottomBar = hidden ? null : findVisibleBottomBar(page);
+        const bottomBar = hidden ? null : findVisibleBottomBar(page, bottomBars);
         const layout = bottomBar ? 'docked' : 'floating';
         indicator.hidden = hidden;
         indicator.setAttribute?.('aria-hidden', String(hidden));
@@ -154,7 +185,7 @@ export function bindPhoneShellAppControls(root, {
     const MutationObserverClass = view?.MutationObserver || globalThis.MutationObserver;
     const observer = screen && typeof MutationObserverClass === 'function'
         ? new MutationObserverClass((mutations) => {
-            if (shouldRefreshForMutations(mutations, screen, root)) scheduleRefresh();
+            if (shouldRefreshForMutations(mutations, screen, root, trackedBottomBars)) scheduleRefresh();
         })
         : null;
     observer?.observe?.(screen, {
@@ -178,6 +209,7 @@ export function bindPhoneShellAppControls(root, {
             disposeProactiveIsland();
             indicator?.removeEventListener?.('click', onIndicatorClick);
             observer?.disconnect?.();
+            trackedBottomBars = [];
             if (refreshFrameId !== null) {
                 cancelFrame?.(refreshFrameId);
                 refreshFrameId = null;

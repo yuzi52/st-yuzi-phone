@@ -3,6 +3,7 @@ import { normalizeAvatarFrameTransform } from '../resources/avatar-frame-transfo
 import { normalizeQQContactVoice } from '../voice/contact-voice.js';
 import { normalizeQQVoiceVolume } from '../voice/speech-controls.js';
 import { KAKAOTALK_PLATFORM_ID, LINE_PLATFORM_ID, normalizeMessagingPlatform, QQ_PLATFORM_ID, WECHAT_PLATFORM_ID, WHATSAPP_PLATFORM_ID } from '../platforms.js';
+import { pickProactivePatchFields, resolveProactiveTurnsFields } from './global-runtime-settings.js';
 
 function asText(value, maxLength = 1024) {
     return String(value ?? '').trim().slice(0, maxLength);
@@ -219,7 +220,7 @@ function cloneWorldbookSettings(settings) {
 
 function cloneProactiveSettings(settings) {
     const source = asObject(settings);
-    const everyTurns = Number(source.everyTurns);
+    const turns = resolveProactiveTurnsFields(source);
     const privateWeight = Number(source.privateWeight);
     const explicitPlatforms = Array.isArray(source.enabledPlatforms)
         ? [...new Set(source.enabledPlatforms.map((id) => normalizeMessagingPlatform(id)))]
@@ -228,7 +229,7 @@ function cloneProactiveSettings(settings) {
         && !(explicitPlatforms.length === 1 && explicitPlatforms[0] === QQ_PLATFORM_ID);
     return Object.freeze({
         enabled: source.enabled === true,
-        everyTurns: Number.isInteger(everyTurns) && everyTurns > 0 ? everyTurns : 5,
+        ...turns,
         privateWeight: Number.isInteger(privateWeight) && privateWeight >= 0 && privateWeight <= 100
             ? privateWeight
             : 50,
@@ -1987,13 +1988,7 @@ export function createQQV2Facade(options = {}) {
                     const snapshot = asObject(await runtime.getSnapshot());
                     const context = cloneContext(snapshot.context);
                     if (!context.scopeId) return unavailable('currentScope');
-                    const rawProactive = asObject(input);
-                    const cleanSettings = {
-                        ...(Object.hasOwn(rawProactive, 'enabled') ? { enabled: rawProactive.enabled === true } : {}),
-                        ...(Object.hasOwn(rawProactive, 'everyTurns') ? { everyTurns: rawProactive.everyTurns } : {}),
-                        ...(Object.hasOwn(rawProactive, 'privateWeight') ? { privateWeight: rawProactive.privateWeight } : {}),
-                        ...(Object.hasOwn(rawProactive, 'enabledPlatforms') ? { enabledPlatforms: rawProactive.enabledPlatforms } : {}),
-                    };
+                    const cleanSettings = pickProactivePatchFields(input);
                     const proactive = await runtime.configureProactive({
                         scopeId: context.scopeId,
                         settings: cleanSettings,
@@ -2866,6 +2861,82 @@ export function createQQV2Facade(options = {}) {
                         reconcileConversations: input.reconcileConversations === true,
                     }));
                     return Object.freeze({ ok: true, status: asText(result.status, 32) || 'saved' });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async syncSocialFeedWorldbook(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.syncSocialFeedWorldbook !== 'function') return unavailable('syncSocialFeedWorldbook');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.syncSocialFeedWorldbook({
+                        scopeId: context.scopeId,
+                        forceCleanup: input.forceCleanup === true,
+                    }));
+                    return Object.freeze({ ok: true, status: asText(result.status, 32) || 'saved' });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async runSocialFeedPrompt(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.runSocialFeedPrompt !== 'function') return unavailable('runSocialFeedPrompt');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const result = asObject(await runtime.runSocialFeedPrompt({
+                        scopeId: context.scopeId,
+                        platform: normalizeMessagingPlatform(input.platform),
+                        candidateConversationIds: asArray(input.candidateConversationIds)
+                            .map((id) => asText(id, 256))
+                            .filter(Boolean),
+                        userPrompt: String(input.userPrompt ?? ''),
+                        purpose: asText(input.purpose, 64) || 'social-feed',
+                    }));
+                    const text = String(result.text ?? result.content ?? '');
+                    return Object.freeze({
+                        ok: result.ok !== false,
+                        status: 'accepted',
+                        text,
+                        content: text,
+                        platform: normalizeMessagingPlatform(result.platform || input.platform),
+                        storyTime: asText(result.storyTime, 128),
+                    });
+                } catch (error) {
+                    return failed(error);
+                }
+            },
+            async generateSocialPostImage(input = {}) {
+                if (typeof runtime.getSnapshot !== 'function') return unavailable('getSnapshot');
+                if (typeof runtime.generateSocialPostImage !== 'function') return unavailable('generateSocialPostImage');
+                try {
+                    const snapshot = asObject(await runtime.getSnapshot());
+                    const context = cloneContext(snapshot.context);
+                    if (!context.scopeId) return unavailable('currentScope');
+                    const postId = asText(input.postId, 128);
+                    const description = asText(input.description, 1000);
+                    if (!postId) return Object.freeze({ ok: false, status: 'invalid', reason: 'social-post-required' });
+                    if (!description) return Object.freeze({ ok: false, status: 'invalid', reason: 'description-required' });
+                    const result = asObject(await runtime.generateSocialPostImage({
+                        scopeId: context.scopeId,
+                        postId,
+                        authorName: asText(input.authorName, 120),
+                        isSelf: input.isSelf === true,
+                        description,
+                    }));
+                    const path = asText(result.path || result.generatedImagePath, 2048);
+                    return Object.freeze({
+                        ok: Boolean(path),
+                        status: path ? 'accepted' : 'failed',
+                        postId: asText(result.postId || postId, 128),
+                        path,
+                        generatedImagePath: path,
+                        previousImagePath: asText(result.previousImagePath, 2048),
+                    });
                 } catch (error) {
                     return failed(error);
                 }

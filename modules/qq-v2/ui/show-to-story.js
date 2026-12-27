@@ -103,6 +103,53 @@ export function formatMessagesForStory({
 }
 
 /**
+ * 将一条朋友圈 / LINE VOOM / WhatsApp 动态整理为可插入酒馆正文输入框的自然展示文本。
+ */
+export function formatSocialPostForStory({ platform = 'wechat', post = null } = {}) {
+    if (!post || typeof post !== 'object') return '';
+    const pf = normalizeMessagingPlatform(platform || post.platform);
+    const feedLabel = pf === 'line'
+        ? 'LINE VOOM'
+        : pf === 'whatsapp'
+            ? 'WhatsApp 动态'
+            : '微信朋友圈';
+    const author = asText(post.authorName, 120) || (post.isSelf ? '我' : '好友');
+    const body = asText(post.text, 500);
+    const imgDesc = asText(post.imageDesc, 200);
+    const location = asText(post.location, 80);
+
+    const contentParts = [];
+    if (body) contentParts.push(`“${body}”`);
+    if (imgDesc) contentParts.push(`[配图：${imgDesc}]`);
+    if (location) contentParts.push(`@${location}`);
+    const summary = contentParts.join(' ') || '一条动态';
+
+    const likes = (Array.isArray(post.likes) ? post.likes : [])
+        .map((name) => asText(name, 64))
+        .filter(Boolean);
+    const comments = (Array.isArray(post.comments) ? post.comments : [])
+        .filter((c) => c && asText(c.text, 200))
+        .slice(-4);
+
+    const detailLines = [];
+    if (likes.length) {
+        const shown = likes.slice(0, 8).join('、');
+        detailLines.push(`- 点赞(${likes.length})：${shown}${likes.length > 8 ? ' 等' : ''}`);
+    }
+    for (const c of comments) {
+        const who = asText(c.authorName, 64) || '好友';
+        const replyTo = asText(c.replyTo, 64);
+        const text = asText(c.text, 160);
+        detailLines.push(replyTo ? `- 评论｜${who}回复${replyTo}：${text}` : `- 评论｜${who}：${text}`);
+    }
+
+    if (!detailLines.length) {
+        return `（我拿出手机，把${feedLabel}里「${author}」的动态递给对面看：${summary}）`;
+    }
+    return `（我拿出手机，把${feedLabel}里「${author}」的动态递给对面看：${summary}\n${detailLines.join('\n')}）`;
+}
+
+/**
  * 安全追加文本到酒馆正文输入框 `#send_textarea`（沙盒回退 `#yuzi-preview-story-input`）。
  * 复用主线 `createContentPresetInlineInteractions().appendToComposer`，绝不覆盖已有草稿，绝不自动发送。
  * 两框都不存在时回退剪贴板。
@@ -179,6 +226,31 @@ export async function showChatMessagesToStory({
         onToast?.('未检测到酒馆输入框，已复制到剪贴板');
     } else {
         onToast?.('当前环境未找到正文输入框');
+    }
+    return res;
+}
+
+/**
+ * 一键将 1 条社交动态带入酒馆正文输入框，供微信朋友圈 / LINE VOOM / WhatsApp 动态共用。
+ */
+export async function showSocialPostToStory({
+    platform = 'wechat',
+    post = null,
+    onToast = null,
+    documentRef = globalThis.document,
+} = {}) {
+    const snippet = formatSocialPostForStory({ platform, post });
+    if (!snippet) {
+        onToast?.('没有可展示的动态内容');
+        return { ok: false, mode: 'empty' };
+    }
+    const res = await insertTextIntoStoryComposer(snippet, { documentRef });
+    if (res.ok && res.mode === 'composer') {
+        onToast?.('已填入酒馆输入框，可补充台词后发送', false);
+    } else if (res.ok && res.mode === 'clipboard') {
+        onToast?.('未检测到酒馆输入框，已复制到剪贴板', false);
+    } else {
+        onToast?.('当前环境未找到正文输入框', true);
     }
     return res;
 }

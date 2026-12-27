@@ -9,6 +9,7 @@ import {
 import {
     addOrMigratePrivateContact,
     bindBubbleLongPress,
+    captureScrollAnchor,
     copyTextToClipboard,
     createPlatformMediaCache,
     createPlatformSessionController,
@@ -21,6 +22,7 @@ import {
     openPlatformMediaViewer,
     openPlatformStickerSheet,
     openPlatformWorldbookSheet,
+    restoreScrollAnchor,
 } from './platform-chat-core.js';
 import {
     openShowToStoryMultiPicker,
@@ -60,6 +62,7 @@ import {
     openCallTranscriptModal,
     parseCallBubbleMessage,
 } from './call-overlay.js';
+import { buildSocialFeedStreamNode } from './social-feed.js';
 import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
 import {
     buildImageGenButton,
@@ -67,7 +70,9 @@ import {
     createPlatformImageGenController,
     createPlatformVoiceController,
     hasPlatformAvatarOverride,
+    hasPlatformCoverOverride,
     resolvePlatformAvatarAssetId,
+    resolvePlatformCoverAssetId,
 } from './media-kit.js';
 import {
     createCurrencyPicker,
@@ -888,7 +893,11 @@ export function createWeChatApp({
         else res = await facade.intent.updatePrivateProfile?.({ conversationId, profile });
         if (!res?.ok) throw new Error(res?.error?.message || '更新失败');
         if (assetId) await mediaCache.loadMedia(assetId);
-        const label = fieldName === 'backgroundAssetId' ? '聊天背景' : '头像';
+        const label = fieldName === 'backgroundAssetId'
+            ? '聊天背景'
+            : fieldName === 'profileBackgroundAssetId'
+                ? '朋友圈封面'
+                : '头像';
         if (scope === 'clear-platform') {
             showToast(`已恢复使用共用${label}`);
         } else if (assetId) {
@@ -898,7 +907,11 @@ export function createWeChatApp({
                     ? `${label}已更新（仅在微信生效）`
                     : `${label}已更新（全部软件共用）`);
         } else {
-            showToast(fieldName === 'backgroundAssetId' ? '已清除聊天背景' : `已恢复默认${label}`);
+            showToast(fieldName === 'backgroundAssetId'
+                ? '已清除聊天背景'
+                : fieldName === 'profileBackgroundAssetId'
+                    ? '已恢复默认朋友圈封面'
+                    : `已恢复默认${label}`);
         }
         await render();
     }
@@ -907,8 +920,9 @@ export function createWeChatApp({
         if (fieldName === 'backgroundAssetId') {
             return applyProfileAssetPatch({ owner, conversationId, fieldName, assetId, scope: 'shared' });
         }
+        const label = fieldName === 'profileBackgroundAssetId' ? '封面' : '头像';
         openActionSheet({
-            title: '选择头像生效范围',
+            title: `选择${label}生效范围`,
             items: [
                 {
                     label: '仅在微信使用',
@@ -958,10 +972,11 @@ export function createWeChatApp({
         hasOverride = false,
     }) {
         const isAvatar = fieldName === 'avatarAssetId';
-        const label = isAvatar ? '头像' : '聊天背景';
+        const isCover = fieldName === 'profileBackgroundAssetId';
+        const label = isAvatar ? '头像' : isCover ? '封面' : '聊天背景';
         const hasExistingImage = Boolean(asText(currentAssetId) || asText(currentUrl));
         const items = [];
-        if (isAvatar && hasExistingImage) {
+        if ((isAvatar || isCover) && hasExistingImage) {
             items.push({
                 label: '查看大图',
                 onSelect: async () => {
@@ -1030,16 +1045,16 @@ export function createWeChatApp({
                 }),
             });
         }
-        if (isAvatar && hasOverride) {
+        if ((isAvatar || isCover) && hasOverride) {
             items.push({
-                label: '恢复使用共用头像',
+                label: `恢复使用共用${label}`,
                 attrs: { 'data-wx-restore-shared': fieldName },
                 onSelect: () => applyProfileAssetPatch({ owner, conversationId, fieldName, assetId: '', scope: 'clear-platform' }),
             });
         }
         if (asText(currentAssetId)) {
             items.push({
-                label: isAvatar ? '恢复默认头像' : '清除聊天背景',
+                label: isAvatar ? '恢复默认头像' : isCover ? '恢复默认封面' : '清除聊天背景',
                 danger: true,
                 attrs: { 'data-wx-clear-asset': fieldName },
                 onSelect: () => applyProfileAssetPatch({ owner, conversationId, fieldName, assetId: '', scope: 'shared' }),
@@ -2224,7 +2239,20 @@ export function createWeChatApp({
         const body = createScrollBody();
 
         const g1 = el('section', 'yuzi-wx-cell-group');
-        g1.append(makeInertPlainRow('朋友圈', WX_ICONS.moments));
+        const momentsRow = btn('', 'yuzi-wx-cell is-plain', { 'data-wx-open-moments': '1' });
+        const momentsIc = el('span', 'yuzi-wx-cell-icon is-sm-icon');
+        momentsIc.append(WX_ICONS.moments());
+        const momentsLab = el('span', 'yuzi-wx-cell-label');
+        momentsLab.textContent = '朋友圈';
+        const momentsArrow = el('span', 'yuzi-wx-cell-arrow');
+        momentsArrow.append(WX_ICONS.chevronRight());
+        momentsRow.append(momentsIc, momentsLab, momentsArrow);
+        momentsRow.addEventListener('click', () => {
+            momentsRow.classList.add('is-tapped');
+            pageStack.push({ type: 'moments' });
+            void render();
+        });
+        g1.append(momentsRow);
 
         const g2 = el('section', 'yuzi-wx-cell-group');
         g2.append(makeInertPlainRow('视频号', WX_ICONS.channels));
@@ -2325,7 +2353,7 @@ export function createWeChatApp({
         const g2 = el('section', 'yuzi-wx-cell-group');
         g2.append(
             makeRow('收藏', WX_ICONS.favorites, () => { pageStack.push({ type: 'favorites' }); void render(); }, wxFavCount ? String(wxFavCount) : ''),
-            makeInertPlainRow('朋友圈', WX_ICONS.album),
+            makeRow('朋友圈', WX_ICONS.album, () => { pageStack.push({ type: 'moments' }); void render(); }),
             makeInertPlainRow('卡包', WX_ICONS.cards),
             makeRow('表情', WX_ICONS.yellowEmoji, () => {
                 void openPlatformStickerSheet({
@@ -3627,6 +3655,79 @@ export function createWeChatApp({
         return frag;
     }
 
+    function renderMomentsPage(stateData) {
+        const frag = document.createDocumentFragment();
+        frag.append(renderSubHeader('朋友圈'));
+        const body = createScrollBody('is-surface');
+        const selfName = asText(stateData.context.user?.name) || '我';
+        const selfProfile = {
+            formalName: selfName,
+            ...stateData.selfProfile,
+            avatarUrl: stateData.context.user?.avatar,
+        };
+        const coverAssetId = resolvePlatformCoverAssetId(stateData.selfProfile, WECHAT_PLATFORM_ID);
+        const cover = el('div', 'yuzi-wx-moments-cover', {
+            'data-wx-moments-cover': '1',
+            title: '点击更换朋友圈封面',
+        });
+        const coverHint = el('span', 'yuzi-wx-moments-cover-hint');
+        coverHint.textContent = '轻触更换封面';
+        cover.append(coverHint);
+        if (coverAssetId) {
+            mediaCache.bindBackgroundImage(cover, coverAssetId, {
+                onLoaded: () => {
+                    cover.classList.add('has-cover-img');
+                },
+            });
+        }
+        cover.addEventListener('click', () => openProfileMediaSheet({
+            title: '更换朋友圈封面',
+            owner: 'current',
+            fieldName: 'profileBackgroundAssetId',
+            mediaKind: 'profile-background',
+            library: 'profile-background',
+            currentAssetId: coverAssetId,
+            hasOverride: hasPlatformCoverOverride(stateData.selfProfile, WECHAT_PLATFORM_ID),
+        }));
+
+        const me = el('div', 'yuzi-wx-moments-me');
+        const nameEl = el('span', 'yuzi-wx-moments-me-name');
+        nameEl.textContent = selfName;
+        me.append(nameEl, renderAvatar(selfProfile, 'is-lg'));
+        cover.append(me);
+        body.append(cover);
+
+        body.append(buildSocialFeedStreamNode({
+            platform: WECHAT_PLATFORM_ID,
+            scopeId: activeScopeId,
+            facade,
+            friends: stateData.wechatConversations,
+            selfProfile,
+            selfName,
+            storyTime: stateData.context.storyTime,
+            mediaCache,
+            hostEl: root,
+            getSettings,
+            onMutated: () => { scheduleRefresh(); },
+            onToast: showToast,
+            onPreviewImage: (src, caption) => {
+                const close = openPlatformMediaViewer({
+                    url: src,
+                    title: caption || '图片预览',
+                    kind: 'image',
+                    container: root,
+                    fallbackHost: root,
+                    onToast: showToast,
+                });
+                if (typeof close === 'function') trackOverlay(close);
+            },
+            onOpenSettings: () => openSettingsEntry('comm_worldbook', { returnOnBack: true }),
+        }));
+
+        frag.append(body);
+        return frag;
+    }
+
     function renderFavoritesPage() {
         const frag = document.createDocumentFragment();
         frag.append(renderSubHeader('收藏'));
@@ -3788,6 +3889,7 @@ export function createWeChatApp({
             else if (current?.type === 'profile') content = renderProfilePage(current, stateData);
             else if (current?.type === 'chat-info') content = renderChatInfoPage(current, stateData);
             else if (current?.type === 'groups') content = renderGroupsPage(stateData);
+            else if (current?.type === 'moments') content = renderMomentsPage(stateData);
             else if (current?.type === 'favorites') content = renderFavoritesPage();
             else if (current?.type === 'settings') content = renderSettingsPage();
             else if (current?.type === 'me-edit') content = renderMeEditPage(stateData);
@@ -3816,9 +3918,15 @@ export function createWeChatApp({
             const prevSelStart = wasInputFocused ? prevInput.selectionStart : null;
             const prevSelEnd = wasInputFocused ? prevInput.selectionEnd : null;
 
+            let sameSceneBodyAnchor = null;
             if (oldScene && lastSceneKey) {
                 const prevScrollEl = oldScene.querySelector('.yuzi-wx-body');
-                if (prevScrollEl) sceneScrollTops.set(lastSceneKey, prevScrollEl.scrollTop);
+                if (prevScrollEl) {
+                    sceneScrollTops.set(lastSceneKey, prevScrollEl.scrollTop);
+                    if (nextKey === lastSceneKey) {
+                        sameSceneBodyAnchor = captureScrollAnchor(prevScrollEl);
+                    }
+                }
             }
 
             const nextScene = el('div', 'yuzi-wx-scene', { 'data-wx-scene-key': nextKey });
@@ -3869,9 +3977,12 @@ export function createWeChatApp({
                             }
                         }
                     }
-                } else if (nextKey === lastSceneKey && sceneScrollTops.has(nextKey)) {
+                } else if (nextKey === lastSceneKey) {
                     const bodyEl = nextScene.querySelector('.yuzi-wx-body');
-                    if (bodyEl) bodyEl.scrollTop = sceneScrollTops.get(nextKey);
+                    if (bodyEl) {
+                        if (sameSceneBodyAnchor) restoreScrollAnchor(bodyEl, sameSceneBodyAnchor);
+                        else if (sceneScrollTops.has(nextKey)) bodyEl.scrollTop = sceneScrollTops.get(nextKey);
+                    }
                 }
             } else {
                 oldScene.classList.remove('is-push-in', 'is-pop-in');

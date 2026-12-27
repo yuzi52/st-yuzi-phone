@@ -20,6 +20,7 @@ import {
     resetPhoneRuntimeScope,
 } from './state.js';
 import { getCurrentRoute, navigateTo, onRouteChange } from './routing.js';
+import { syncPhoneInteractionFeelAttribute } from './route-motion.js';
 import { bindPhoneShellAppControls } from './shell-app-controls.js';
 import {
     ensureRouteRuntimeSubscription,
@@ -233,6 +234,7 @@ export function initPhoneUI() {
     applyAppearanceFontLibrary(state.phoneContainer, settings.appearanceFontLibrary);
     applyPhoneThemeMode(settings.phoneThemeMode);
     applyReadableTextScale(state.phoneContainer, settings.phoneReadableTextScalePercent);
+    syncPhoneInteractionFeelAttribute(state.phoneContainer, settings);
     state.isPhoneUiInitialized = true;
 
     initializePhoneRuntimeBindings(state);
@@ -260,6 +262,7 @@ export function onPhoneActivated() {
     applyAppearanceFontLibrary(state.phoneContainer, settings.appearanceFontLibrary);
     applyPhoneThemeMode(settings.phoneThemeMode);
     applyReadableTextScale(state.phoneContainer, settings.phoneReadableTextScalePercent);
+    syncPhoneInteractionFeelAttribute(state.phoneContainer, settings);
     const shouldRefreshRoute = consumePhoneRouteRefreshPending(state)
         || !hasCommittedPhoneRoutePage(state);
     activatePhoneRuntimeState(state, { requestRoute: shouldRefreshRoute });

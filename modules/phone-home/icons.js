@@ -11,6 +11,7 @@ function resolveExtensionAssetUrl(assetPath) {
 const PHONE_STATUS_SIGNAL_ICON = resolveExtensionAssetUrl('assets/phone-status-signal.svg');
 const PHONE_STATUS_WIFI_ICON = resolveExtensionAssetUrl('assets/phone-status-wifi.svg');
 const PHONE_STATUS_BATTERY_ICON = resolveExtensionAssetUrl('assets/phone-status-battery.svg');
+const QQ_APP_DEFAULT_ICON = resolveExtensionAssetUrl('assets/app-icon-qq.jpg');
 
 export const PHONE_NAV_ICON_PATHS = Object.freeze({
     back: 'M16 19L8 12L16 5',
@@ -26,12 +27,8 @@ function buildAppIcon(content, colorA, colorB) {
 }
 
 export function getQQAppIcon(customIcon = '') {
-    if (customIcon) return `<img src="${escapeHtmlAttr(customIcon)}" class="phone-app-icon-img" alt="QQ">`;
-    return `<div class="phone-app-icon-svg">${getTextIcon(
-        'Q',
-        'var(--yuzi-phone-home-qq-icon-start)',
-        'var(--yuzi-phone-home-qq-icon-end)',
-    )}</div>`;
+    const src = customIcon || QQ_APP_DEFAULT_ICON;
+    return `<img src="${escapeHtmlAttr(src)}" class="phone-app-icon-img" alt="QQ">`;
 }
 
 export function getWeChatAppIcon(customIcon = '') {

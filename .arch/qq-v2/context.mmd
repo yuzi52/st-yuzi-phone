@@ -1,0 +1,74 @@
+flowchart TD
+    subgraph UILayer["五套消息平台与跨端界面层"]
+        QQShell["QQ 主界面壳"]
+        OtherPlatformShells["微信·LINE·WhatsApp·KakaoTalk 界面壳"]
+        SharedPlatformCore["跨端共享交互内核（消息窗·节拍·通话·动态·租约）"]
+        RouteMount["路由预备与显隐挂载"]
+    end
+
+    subgraph FacadeLayer["应用门面层"]
+        AppFacade["查询与意图统一门面"]
+    end
+
+    subgraph RuntimeLayer["生产运行时与协调层"]
+        ProdRuntime["生产运行时编排"]
+        ScopeCoord["作用域会话协调器"]
+        ProactiveSvc["主动消息与节拍服务"]
+        RequestRouter["AI 请求与双后端路由"]
+        PromptVoice["提示词、语音与共享资源"]
+    end
+
+    subgraph DomainLayer["领域与协议校验层"]
+        DomainRepo["领域仓储与作用域隔离"]
+        ActionValidator["AI 动作批次解析与原子校验"]
+    end
+
+    subgraph StorageLayer["IndexedDB 分离存储"]
+        StateStore["领域状态与共享资源文档仓"]
+        MediaStore["媒体二进制独立仓"]
+        UxScopeStore["作用域扩展交互与动态状态仓"]
+    end
+
+    subgraph GatewayLayer["宿主与世界书网关"]
+        HostAdapter["宿主上下文与删聊适配"]
+        WorldbookProj["世界书单聊群聊与动态投影服务"]
+        WorldbookGw["世界书整书读写网关"]
+        AIBackends["酒馆代理与数据库 AI 通道"]
+    end
+
+    QQShell -->|"委托挂载"| RouteMount
+    OtherPlatformShells -->|"委托挂载"| RouteMount
+    OtherPlatformShells -->|"复用跨端原语"| SharedPlatformCore
+    QQShell -->|"局部复用共享组件"| SharedPlatformCore
+    RouteMount -->|"核对作用域并订阅"| AppFacade
+    QQShell -->|"通过门面读写"| AppFacade
+    OtherPlatformShells -->|"通过门面读写"| AppFacade
+    SharedPlatformCore -->|"调用会话与媒体接口"| AppFacade
+
+    AppFacade -->|"调度领域操作"| ProdRuntime
+    ProdRuntime -->|"管理会话代次"| ScopeCoord
+    ProdRuntime -->|"推进主动回复"| ProactiveSvc
+    ProdRuntime -->|"发起会话生成"| RequestRouter
+    ProdRuntime -->|"装配上下文与语音"| PromptVoice
+    ProdRuntime -->|"读写作用域数据"| DomainRepo
+    ProdRuntime -->|"同步与清理投影"| WorldbookProj
+    ProdRuntime -->|"读取身份与删聊消歧"| HostAdapter
+    ProdRuntime -->|"读写扩展交互状态"| UxScopeStore
+
+    ProactiveSvc -->|"复用生成链路"| RequestRouter
+    RequestRouter -->|"解析与原子校验"| ActionValidator
+    RequestRouter -->|"分发请求"| AIBackends
+    ActionValidator -->|"原子提交变更"| DomainRepo
+
+    DomainRepo -->|"事务写入结构状态"| StateStore
+    DomainRepo -->|"同事务读写与回收媒体"| MediaStore
+    PromptVoice -->|"读写跨聊天共享资源"| StateStore
+
+    ScopeCoord -->|"读取最新宿主作用域"| HostAdapter
+    WorldbookProj -->|"读写投影元数据"| DomainRepo
+    WorldbookProj -->|"单聊与群聊条目读写"| WorldbookGw
+    WorldbookGw -->|"按次取最新上下文"| HostAdapter
+
+    click ScopeCoord href "./impl/state-scope-session.mmd" "下钻作用域会话生命周期状态机"
+    click WorldbookProj href "./impl/seq-worldbook-sync.mmd" "下钻世界书唯一投影与删聊清理时序"
+    click WorldbookGw href "./impl/seq-worldbook-sync.mmd" "查看世界书整书读写与代次校验"

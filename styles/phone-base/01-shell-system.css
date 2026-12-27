@@ -208,6 +208,10 @@
     pointer-events: none;
 }
 
+#yuzi-phone-standalone .yuzi-phone-temporary-layer-host:has(> :is(.yuzi-ux-modal-backdrop, .yuzi-wa-story-overlay, .yuzi-ux-call-screen, .yuzi-pf-media-viewer)) {
+    z-index: 22;
+}
+
 #yuzi-phone-standalone .yuzi-phone-temporary-layer-host > * {
     pointer-events: auto;
 }
@@ -235,8 +239,20 @@
     background: var(--yuzi-phone-home-indicator-color);
 }
 
+#yuzi-phone-standalone[data-yuzi-interaction-feel="on"] .yuzi-phone-home-indicator > span {
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+#yuzi-phone-standalone[data-yuzi-interaction-feel="on"] .yuzi-phone-home-indicator:hover > span {
+    transform: scaleX(1.06);
+}
+
 #yuzi-phone-standalone .yuzi-phone-home-indicator:active > span {
     opacity: var(--yuzi-phone-home-indicator-press-opacity);
+}
+
+#yuzi-phone-standalone[data-yuzi-interaction-feel="on"] .yuzi-phone-home-indicator:active > span {
+    transform: scale(0.94, 0.88);
 }
 
 #yuzi-phone-standalone .yuzi-phone-home-indicator[hidden] {
@@ -301,6 +317,8 @@
 #yuzi-phone-standalone .yuzi-phone-shell:has([data-yuzi-phone-status-bar-tone="light"]) .yuzi-phone-status-bar {
     --yuzi-phone-status-icon-filter: none;
     color: var(--yuzi-phone-home-app-label-color-on-dark);
+    z-index: 23;
+    pointer-events: none;
 }
 
 .phone-page.yuzi-qq-app {

@@ -3,8 +3,8 @@
  *
  * - All persistent UX state (global UX switches, per-scope convPrefs, convActivity,
  *   presence/deferred queue, callRecords, LINE theme preset, bookmarks/Keep/starred,
- *   message reactions) is directly re-exported from `ux-state-store.js` and persisted
- *   lazily in IndexedDB `ux_scopes`.
+ *   message reactions, socialPosts) is directly re-exported from `ux-state-store.js`
+ *   and persisted lazily in IndexedDB `ux_scopes`.
  * - Ephemeral message floors live strictly in a per-scope in-memory Map — ZERO bytes
  *   are ever written to `extensionSettings` or `yuzi_phone_multi_chat_ux`.
  */
@@ -12,7 +12,12 @@
 import {
     DEFAULT_GLOBAL_UX_SETTINGS,
     addKeepMemo,
+    addSocialPost,
+    addSocialPostComment,
+    addSocialPostLikes,
     attachUxStateStore,
+    clearSocialPosts,
+    deleteSocialPost,
     deleteUxScopeState,
     flushUxState,
     getCallRecord,
@@ -23,6 +28,7 @@ import {
     getGlobalUxSettings,
     getLineThemeId,
     getMessageReactions,
+    getSocialPost,
     getUxStorageStats,
     hydrateUxScope,
     isMessageBookmarked,
@@ -31,6 +37,7 @@ import {
     listCallRecords,
     listConversationActivities,
     listDeferredConversations,
+    listSocialPosts,
     patchConvPrefs,
     patchConversationActivity,
     patchConversationPresence,
@@ -43,13 +50,20 @@ import {
     summarizeCallRecordById,
     toggleMessageBookmark,
     toggleMessageReaction,
+    toggleSocialPostLike,
     updateGlobalUxSettings,
+    updateSocialPostImage,
 } from '../storage/ux-state-store.js';
 
 export {
     DEFAULT_GLOBAL_UX_SETTINGS,
     addKeepMemo,
+    addSocialPost,
+    addSocialPostComment,
+    addSocialPostLikes,
     attachUxStateStore,
+    clearSocialPosts,
+    deleteSocialPost,
     deleteUxScopeState,
     flushUxState,
     getCallRecord,
@@ -61,6 +75,7 @@ export {
     getGlobalUxSettings,
     getLineThemeId,
     getMessageReactions,
+    getSocialPost,
     getUxStorageStats,
     hydrateUxScope,
     isMessageBookmarked,
@@ -69,6 +84,7 @@ export {
     listCallRecords,
     listConversationActivities,
     listDeferredConversations,
+    listSocialPosts,
     patchConvPrefs,
     patchConversationActivity,
     patchConversationPresence,
@@ -81,7 +97,9 @@ export {
     summarizeCallRecordById,
     toggleMessageBookmark,
     toggleMessageReaction,
+    toggleSocialPostLike,
     updateGlobalUxSettings,
+    updateSocialPostImage,
 };
 
 export const LINE_THEME_PRESETS = Object.freeze([

@@ -1,0 +1,86 @@
+flowchart TD
+    subgraph Startup["加载互斥与初始化"]
+        Boot["扩展或脚本入口启动"]
+        SingletonGuard{"活跃实例或旧痕迹守卫"}
+        AbortDuplicate["提示重复加载并中止"]
+        ClaimToken["登记实例归属令牌"]
+        InitSettings["初始化配置库"]
+        ParallelBoot["并行装配外壳 UI、QQ 运行时与正文气泡"]
+        CheckEnabled{"扩展处于启用态？"}
+        StartBg["启动后台服务与未读角标"]
+        KeepBgStopped["保持后台服务停机"]
+        RollbackInit["回滚子域与外壳并释放本实例令牌"]
+
+        Boot --> SingletonGuard
+        SingletonGuard -->|"检测到冲突"| AbortDuplicate
+        SingletonGuard -->|"无冲突"| ClaimToken
+        ClaimToken --> InitSettings
+        InitSettings --> ParallelBoot
+        ParallelBoot -.->|"初始化异常"| RollbackInit
+        ParallelBoot --> CheckEnabled
+        CheckEnabled -->|"是"| StartBg
+        CheckEnabled -->|"否"| KeepBgStopped
+    end
+
+    subgraph ToggleDestroy["停用与卸载清理"]
+        StopTrigger["停用扩展或触发卸载"]
+        StopBg["递增代次并停用后台服务"]
+        DestroyShell["销毁手机壳运行时"]
+        IsUnload{"执行完整卸载？"}
+        HideEntry["隐藏入口并保留配置"]
+        FullCleanup["注销命令监听并销毁子域"]
+        ReleaseToken["刷盘设置并按令牌释放单例"]
+
+        StopTrigger --> StopBg
+        StopBg --> DestroyShell
+        DestroyShell --> IsUnload
+        IsUnload -->|"停用"| HideEntry
+        IsUnload -->|"卸载"| FullCleanup
+        FullCleanup --> ReleaseToken
+    end
+
+    subgraph ChatSwitch["聊天切换主干流"]
+        ChatChanged["宿主触发聊天切换"]
+        MarkPending["标记手机路由待刷新"]
+        BgBarrier["后台切聊二段更新屏障"]
+        ResumeBg["按新代次恢复派生与旁路"]
+        HomeWait["主屏可见二段刷新等待"]
+        RerenderHome["稳定后重渲主屏"]
+        SwitchQQScope["串行切换 QQ 作用域会话"]
+        RefreshQQRoute["刷新角标并在 QQ 页重渲"]
+
+        ChatChanged --> MarkPending
+        ChatChanged --> BgBarrier
+        ChatChanged --> HomeWait
+        ChatChanged --> SwitchQQScope
+        BgBarrier -->|"二段更新或超时"| ResumeBg
+        HomeWait -->|"二段更新且在主屏"| RerenderHome
+        SwitchQQScope --> RefreshQQRoute
+    end
+
+    subgraph PhoneActivation["手机显隐与激活"]
+        TogglePhone["用户切换手机显隐"]
+        TargetVisible{"目标为显示？"}
+        DeactivateShell["置失活、停时钟并取消候选页"]
+        ShellMounted{"手机壳已挂载？"}
+        BuildShell["构建外壳并应用主题字体"]
+        RenderHome["注册路由订阅并渲染主屏"]
+        ApplyAppearance["应用外观并消费待刷新标记"]
+        NeedRender{"需刷新或无活跃页？"}
+        RenderCurrent["按当前路由重渲并同帧提交"]
+        KeepCurrent["恢复时钟并保持现存页面"]
+
+        TogglePhone --> TargetVisible
+        TargetVisible -->|"隐藏"| DeactivateShell
+        TargetVisible -->|"显示"| ShellMounted
+        ShellMounted -->|"首次"| BuildShell
+        BuildShell --> RenderHome
+        ShellMounted -->|"复用"| ApplyAppearance
+        ApplyAppearance --> NeedRender
+        NeedRender -->|"是"| RenderCurrent
+        NeedRender -->|"否"| KeepCurrent
+    end
+
+    click BgBarrier href "./impl/seq-derived-fields.mmd" "下钻派生字段与切聊二段屏障时序"
+    click ResumeBg href "./impl/seq-derived-fields.mmd" "下钻派生字段后台调度时序"
+    click SwitchQQScope href "./qq-v2/impl/state-scope-session.mmd" "下钻 QQ 作用域会话状态机"

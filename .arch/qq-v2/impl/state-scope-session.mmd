@@ -1,0 +1,31 @@
+stateDiagram-v2
+    [*] --> Idle : 初始空闲
+
+    state "空闲" as Idle
+    state "串行切换中" as Transitioning
+    state "就绪可写" as Ready
+    state "失效拒绝" as Rejected
+    state "已销毁" as Destroyed
+
+    Idle --> Idle : 新刷新请求入队并取代旧请求
+    Idle --> Transitioning : 串行队列读取作用域成功，创建新代次
+    Idle --> Rejected : 宿主不可用或读取作用域失败
+    Idle --> Destroyed : 运行时销毁
+
+    Transitioning --> Ready : 旧域清理与当前域对齐完成，发布就绪会话
+    Transitioning --> Idle : 新刷新请求到达，立即撤销当代次并重排
+    Transitioning --> Rejected : 转场或就绪回调异常，撤销当代次
+    Transitioning --> Destroyed : 运行时销毁，撤销当代次
+
+    Ready --> Ready : 最新代次读写放行，已撤销旧代次晚到写入拦截拒绝
+    Ready --> Idle : 新刷新请求到达，立即撤销当前会话并入队
+    Ready --> Destroyed : 运行时销毁，撤销当前会话
+
+    Rejected --> Idle : 新刷新请求到达，重新入队尝试恢复
+    Rejected --> Destroyed : 运行时销毁
+
+    Destroyed --> [*]
+
+    note right of Transitioning
+        切聊投影清理与对齐见 ./seq-worldbook-sync.mmd
+    end note
