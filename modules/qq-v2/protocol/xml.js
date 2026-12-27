@@ -102,28 +102,32 @@ function parseNone(element) {
 }
 
 function parseCreatePrivate(element) {
-    rejectUnknownAttributes(element, new Set(['id', 'name']));
+    rejectUnknownAttributes(element, new Set(['id', 'name', 'platform']));
     ensureLeafText(element);
     if (!textIsEmpty(element)) throw new QQV2ProtocolError('create-private 不允许文本内容');
+    const platform = asText(element.getAttribute('platform'), 32);
     return {
         type: 'create-private',
         id: requireText(element.getAttribute('id'), '新私聊引用', 256),
         name: requireText(element.getAttribute('name'), '人物名字', 120),
+        ...(platform ? { platform } : {}),
     };
 }
 
 function parseCreateGroup(element) {
-    rejectUnknownAttributes(element, new Set(['id', 'name', 'owner', 'members']));
+    rejectUnknownAttributes(element, new Set(['id', 'name', 'owner', 'members', 'platform']));
     ensureLeafText(element);
     if (!textIsEmpty(element)) throw new QQV2ProtocolError('create-group 不允许文本内容');
     const members = parseList(element.getAttribute('members'));
     if (members.length < 2) throw new QQV2ProtocolError('新群聊至少需要两名成员');
+    const platform = asText(element.getAttribute('platform'), 32);
     return {
         type: 'create-group',
         id: requireText(element.getAttribute('id'), '新群聊引用', 256),
         name: requireText(element.getAttribute('name'), '群名称', 120),
         owner: requireText(element.getAttribute('owner'), '群主', 256),
         members,
+        ...(platform ? { platform } : {}),
     };
 }
 
@@ -226,6 +230,7 @@ export function validateQQV2ActionBatch(actions, options = {}) {
     const created = new Map();
     let hasMessage = false;
     let hasRead = false;
+    let hasUnread = false;
     let hasNone = false;
     let hasTransfer = false;
 
@@ -256,6 +261,19 @@ export function validateQQV2ActionBatch(actions, options = {}) {
                 throw new QQV2ProtocolError('read 只允许用于私聊');
             }
             hasRead = true;
+            return;
+        }
+        if (action.type === 'unread') {
+            if (!['private-reply', 'private-proactive'].includes(scenario) || (conversationKind(conversations, action.conversation) || created.get(action.conversation)) !== 'private') {
+                throw new QQV2ProtocolError('unread 只允许用于私聊');
+            }
+            hasUnread = true;
+            return;
+        }
+        if (action.type === 'pace') {
+            if (!['private-reply', 'private-proactive'].includes(scenario) || (conversationKind(conversations, action.conversation) || created.get(action.conversation)) !== 'private') {
+                throw new QQV2ProtocolError('pace 只允许用于私聊');
+            }
             return;
         }
         if (action.type === 'transfer') {
@@ -292,10 +310,11 @@ export function validateQQV2ActionBatch(actions, options = {}) {
     }
     if (hasNone && actions.length !== 1) throw new QQV2ProtocolError('none 必须是唯一动作');
     if (scenario === 'private-reply' && (
-        (!hasMessage && !hasRead && !hasTransfer)
-        || (hasRead && (hasMessage || hasTransfer))
+        (!hasMessage && !hasRead && !hasUnread && !hasTransfer)
+        || ((hasRead || hasUnread) && (hasMessage || hasTransfer))
+        || (hasRead && hasUnread)
     )) {
-        throw new QQV2ProtocolError('私聊回复必须返回消息、转账处理或 read，且 read 不能与其他回复并存');
+        throw new QQV2ProtocolError('私聊回复必须返回消息、转账处理、read 或 unread，且 read/unread 不能与其他回复并存');
     }
     return actions.map((action) => ({ ...action }));
 }

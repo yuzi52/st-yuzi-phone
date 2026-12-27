@@ -60,6 +60,10 @@ import {
 import { createRenderLeaseCoordinator } from './render-lease-coordinator.js';
 import { createViewSnapshotCache } from './view-snapshot-cache.js';
 import {
+    consumePendingChatOpenTarget,
+    subscribePendingChatOpenTarget,
+} from './notification-navigation.js';
+import {
     QQ_FIGMA_ROOT_ICON_MAP,
     QQ_FIGMA_TOOL_ICON_MAP,
     createQQFigmaIconElement,
@@ -72,6 +76,8 @@ import { downloadJsonPack, pickJsonPackFile } from './json-pack-actions.js';
 import { normalizeQQV2TagName, parseQQV2TagInput } from '../domain/story-context-tags.js';
 import { messageTextColorCssValue } from '../domain/message-text-color.js';
 import { summarizeQQVoiceMessage } from '../voice/service.js';
+import { QQ_PLATFORM_ID, normalizeMessagingPlatform } from '../platforms.js';
+import { addOrMigratePrivateContact } from './platform-chat-core.js';
 
 const TABS = Object.freeze([
     ['messages', '消息'],
@@ -504,11 +510,16 @@ function groupLifecycleAction(group) {
     return source.selfRole === 'admin' || source.selfRole === 'member' ? 'leave' : '';
 }
 
+function isQQPlatformConversation(conversation) {
+    return normalizeMessagingPlatform(conversation?.platform) === QQ_PLATFORM_ID;
+}
+
 function groupFriendCandidates(conversations, excludedPersonIds = []) {
     const excluded = new Set(asArray(excludedPersonIds).map(asText).filter(Boolean));
     return asArray(conversations).filter((conversation) => (
         conversation?.kind === 'private'
         && ['active', 'contact'].includes(conversation.status)
+        && isQQPlatformConversation(conversation)
         && asText(conversation.personId)
         && !excluded.has(conversation.personId)
     ));
@@ -755,6 +766,7 @@ function isNearMessageBottom({ scrollTop = 0, clientHeight = 0, scrollHeight = 0
     return Number(scrollHeight) - (Number(scrollTop) + Number(clientHeight)) <= Number(threshold);
 }
 function isVisibleConversation(conversation) {
+    if (!isQQPlatformConversation(conversation)) return false;
     if (conversation?.kind === 'group') return conversation.hiddenFromMessages !== true;
     return conversation?.kind === 'private' && conversation.status !== 'contact';
 }
@@ -971,7 +983,7 @@ async function loadContactsRootModel(facade) {
     const result = await facade?.query?.conversations?.();
     const conversations = result?.ok ? asArray(result.conversations) : [];
     const contacts = Object.freeze(conversations
-        .filter(isContact)
+        .filter((conversation) => isQQPlatformConversation(conversation) && isContact(conversation))
         .map((conversation) => Object.freeze({
             ...profileViewModel(conversation),
             conversation,
@@ -1099,6 +1111,7 @@ export function createQQApp({
     let root = null;
     let viewport = null;
     let disposed = false;
+    let unsubscribePendingChatOpen = null;
     let renderEpoch = 0;
     let resolveReady;
     const ready = new Promise(resolve => { resolveReady = resolve; });
@@ -4815,14 +4828,32 @@ export function createQQApp({
         });
         cancel.addEventListener('click', clearOverlay);
         confirm.addEventListener('click', async () => {
-            const result = await facade.intent.createPrivateConversation({ name: input.value });
+            confirm.disabled = true;
+            error.textContent = '';
+            const result = await addOrMigratePrivateContact({
+                facade,
+                name: input.value,
+                targetPlatform: QQ_PLATFORM_ID,
+                container: root,
+            });
+            if (result?.cancelled) {
+                clearOverlay();
+                return;
+            }
             if (!result?.ok) {
                 error.textContent = result?.error?.message || t("创建失败，请检查名字");
+                syncEnabled();
                 return;
             }
             clearOverlay();
-            if (result?.result?.created === false) {
-                return go({ type: 'profile', conversationId: result.result.conversation.conversationId });
+            if (result.migrated) {
+                tab = 'messages';
+                page = null;
+                await render();
+                return;
+            }
+            if (result.created === false && result.conversation?.conversationId) {
+                return go({ type: 'profile', conversationId: result.conversation.conversationId });
             }
             tab = 'messages';
             page = null;
@@ -6343,6 +6374,28 @@ export function createQQApp({
         void enqueueSettingsSave(() => persistSettings(form, field)).catch(report);
     };
 
+    const openNotificationTarget = (target) => {
+        if (target && typeof target === 'object') {
+            if (target.platform && target.platform !== 'qq') return false;
+            target = target.conversationId;
+        }
+        const targetId = asText(target);
+        if (!targetId || disposed || !isCurrent() || !isVisible()) return false;
+        if (page?.type === 'chat' && page.conversationId === targetId) {
+            closeTransientUi();
+            return true;
+        }
+        closeTransientUi();
+        if (page?.type === 'chat') closeOpenedChat();
+        if (page?.type === 'settings' && page.kind === 'image-library') clearImageLibrarySelection();
+        page = null;
+        void openChat({ conversationId: targetId }).catch(error => {
+            settleReady(false);
+            report(error);
+        });
+        return true;
+    };
+
     const handleRootClick = (event) => { void handleClick(event).catch(report); };
     const handleRootSubmit = (event) => { void handleSubmit(event).catch(report); };
 
@@ -6363,7 +6416,12 @@ export function createQQApp({
             window.addEventListener('yuzi-phone-resize-start', handlePhoneResizeStart);
             root.replaceChildren(viewport);
             skin = mountQQSkin(root, 'theme', report);
-            void render().catch(error => { settleReady(false); report(error); });
+            unsubscribePendingChatOpen?.();
+            unsubscribePendingChatOpen = subscribePendingChatOpenTarget(openNotificationTarget);
+            const pendingTarget = consumePendingChatOpenTarget('qq');
+            if (!pendingTarget || !openNotificationTarget(pendingTarget)) {
+                void render().catch(error => { settleReady(false); report(error); });
+            }
             return this;
         },
         handleChange: (event) => consumeLocalChange(event) || (
@@ -6410,6 +6468,8 @@ export function createQQApp({
             return render();
         },
         destroy() {
+            unsubscribePendingChatOpen?.();
+            unsubscribePendingChatOpen = null;
             closeOpenedChat();
             disposed = true;
             settleReady(false);

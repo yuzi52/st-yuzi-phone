@@ -19,6 +19,11 @@ import { BODY_DIALOGUE_EMOTIONS } from '../../body-dialogue/emotions.js';
 import { normalizeQQContactVoice } from '../../qq-v2/voice/contact-voice.js';
 
 const chevron = '<span class="phone-ios-row-chevron" aria-hidden="true">›</span>';
+const searchIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20L16.5 16.5"/></svg>';
+const starIcon = (filled, size = 18) => filled
+    ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.2l-5.64 2.98 1.08-6.29-4.57-4.45 6.31-.92L12 2.8z"/></svg>`
+    : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.68 5.44 6 .87-4.34 4.23 1.03 5.98L12 16.9l-5.37 2.82 1.03-5.98-4.34-4.23 6-.87L12 3.2z"/></svg>`;
+const checkIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
 const switchControl = (key, checked, label, disabled = false) => `<span class="phone-ios-switch"><input type="checkbox" role="switch" data-body-setting="${key}" aria-label="${attr(label)}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="phone-ios-switch-track" aria-hidden="true"></span></span>`;
 const section = (label, html) => `<h2 class="phone-ios-group-header">${esc(label)}</h2><section class="phone-ios-group">${html}</section>`;
 const action = (id, label, danger = false) => `<button type="button" class="phone-ios-row is-action${danger ? ' is-danger' : ''}" data-body-action="${id}">${esc(label)}</button>`;
@@ -32,6 +37,9 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     let config = service.readConfig(), drafts = { ...config.prompts }, people = [], scope = service.getScope();
     let disposed = false, busy = false, loadVersion = 0, groupedCleanup = () => {}, previewViews = [], previewFrame = null;
     let peopleImages = createDialogueImages();
+    const personAvatarUrls = new Map();
+    let peopleQuery = '', peopleFilter = 'all', peopleSelecting = false, composingPeopleSearch = false;
+    const selectedPeopleIds = new Set();
     let backgroundImages = createDialogueImages(), backgroundValue = null, backgroundMediaId = '', backgroundVersion = 0;
     let sheet = null, personDraft = null, personCard = '', personVersion = 0;
     let cancelPackPick = () => {};
@@ -44,10 +52,11 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     const validPerson = token => !disposed && token === personVersion && service.getScope().card === personCard;
     const handleError = error => toast(error?.message || '操作失败，请重试', true);
     const moduleSettings = createBodyModuleSettings({ container, pageRuntime, onChange: () => { if (!disposed) updateInjection(); } });
+    const canUseStrictNamed = () => config.base && (config.avatar || config.voice);
     const promptEditor = (key, owner) => {
         const dirty = drafts[key] !== config.prompts[key];
         const id = `yuzi-body-prompt-${owner}`;
-        const label = { name: '姓名规则 · 头像与朗读共用', emotion: '情绪提示词', base: '基础提示词', bilingual: '双语提示词', tone: '语气标记提示词',
+        const label = { name: '姓名规则 · 头像与朗读共用', emotion: '情绪提示词', anonymousRole: '未知人物与路人提示词', base: '基础提示词', bilingual: '双语提示词', tone: '语气标记提示词',
             prosody: '语速与表现力提示词', punctuation: '标点表达提示词' }[key];
         return `<div class="yuzi-body-prompt-editor"><label class="phone-ios-field-label" for="${id}">${label}</label>
             <textarea class="phone-ios-field" id="${id}" data-body-prompt="${key}">${esc(drafts[key])}</textarea>
@@ -86,24 +95,152 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         container.querySelectorAll('[data-body-dirty]').forEach(node => { node.hidden = drafts[node.dataset.bodyDirty] === config.prompts[node.dataset.bodyDirty]; });
         container.querySelectorAll('[data-body-save]').forEach(button => { button.disabled = busy || drafts[button.dataset.bodySave] === config.prompts[button.dataset.bodySave]; });
     }
-    function updatePeople() {
+    function resetPeopleImages() {
         peopleImages.dispose();
-        const images = peopleImages = createDialogueImages();
+        peopleImages = createDialogueImages();
+        personAvatarUrls.clear();
+    }
+    function resetPeopleControls() {
+        peopleQuery = '';
+        peopleFilter = 'all';
+        peopleSelecting = false;
+        selectedPeopleIds.clear();
+        const search = q('[data-body-people-search]');
+        if (search) search.value = '';
+    }
+    function getVisiblePeople() {
+        const keyword = peopleQuery.trim().toLocaleLowerCase();
+        return people.filter(person => {
+            if (peopleFilter === 'favorite' && !person.favorite) return false;
+            if (keyword && !person.name.toLocaleLowerCase().includes(keyword)) return false;
+            return true;
+        });
+    }
+    function updatePeople({ resetImages = false } = {}) {
+        if (resetImages) resetPeopleImages();
+        const images = peopleImages;
         const panel = q('#yuzi-body-panel-people');
         if (!panel) return;
-        panel.innerHTML = (people.map(person => `<button type="button" class="phone-ios-row is-tappable" data-body-person="${attr(person.id)}"><span class="yuzi-body-person-initial">${esc(Array.from(person.name)[0])}</span><span class="phone-ios-row-label">${esc(person.name)}</span>${chevron}</button>`).join('')
-            || `<p class="phone-ios-row-empty">${scope.card ? '尚未创建人物' : '请先打开一张角色卡'}</p>`) + (scope.card
-                ? action('new-person', '新建人物') + action('import-people', '导入人物配置') + action('export-people', '导出全部人物配置') : '');
-        panel.querySelectorAll('.yuzi-body-person-initial').forEach((avatar, index) => {
-            void images.load(people[index].avatar).then(url => {
-                if (disposed || !container.contains(avatar) || !url) return;
-                const image = document.createElement('img');
-                image.className = 'phone-ios-thumb'; image.alt = '';
-                image.onload = () => { if (!disposed && container.contains(avatar)) avatar.replaceWith(image); };
-                image.src = url;
-            }).catch(() => { /* Keep the initial when the stored avatar cannot be read. */ });
+        const existingIds = new Set(people.map(person => person.id));
+        for (const id of [...selectedPeopleIds]) if (!existingIds.has(id)) selectedPeopleIds.delete(id);
+        const hasCard = Boolean(scope.card), hasPeople = hasCard && people.length > 0;
+        if (!hasPeople) { peopleSelecting = false; selectedPeopleIds.clear(); }
+
+        const tools = q('[data-body-people-tools]');
+        const list = q('[data-body-people-list]');
+        const normalActions = q('[data-body-people-normal-actions]');
+        const batchActions = q('[data-body-people-batch-actions]');
+        if (tools) tools.hidden = !hasPeople;
+
+        const search = q('[data-body-people-search]');
+        if (search && search.value !== peopleQuery) search.value = peopleQuery;
+        const clearBtn = q('[data-body-action="clear-people-search"]');
+        if (clearBtn) clearBtn.hidden = !peopleQuery;
+
+        const favCount = people.filter(person => person.favorite).length;
+        const allCountEl = q('[data-body-people-count="all"]');
+        const favCountEl = q('[data-body-people-count="favorite"]');
+        if (allCountEl) allCountEl.textContent = String(people.length);
+        if (favCountEl) favCountEl.textContent = String(favCount);
+        container.querySelectorAll('[data-body-people-filter]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.bodyPeopleFilter === peopleFilter));
         });
-        q('[data-body-scope]').textContent = (scope.name || '未选择角色卡') + (scope.card ? ' · 同一卡不同聊天共用' : '');
+
+        const toggleSelectBtn = q('[data-body-action="toggle-people-select"]');
+        if (toggleSelectBtn) {
+            toggleSelectBtn.textContent = peopleSelecting ? '完成' : '多选';
+            toggleSelectBtn.classList.toggle('is-active', peopleSelecting);
+        }
+
+        const visible = hasPeople ? getVisiblePeople() : [];
+        const selectBar = q('[data-body-people-select-bar]');
+        if (selectBar) selectBar.hidden = !hasPeople || !peopleSelecting;
+        if (peopleSelecting && hasPeople) {
+            const visibleIds = new Set(visible.map(person => person.id));
+            const allVisibleSelected = visible.length > 0 && visible.every(person => selectedPeopleIds.has(person.id));
+            const selectAllBtn = q('[data-body-action="toggle-people-select-all"]');
+            if (selectAllBtn) {
+                selectAllBtn.textContent = allVisibleSelected ? '取消全选' : '全选';
+                selectAllBtn.disabled = visible.length === 0;
+            }
+            const hiddenSelected = [...selectedPeopleIds].filter(id => !visibleIds.has(id)).length;
+            const meta = q('[data-body-people-select-meta]');
+            if (meta) {
+                meta.textContent = hiddenSelected > 0
+                    ? `已选 ${selectedPeopleIds.size} 人（另含 ${hiddenSelected}）`
+                    : `已选 ${selectedPeopleIds.size} 人`;
+            }
+        }
+
+        if (list) {
+            if (!hasCard) {
+                list.innerHTML = '<p class="phone-ios-row-empty">请先打开一张角色卡</p>';
+            } else if (!people.length) {
+                list.innerHTML = '<p class="phone-ios-row-empty">尚未创建人物</p>';
+            } else if (!visible.length) {
+                const keyword = peopleQuery.trim();
+                const emptyText = keyword
+                    ? (peopleFilter === 'favorite' ? `收藏中未找到“${keyword}”` : `未找到名为“${keyword}”的人物`)
+                    : '还没有收藏的人物，点列表右侧星标即可收藏';
+                list.innerHTML = `<p class="phone-ios-row-empty">${esc(emptyText)}</p>`;
+            } else {
+                list.innerHTML = visible.map(person => {
+                    const cachedUrl = person.avatar?.mediaId ? personAvatarUrls.get(person.avatar.mediaId) : '';
+                    const avatarHtml = cachedUrl
+                        ? `<img class="phone-ios-thumb" src="${attr(cachedUrl)}" alt="">`
+                        : `<span class="yuzi-body-person-initial" data-body-avatar-person="${attr(person.id)}">${esc(Array.from(person.name)[0] || '?')}</span>`;
+                    if (peopleSelecting) {
+                        const checked = selectedPeopleIds.has(person.id);
+                        return `<div class="yuzi-body-person-item">
+                            <button type="button" class="phone-ios-row is-tappable yuzi-body-person-main" data-body-person-select="${attr(person.id)}" aria-pressed="${checked}">
+                                <span class="yuzi-body-person-check${checked ? ' is-checked' : ''}" aria-hidden="true">${checked ? checkIcon : ''}</span>
+                                ${avatarHtml}
+                                <span class="phone-ios-row-label yuzi-body-person-name-wrap">
+                                    <span class="phone-ios-row-title">${esc(person.name)}</span>
+                                    ${person.favorite ? `<span class="yuzi-body-star-mark is-inline" aria-label="已收藏">${starIcon(true, 14)}</span>` : ''}
+                                </span>
+                            </button>
+                        </div>`;
+                    }
+                    return `<div class="yuzi-body-person-item">
+                        <button type="button" class="phone-ios-row is-tappable yuzi-body-person-main" data-body-person="${attr(person.id)}">
+                            ${avatarHtml}
+                            <span class="phone-ios-row-label phone-ios-row-title">${esc(person.name)}</span>
+                        </button>
+                        <button type="button" class="yuzi-body-person-fav${person.favorite ? ' is-favorite' : ''}" data-body-person-fav="${attr(person.id)}" aria-label="${attr(`${person.favorite ? '取消收藏' : '收藏'}${person.name}`)}" aria-pressed="${Boolean(person.favorite)}">${starIcon(Boolean(person.favorite), 18)}</button>
+                        ${chevron}
+                    </div>`;
+                }).join('');
+
+                const byId = new Map(visible.map(person => [person.id, person]));
+                list.querySelectorAll('[data-body-avatar-person]').forEach(avatar => {
+                    const person = byId.get(avatar.dataset.bodyAvatarPerson);
+                    if (!person?.avatar) return;
+                    const mediaId = person.avatar.mediaId;
+                    void images.load(person.avatar).then(url => {
+                        if (disposed || images !== peopleImages || !url) return;
+                        if (mediaId) personAvatarUrls.set(mediaId, url);
+                        if (!container.contains(avatar)) return;
+                        const image = document.createElement('img');
+                        image.className = 'phone-ios-thumb'; image.alt = '';
+                        image.onload = () => { if (!disposed && container.contains(avatar)) avatar.replaceWith(image); };
+                        image.src = url;
+                    }).catch(() => { /* Keep the initial when the stored avatar cannot be read. */ });
+                });
+            }
+        }
+
+        if (normalActions) normalActions.hidden = !hasCard || peopleSelecting;
+        if (batchActions) batchActions.hidden = !hasCard || !peopleSelecting;
+        const deleteSelectedBtn = q('[data-body-action="delete-selected-people"]');
+        if (deleteSelectedBtn) {
+            const count = selectedPeopleIds.size;
+            deleteSelectedBtn.disabled = busy || count === 0;
+            deleteSelectedBtn.textContent = count > 0 ? `删除所选 (${count})` : '删除所选';
+        }
+
+        const scopeNode = q('[data-body-scope]');
+        if (scopeNode) scopeNode.textContent = (scope.name || '未选择角色卡') + (scope.card ? ' · 同一卡不同聊天共用' : '');
         updateInjection();
     }
     function updateInjection() {
@@ -160,6 +297,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 input.dispatchEvent(new Event('input', { bubbles: true }));
             }
         });
+        const strictEnabled = canUseStrictNamed();
+        const strictSwitch = q('[data-body-setting="strictNamed"]');
+        strictSwitch.disabled = !strictEnabled;
+        strictSwitch.closest('.phone-ios-row').classList.toggle('is-disabled', !strictEnabled);
         const originalSwitch = q('[data-body-setting="readOriginal"]');
         originalSwitch.disabled = !config.bilingual;
         originalSwitch.closest('.phone-ios-row').classList.toggle('is-disabled', !config.bilingual);
@@ -196,8 +337,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         container.innerHTML = buildSettingsPageFrame({ title: '正文对话气泡', bodyClass: 'phone-app-body phone-settings-scroll phone-ios-grouped-page yuzi-body-settings', bodyHtml: `
             <section class="phone-ios-group"><label class="phone-ios-row"><span class="phone-ios-row-label">启用正文对话气泡</span>${switchControl('enabled', config.enabled, '启用正文对话气泡')}</label>${numberRow('layers')}</section>
             <p class="phone-ios-group-footer">${t("总开关开启后，仅启用模块的提示词会写入当前角色绑定的主世界书。")}</p>
-            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base'), 'base')
+            ${section('正文美化模块', disclosure('base', '基础格式', promptEditor('base', 'base')
+                    + `<label class="phone-ios-row${canUseStrictNamed() ? '' : ' is-disabled'}"><span class="phone-ios-row-label">仅匹配带姓名对白</span>${switchControl('strictNamed', config.strictNamed, '仅匹配带姓名对白', !canUseStrictNamed())}</label>`, 'base')
                 + disclosure('avatar', '头像与姓名', promptEditor('name', 'avatar')
+                    + disclosure('anonymousRole', '未知人物与路人规则', promptEditor('anonymousRole', 'anonymousRole'), 'anonymousRole')
                     + disclosure('emotion', '情绪', promptEditor('emotion', 'emotion'), 'emotion'), 'avatar')
                 + disclosure('bilingual', '双语模式', promptEditor('bilingual', 'bilingual'), 'bilingual')
                 + disclosure('voice', '正文朗读', promptEditor('name', 'voice')
@@ -209,7 +352,28 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                     + disclosure('punctuation', '标点表达', promptEditor('punctuation', 'punctuation'), 'punctuation')
                     + '<p class="phone-ios-group-footer">共用设置 → TTS 的当前连接，点击对白尾部播放。</p>', 'voice')
                 + '<div data-body-module-list></div>')}
-            ${section('人物', disclosure('people', '人物管理', ''))}
+            ${section('人物', disclosure('people', '人物管理', `
+                <div class="yuzi-body-people-tools" data-body-people-tools hidden>
+                    <div class="yuzi-body-people-search">
+                        <span class="yuzi-body-people-search-icon" aria-hidden="true">${searchIcon}</span>
+                        <input type="search" class="phone-ios-field yuzi-body-people-search-input" data-body-people-search value="${attr(peopleQuery)}" placeholder="搜索人物名字" aria-label="搜索人物名字" autocomplete="off">
+                        <button type="button" class="yuzi-body-people-search-clear" data-body-action="clear-people-search" aria-label="清空搜索" ${peopleQuery ? '' : 'hidden'}>×</button>
+                    </div>
+                    <div class="yuzi-body-people-bar">
+                        <div class="phone-ios-seg" role="group" aria-label="人物筛选">
+                            <button type="button" class="phone-ios-seg-item yuzi-body-people-tab" data-body-people-filter="all" aria-pressed="${peopleFilter === 'all'}"><span>全部</span><span class="yuzi-body-people-count" data-body-people-count="all">0</span></button>
+                            <button type="button" class="phone-ios-seg-item yuzi-body-people-tab" data-body-people-filter="favorite" aria-pressed="${peopleFilter === 'favorite'}"><span class="yuzi-body-star-mark" aria-hidden="true">★</span><span>收藏</span><span class="yuzi-body-people-count" data-body-people-count="favorite">0</span></button>
+                        </div>
+                        <button type="button" class="phone-ios-mini-btn yuzi-body-people-select-toggle" data-body-action="toggle-people-select">多选</button>
+                    </div>
+                    <div class="yuzi-body-people-select-bar" data-body-people-select-bar hidden>
+                        <button type="button" class="phone-ios-mini-btn yuzi-body-people-select-all" data-body-action="toggle-people-select-all">全选</button>
+                        <span class="yuzi-body-people-select-meta" data-body-people-select-meta aria-live="polite">已选 0 人</span>
+                    </div>
+                </div>
+                <div class="yuzi-body-people-list" data-body-people-list></div>
+                <div class="yuzi-body-people-actions" data-body-people-normal-actions hidden>${action('new-person', '新建人物')}${action('import-people', '导入人物配置')}${action('export-people', '导出全部人物配置')}</div>
+                <div class="yuzi-body-people-actions" data-body-people-batch-actions hidden><button type="button" class="phone-ios-row is-action is-danger" data-body-action="delete-selected-people" disabled>删除所选</button></div>`))}
             <p class="phone-ios-group-footer" data-body-scope></p>
             ${section('美化', '<div class="yuzi-body-preview" data-body-preview></div>' + disclosure('style', '美化参数', style))}
             <section class="phone-ios-group">${disclosure('injection', t("查看写入内容"),
@@ -226,7 +390,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         const token = ++loadVersion, nextScope = service.getScope();
         const records = await service.listPeople();
         if (disposed || token !== loadVersion || nextScope.card !== service.getScope().card) return;
-        scope = nextScope; people = records; updatePeople();
+        scope = nextScope; people = records; updatePeople({ resetImages: true });
     }
     async function save(next, promptKey = '') {
         if (busy || disposed) return;
@@ -277,14 +441,15 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (!validPerson(token)) return;
             const names = new Set(existing.map(person => person.name));
             const duplicates = incoming.filter(person => names.has(person.name)).length;
+            const favorites = incoming.filter(person => person.favorite).length;
             closeSheet(); closeConfirmation();
             const content = duplicates ? document.createElement('label') : null;
             if (content) {
                 content.className = 'phone-ios-row';
                 content.innerHTML = '<span class="phone-ios-row-label">覆盖同名人物</span><span class="phone-ios-switch"><input type="checkbox" role="switch" data-people-overwrite aria-label="覆盖同名人物"><span class="phone-ios-switch-track" aria-hidden="true"></span></span>';
             }
-            const message = `将导入当前角色卡「${service.getScope().name}」的 ${incoming.length} 位人物。`
-                + (duplicates ? `\n其中 ${duplicates} 位与本地同名，默认保留本地；开启覆盖将替换其整套配置，其他人物不受影响。` : '')
+            const message = `将导入当前角色卡「${service.getScope().name}」的 ${incoming.length} 位人物${favorites ? `（含 ${favorites} 位收藏）` : ''}。`
+                + (duplicates ? `\n其中 ${duplicates} 位与本地同名，默认保留本地；开启覆盖将替换其整套配置（含收藏状态），其他人物不受影响。` : '')
                 + '\n音色使用你的 TTS 连接；不导入密钥，也不自动开启正文模块。';
             confirmation = showConfirmDialog(container, '导入人物配置', message, () => {
                 if (busy || !validPerson(token)) return;
@@ -299,10 +464,49 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         }, { runtime: pageRuntime, maxBytes: BODY_DIALOGUE_PACK_BYTES,
             onError: message => { if (validPerson(token)) toast(message, true); } });
     }
+    async function togglePersonFavorite(id) {
+        const card = service.getScope().card;
+        if (!card || busy) return;
+        const index = people.findIndex(person => person.id === id);
+        if (index < 0) return;
+        const target = people[index], nextFavorite = !target.favorite;
+        personCard = card; const token = ++personVersion;
+        busy = true;
+        try {
+            const saved = await service.setPersonFavorite(card, id, nextFavorite);
+            if (!validPerson(token)) return;
+            const currentIndex = people.findIndex(person => person.id === saved.id);
+            if (currentIndex >= 0) people[currentIndex] = saved;
+            updatePeople();
+            toast(saved.favorite ? `已收藏“${saved.name}”` : `已取消收藏“${saved.name}”`);
+        } catch (error) { handleError(error); }
+        finally { busy = false; if (!disposed) updatePeople(); }
+    }
+    function deleteSelectedPeople() {
+        const card = service.getScope().card;
+        if (!card || busy || !selectedPeopleIds.size) return;
+        const targets = people.filter(person => selectedPeopleIds.has(person.id));
+        if (!targets.length) return;
+        personCard = card; const token = ++personVersion;
+        closeSheet(); closeConfirmation();
+        const previewNames = targets.length <= 5 ? `\n包括：${targets.map(person => person.name).join('、')}` : '';
+        confirmation = showConfirmDialog(container, '删除选中人物',
+            `确定删除选中的 ${targets.length} 位人物资料？不会删除 QQ 仓库的原素材。${previewNames}`, () => {
+                if (busy || !validPerson(token)) return;
+                busy = true; updatePeople();
+                void service.deletePeople(card, targets.map(person => person.id)).then(async removed => {
+                    if (!validPerson(token)) return;
+                    peopleSelecting = false; selectedPeopleIds.clear();
+                    await loadPeople();
+                    toast(`已删除 ${removed.length} 位人物`);
+                }).catch(handleError).finally(() => { busy = false; if (!disposed) updatePeople(); });
+            }, `删除 (${targets.length})`, '取消', pageRuntime);
+    }
     async function editPerson(person) {
         if (!service.getScope().card || busy) return;
         personCard = service.getScope().card; const token = ++personVersion;
-        personDraft = person ? structuredClone(person) : { name: '', language: '', avatar: null, frame: null, bubble: null, voice: null };
+        personDraft = person ? { ...structuredClone(person), favorite: Boolean(person.favorite) }
+            : { name: '', favorite: false, language: '', avatar: null, frame: null, bubble: null, voice: null };
         personDraft.emotionAvatars ||= {};
         if (!person) {
             busy = true;
@@ -331,13 +535,16 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                     const index = people.findIndex(person => person.id === saved.id), previous = people[index];
                     if (previous && previous.name === saved.name && previous.avatar?.mediaId === saved.avatar?.mediaId
                         && !(draft.avatar?.blob instanceof Blob)) {
-                        people[index] = saved; updateInjection();
+                        people[index] = saved; updatePeople();
                     } else await loadPeople();
                     toast('人物已保存');
                 }).catch(handleError).finally(() => { busy = false; controls.forEach(control => { control.disabled = false; }); if (alive) updatePersonColor(); });
                 return false;
             },
-            bodyHtml: `<section class="phone-ios-group"><label class="phone-ios-row is-block"><span class="phone-ios-field-label">姓名</span><input class="phone-ios-field" data-person-name value="${attr(draft.name)}" placeholder="填写正文中的姓名" autocomplete="off"></label></section>
+            bodyHtml: `<section class="phone-ios-group">
+                    <label class="phone-ios-row is-block"><span class="phone-ios-field-label">姓名</span><input class="phone-ios-field" data-person-name value="${attr(draft.name)}" placeholder="填写正文中的姓名" autocomplete="off"></label>
+                    <label class="phone-ios-row"><span class="phone-ios-row-label">收藏此人物</span><span class="phone-ios-switch"><input type="checkbox" role="switch" data-person-favorite aria-label="收藏此人物" ${draft.favorite ? 'checked' : ''}><span class="phone-ios-switch-track" aria-hidden="true"></span></span></label>
+                </section>
                 ${section('形象与声音', slots.map(([key, label]) => `<button type="button" class="phone-ios-row is-tappable" data-person-slot="${key}"><span class="phone-ios-row-label">${label}</span><span class="phone-ios-row-value" data-person-slot-value="${key}">${key === 'emotions' ? `${BODY_DIALOGUE_EMOTIONS.filter(({ id }) => draft.emotionAvatars[id]).length} / ${BODY_DIALOGUE_EMOTIONS.length}` : key === 'voice' ? esc(draft.voice?.name || '未设置') : draft[key] ? `<img class="phone-ios-thumb" alt="${label}" data-person-thumb="${key}">` : '未设置'}${chevron}</span></button>`).join('')
                     + `<label class="phone-ios-row"><span class="phone-ios-row-label">语言</span><input class="phone-ios-inline-input" type="text" data-person-language aria-label="语言" value="${attr(normalizeBodyDialogueLanguage(draft.language))}" placeholder="默认" autocomplete="off"></label>
                     <div class="phone-ios-row"><span class="phone-ios-row-label">对白文字色</span><div class="phone-ios-row-actions">
@@ -349,6 +556,8 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         if (!sheet) return;
         const name = sheet.overlay.querySelector('[data-person-name]');
         sheet.bind(name, 'input', () => { draft.name = name.value; });
+        const favorite = sheet.overlay.querySelector('[data-person-favorite]');
+        sheet.bind(favorite, 'change', () => { draft.favorite = favorite.checked; });
         const language = sheet.overlay.querySelector('[data-person-language]');
         sheet.bind(language, 'input', () => { draft.language = language.value; });
         const color = sheet.overlay.querySelector('[data-person-color]');
@@ -552,7 +761,38 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         }
         if (button.dataset.bodyRestore) { drafts[button.dataset.bodyRestore] = bodyDialogueDefaultPrompts(config)[button.dataset.bodyRestore]; updateDrafts(); return; }
         if (button.dataset.bodySave) { const key = button.dataset.bodySave; void save({ ...config, prompts: { ...config.prompts, [key]: drafts[key] } }, key); return; }
+        if (button.dataset.bodyPeopleFilter) {
+            const nextFilter = button.dataset.bodyPeopleFilter === 'favorite' ? 'favorite' : 'all';
+            if (peopleFilter !== nextFilter) { peopleFilter = nextFilter; updatePeople(); }
+            return;
+        }
+        if (button.dataset.bodyAction === 'clear-people-search') {
+            peopleQuery = '';
+            const search = q('[data-body-people-search]');
+            if (search) { search.value = ''; search.focus(); }
+            updatePeople(); return;
+        }
+        if (button.dataset.bodyAction === 'toggle-people-select') {
+            peopleSelecting = !peopleSelecting;
+            if (!peopleSelecting) selectedPeopleIds.clear();
+            updatePeople(); return;
+        }
+        if (button.dataset.bodyAction === 'toggle-people-select-all') {
+            const visible = getVisiblePeople();
+            if (!visible.length) return;
+            const allSelected = visible.every(person => selectedPeopleIds.has(person.id));
+            if (allSelected) visible.forEach(person => selectedPeopleIds.delete(person.id));
+            else visible.forEach(person => selectedPeopleIds.add(person.id));
+            updatePeople(); return;
+        }
+        if (button.dataset.bodyPersonSelect) {
+            const id = button.dataset.bodyPersonSelect;
+            if (selectedPeopleIds.has(id)) selectedPeopleIds.delete(id); else selectedPeopleIds.add(id);
+            updatePeople(); return;
+        }
         if (busy) return;
+        if (button.dataset.bodyPersonFav) { void togglePersonFavorite(button.dataset.bodyPersonFav); return; }
+        if (button.dataset.bodyAction === 'delete-selected-people') { deleteSelectedPeople(); return; }
         if (button.dataset.bodyAction === 'bubble-background') showBubbleBackgroundMenu();
         if (button.dataset.bodyNumber) {
             const key = button.dataset.bodyNumber, [title, min, max, step] = BODY_DIALOGUE_NUMBERS[key];
@@ -569,7 +809,20 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         mount() {
             paint(); void loadPeople().catch(handleError);
             pageRuntime.addEventListener(container, 'click', click);
+            pageRuntime.addEventListener(container, 'compositionstart', event => {
+                if (event.target.matches?.('[data-body-people-search]')) composingPeopleSearch = true;
+            });
+            pageRuntime.addEventListener(container, 'compositionend', event => {
+                if (!event.target.matches?.('[data-body-people-search]')) return;
+                composingPeopleSearch = false;
+                peopleQuery = event.target.value;
+                updatePeople();
+            });
             pageRuntime.addEventListener(container, 'input', event => {
+                if (event.target.matches?.('[data-body-people-search]')) {
+                    if (composingPeopleSearch || event.isComposing) return;
+                    peopleQuery = event.target.value; updatePeople(); return;
+                }
                 const key = event.target.dataset.bodyPrompt;
                 if (key) { drafts[key] = event.target.value; updateDrafts(); }
                 const setting = event.target.dataset.bodySetting;
@@ -591,12 +844,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 }
                 const current = service.getScope();
                 if (current.card !== scope.card) {
-                    personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation(); scope = current; people = []; updatePeople(); paintPreview();
+                    personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation();
+                    resetPeopleControls(); scope = current; people = []; updatePeople({ resetImages: true }); paintPreview();
                     void loadPeople().catch(handleError);
                 } else if (current.userName !== scope.userName) { scope = current; paintPreview(); }
                 updateStatus();
             }));
         },
-        dispose() { groupedCleanup(); disposed = true; peopleImages.dispose(); backgroundImages.dispose(); moduleSettings.dispose(); personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation(); cancelAnimationFrame(previewFrame); previewViews.splice(0).forEach(view => view.dispose()); styleRows = {}; activeStyleRows = []; },
+        dispose() { groupedCleanup(); disposed = true; resetPeopleImages(); backgroundImages.dispose(); moduleSettings.dispose(); personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation(); cancelAnimationFrame(previewFrame); previewViews.splice(0).forEach(view => view.dispose()); styleRows = {}; activeStyleRows = []; },
     };
 }

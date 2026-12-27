@@ -158,7 +158,7 @@ function applySettings() {
     settingsSnapshot = next;
     const keys = Object.keys(next).filter(key => key !== 'prompts' && (key === 'bubbleBackground'
         ? JSON.stringify(previous[key]) !== JSON.stringify(next[key]) : previous[key] !== next[key]));
-    const structural = keys.some(key => ['enabled', 'base', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
+    const structural = keys.some(key => ['enabled', 'base', 'strictNamed', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
         || (key === 'bubble' && next.base));
     const speechChanged = keys.includes('prosody') || (keys.includes('readOriginal') && next.bilingual);
     if (structural) { configVersion++; voice?.stop(); }
@@ -314,10 +314,11 @@ async function peopleChanged(card, changes) {
         const visualKeys = ['id', 'name', 'avatar', 'emotionAvatars', 'frame', 'bubble', 'voice'];
         const rebuild = changes.some(({ previous, person, mediaChanged }) => mediaChanged
             || visualKeys.some(key => JSON.stringify(previous?.[key]) !== JSON.stringify(person?.[key])));
+        const styleChanged = !rebuild && changes.some(({ previous, person }) => previous?.textColor !== person?.textColor);
         if (!rebuild && loadedCard === card) {
             for (const { person } of changes) people.set(person.name, person);
-            for (const entry of retained.values()) entry.updateStyle(config, people);
-        } else {
+            if (styleChanged) for (const entry of retained.values()) entry.updateStyle(config, people);
+        } else if (rebuild || styleChanged) {
             loadedCard = null;
             if (rebuild) { configVersion++; voice?.stop(); }
             schedule();
@@ -419,10 +420,24 @@ export const bodyDialogueService = {
             [snapshot.avatar, snapshot.frame, snapshot.bubble, ...Object.values(snapshot.emotionAvatars || {})].some(asset => asset?.blob instanceof Blob) }]);
         return person;
     },
+    async setPersonFavorite(card, id, favorite) {
+        if (getBodyDialogueScope().card !== card) throw new Error('角色卡已切换，请重新打开人物管理');
+        const token = generation;
+        const { person, previous } = await repository.setPersonFavorite(card, id, favorite,
+            () => token === generation && getBodyDialogueScope().card === card);
+        if (loadedCard === card && previous.name === person.name) people.set(person.name, person);
+        return person;
+    },
     async deletePerson(card, id) {
+        await this.deletePeople(card, [id]);
+    },
+    async deletePeople(card, ids) {
         if (getBodyDialogueScope().card !== card) throw new Error('角色卡已切换');
-        const previous = await repository.deletePerson(card, id);
-        if (previous) await peopleChanged(card, [{ previous, person: null }]);
+        const token = generation;
+        const removed = await repository.deletePeople(card, ids,
+            () => token === generation && getBodyDialogueScope().card === card);
+        if (removed.length) await peopleChanged(card, removed.map(previous => ({ previous, person: null })));
+        return removed;
     },
 };
 

@@ -6,6 +6,7 @@ import { BODY_DIALOGUE_EMOTIONS } from './emotions.js';
 import { normalizeQQContactVoice } from '../qq-v2/voice/contact-voice.js';
 
 const FORMAT = 'yuzi-phone-body-dialogue-people';
+const SCHEMA_VERSION = 2;
 const IMAGE_BYTES = 8 * 1024 * 1024;
 export const BODY_DIALOGUE_PACK_BYTES = 64 * 1024 * 1024;
 const slots = ['avatar', 'frame', 'bubble'];
@@ -19,6 +20,7 @@ function personFields(source) {
     if (!isObject(source)) throw new Error('人物配置必须是对象');
     const name = text(source.name, '姓名');
     if (!name || /[|「」\r\n]/u.test(name)) throw new Error('姓名不能为空，也不能包含对白格式分隔符');
+    if (typeof source.favorite !== 'boolean') throw new Error(`${name}的收藏标记缺失或无效`);
     const textColor = normalizeBodyDialogueColor(source.textColor);
     if (source.textColor != null && source.textColor !== '' && !textColor) throw new Error(`${name}的对白文字色必须为 #RRGGBB 格式`);
     let voice = null;
@@ -28,7 +30,7 @@ function personFields(source) {
         if (!voiceId) throw new Error(`${name}的音色 ID 不能为空`);
         voice = normalizeQQContactVoice({ voiceId, name: text(source.voice.name, '音色名字') || voiceId, volume: source.voice.volume });
     }
-    return { name, language: normalizeBodyDialogueLanguage(text(source.language ?? '', '语言')), textColor, voice };
+    return { name, favorite: source.favorite, language: normalizeBodyDialogueLanguage(text(source.language ?? '', '语言')), textColor, voice };
 }
 
 function decoration(source, slot) {
@@ -58,7 +60,7 @@ export async function exportBodyDialoguePeoplePack(records) {
         return { dataUrl: await fileToDataUrl(asset.blob), ...decoration(asset, slot) };
     };
     for (const record of records) {
-        const person = personFields(record);
+        const person = personFields({ ...record, favorite: Boolean(record?.favorite) });
         for (const slot of slots) {
             person[slot] = await encodeImage(record[slot], slot, `${person.name}的${slot === 'avatar' ? '头像' : slot === 'frame' ? '头像框' : '气泡'}`);
         }
@@ -68,7 +70,7 @@ export async function exportBodyDialoguePeoplePack(records) {
         }
         people.push(person);
     }
-    const pack = { format: FORMAT, schemaVersion: 1, people };
+    const pack = { format: FORMAT, schemaVersion: SCHEMA_VERSION, people };
     if (new Blob([JSON.stringify(pack)]).size > BODY_DIALOGUE_PACK_BYTES) throw new Error('人物配置包不能超过 64MB');
     return pack;
 }
@@ -97,7 +99,7 @@ export async function readBodyDialoguePeoplePack(source, isCurrent = () => true)
     if (typeof source !== 'string' || new Blob([source]).size > BODY_DIALOGUE_PACK_BYTES) throw new Error('人物配置包不能超过 64MB');
     let pack;
     try { pack = JSON.parse(source); } catch { throw new Error('文件不是有效的 JSON'); }
-    if (!isObject(pack) || pack.format !== FORMAT || pack.schemaVersion !== 1 || !Array.isArray(pack.people)) {
+    if (!isObject(pack) || pack.format !== FORMAT || pack.schemaVersion !== SCHEMA_VERSION || !Array.isArray(pack.people)) {
         throw new Error('不是支持的正文人物配置包');
     }
     if (!pack.people.length) throw new Error('配置包中没有人物');

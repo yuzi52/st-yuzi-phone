@@ -235,6 +235,8 @@ function buildScopedFontOverrideCss(activeFont) {
         `${phoneRoot} .yuzi-phone-theater-builtin *:not(svg):not(svg *):not(.fa):not(.fas):not(.far):not(.fal):not(.fab):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.monospace):not(.phone-monospace):not(code):not(pre):not(kbd):not(samp)`,
         `${phoneRoot} .yuzi-qq-app`,
         `${phoneRoot} .yuzi-qq-app *:not(svg):not(svg *):not(.fa):not(.fas):not(.far):not(.fal):not(.fab):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.monospace):not(.phone-monospace):not(code):not(pre):not(kbd):not(samp):not(input):not(textarea):not(select)`,
+        `${phoneRoot} :is(.yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app)`,
+        `${phoneRoot} :is(.yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app) *:not(svg):not(svg *):not(.fa):not(.fas):not(.far):not(.fal):not(.fab):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.monospace):not(.phone-monospace):not(code):not(pre):not(kbd):not(samp):not(input):not(textarea):not(select)`,
         `${phoneRoot} .phone-app-page`,
         `${phoneRoot} .phone-settings-page`,
         `${phoneRoot} .phone-home`,
@@ -250,7 +252,8 @@ function buildScopedFontOverrideCss(activeFont) {
         + `${phoneRoot} .yuzi-phone-status-time,\n`
         + `${phoneRoot} .phone-settings-font-preview,\n`
         + `${phoneRoot} .phone-settings-font-preview * { font-family: ${cssFamily} !important; }\n`
-        + `${phoneRoot} .yuzi-qq-app :where(button, input, textarea, select) { font-family: ${cssFamily} !important; }`;
+        + `${phoneRoot} .yuzi-qq-app :where(button, input, textarea, select),\n`
+        + `${phoneRoot} :is(.yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app) :where(button, input, textarea, select) { font-family: ${cssFamily} !important; }`;
 }
 
 function getStyleElement() {

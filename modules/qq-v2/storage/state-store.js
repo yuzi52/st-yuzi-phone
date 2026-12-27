@@ -1,8 +1,9 @@
 import { t } from '../../i18n/index.js';
 const DB_NAME = 'yuzi-phone-qq-v2';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = 'state';
 const MEDIA_STORE_NAME = 'media';
+const UX_SCOPE_STORE_NAME = 'ux_scopes';
 const STATE_KEY = 'root';
 const IMAGE_LIBRARY_KEY = 'imageLibraryAssets';
 const STICKERS_KEY = 'qq-v2.resources.stickers';
@@ -42,6 +43,10 @@ function isBlob(value) {
 }
 
 function mediaKey(value) {
+    return String(value ?? '').trim();
+}
+
+function uxScopeKey(value) {
     return String(value ?? '').trim();
 }
 
@@ -170,6 +175,7 @@ export function createMemoryQQV2StateStore(initialState = undefined) {
     const initial = prepareStateForPersistence(initialState);
     let state = initial.state;
     const media = new Map(initial.writes);
+    const uxScopes = new Map();
     let pending = Promise.resolve();
 
     return Object.freeze({
@@ -196,6 +202,22 @@ export function createMemoryQQV2StateStore(initialState = undefined) {
         async readMedia(key) {
             await pending;
             return media.get(mediaKey(key)) || null;
+        },
+        async readUxScope(scopeId) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey || !uxScopes.has(normalizedKey)) return null;
+            return clone(uxScopes.get(normalizedKey));
+        },
+        async writeUxScope(scopeId, value) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey) return false;
+            uxScopes.set(normalizedKey, clone(value));
+            return true;
+        },
+        async deleteUxScope(scopeId) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey) return false;
+            return uxScopes.delete(normalizedKey);
         },
         async close() {},
     });
@@ -228,6 +250,9 @@ function openDatabase(indexedDb) {
             const mediaStore = db.objectStoreNames.contains(MEDIA_STORE_NAME)
                 ? transaction.objectStore(MEDIA_STORE_NAME)
                 : db.createObjectStore(MEDIA_STORE_NAME, { keyPath: 'id' });
+            if (!db.objectStoreNames.contains(UX_SCOPE_STORE_NAME)) {
+                db.createObjectStore(UX_SCOPE_STORE_NAME, { keyPath: 'scopeId' });
+            }
 
             if (Number(event.oldVersion) < 2) {
                 const stateRequest = stateStore.get(STATE_KEY);
@@ -255,10 +280,23 @@ export function createIndexedDbQQV2StateStore(options = {}) {
     }
     let databasePromise = null;
     let pending = Promise.resolve();
+    const uxPendingByScope = new Map();
 
     const database = () => {
         if (!databasePromise) databasePromise = openDatabase(indexedDb);
         return databasePromise;
+    };
+    const enqueueUxScope = (scopeId, fn) => {
+        const normalizedKey = uxScopeKey(scopeId);
+        const prev = uxPendingByScope.get(normalizedKey) || Promise.resolve();
+        const task = prev.then(fn);
+        const settled = task.catch(() => {}).finally(() => {
+            if (uxPendingByScope.get(normalizedKey) === settled) {
+                uxPendingByScope.delete(normalizedKey);
+            }
+        });
+        uxPendingByScope.set(normalizedKey, settled);
+        return task;
     };
     const readState = async () => {
         const db = await database();
@@ -292,6 +330,45 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         await transactionDone(transaction, '读取 QQ v2 媒体');
         return isBlob(record?.blob) ? record.blob : null;
     };
+    const readUxScopeRecord = async (scopeId) => {
+        const normalizedKey = uxScopeKey(scopeId);
+        if (!normalizedKey) return null;
+        const db = await database();
+        const transaction = db.transaction([UX_SCOPE_STORE_NAME], 'readonly');
+        const done = transactionDone(transaction, '读取 QQ v2 扩展状态');
+        const [record] = await Promise.all([
+            requestResult(
+                transaction.objectStore(UX_SCOPE_STORE_NAME).get(normalizedKey),
+                '读取 QQ v2 扩展状态',
+            ),
+            done,
+        ]);
+        if (!record || record.value === undefined || record.value === null) return null;
+        return typeof globalThis.structuredClone === 'function' ? record.value : clone(record.value);
+    };
+    const writeUxScopeRecord = async (scopeId, value) => {
+        const normalizedKey = uxScopeKey(scopeId);
+        if (!normalizedKey) return false;
+        const db = await database();
+        const transaction = db.transaction([UX_SCOPE_STORE_NAME], 'readwrite');
+        const done = transactionDone(transaction, '保存 QQ v2 扩展状态');
+        transaction.objectStore(UX_SCOPE_STORE_NAME).put({
+            scopeId: normalizedKey,
+            value: clone(value),
+        });
+        await done;
+        return true;
+    };
+    const deleteUxScopeRecord = async (scopeId) => {
+        const normalizedKey = uxScopeKey(scopeId);
+        if (!normalizedKey) return false;
+        const db = await database();
+        const transaction = db.transaction([UX_SCOPE_STORE_NAME], 'readwrite');
+        const done = transactionDone(transaction, '删除 QQ v2 扩展状态');
+        transaction.objectStore(UX_SCOPE_STORE_NAME).delete(normalizedKey);
+        await done;
+        return true;
+    };
 
     return Object.freeze({
         async read() {
@@ -313,6 +390,21 @@ export function createIndexedDbQQV2StateStore(options = {}) {
         async readMedia(key) {
             await pending;
             return readMedia(key);
+        },
+        readUxScope(scopeId) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey) return Promise.resolve(null);
+            return enqueueUxScope(normalizedKey, () => readUxScopeRecord(normalizedKey));
+        },
+        writeUxScope(scopeId, value) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey) return Promise.resolve(false);
+            return enqueueUxScope(normalizedKey, () => writeUxScopeRecord(normalizedKey, value));
+        },
+        deleteUxScope(scopeId) {
+            const normalizedKey = uxScopeKey(scopeId);
+            if (!normalizedKey) return Promise.resolve(false);
+            return enqueueUxScope(normalizedKey, () => deleteUxScopeRecord(normalizedKey));
         },
         async close() {
             if (!databasePromise) return;

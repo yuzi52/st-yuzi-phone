@@ -66,12 +66,14 @@ export function renderButtonStylePage(ctx) {
     const currentSize = clampNumber(settings.phoneToggleStyleSize, 32, 72, 40);
     const currentShape = String(settings.phoneToggleStyleShape || 'circle') === 'rounded' ? 'rounded' : 'circle';
     const floatingToggleEnabled = settings.floatingToggleEnabled !== false;
+    const floatingToggleUnreadBadgeEnabled = settings.floatingToggleUnreadBadgeEnabled === true;
 
     container.innerHTML = buildButtonStylePageHtml({
         currentSize,
         currentShape,
         currentCover: readCover(settings),
         floatingToggleEnabled,
+        floatingToggleUnreadBadgeEnabled,
     });
 
     const runtime = pageRuntime && typeof pageRuntime === 'object' ? pageRuntime : null;
@@ -125,6 +127,7 @@ export function renderButtonStylePage(ctx) {
     const clearBtn = container.querySelector('#phone-toggle-cover-clear-btn');
     const preview = container.querySelector('#phone-toggle-cover-preview');
     const floatingToggleCheckbox = container.querySelector('#phone-floating-toggle-enabled');
+    const floatingToggleUnreadBadgeCheckbox = container.querySelector('#phone-floating-toggle-unread-badge-enabled');
     const resetPositionBtn = container.querySelector('#phone-toggle-position-reset-btn');
 
     const emitToggleStyleUpdated = () => {
@@ -179,6 +182,12 @@ export function renderButtonStylePage(ctx) {
         savePhoneSetting('floatingToggleEnabled', floatingToggleCheckbox.checked);
         emitToggleStyleUpdated();
         showToast(container, floatingToggleCheckbox.checked ? t("悬浮入口已显示") : t("悬浮入口已隐藏"));
+    });
+
+    addListener(floatingToggleUnreadBadgeCheckbox, 'change', () => {
+        if (!(floatingToggleUnreadBadgeCheckbox instanceof HTMLInputElement)) return;
+        savePhoneSetting('floatingToggleUnreadBadgeEnabled', floatingToggleUnreadBadgeCheckbox.checked);
+        showToast(container, floatingToggleUnreadBadgeCheckbox.checked ? t("已开启未读红点与弹跳") : t("已关闭未读红点与弹跳"));
     });
 
     addListener(resetPositionBtn, 'click', () => {

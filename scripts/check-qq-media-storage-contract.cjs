@@ -86,7 +86,7 @@ async function main() {
     assert.equal(Boolean((await stateStore.read()).scopes['scope-a'].assets.rollback), false);
 
     const source = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/storage/state-store.js'), 'utf8');
-    assert.match(source, /const DB_VERSION = 2;/u);
+    assert.match(source, /const DB_VERSION = 3;/u);
     assert.match(source, /const MEDIA_STORE_NAME = 'media';/u);
     assert.match(source, /Number\(event\.oldVersion\) < 2[\s\S]*prepareStateForPersistence/u,
         'IndexedDB v1 升级必须在升级事务中迁移旧 Blob');

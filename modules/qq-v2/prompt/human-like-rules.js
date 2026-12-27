@@ -24,9 +24,9 @@ export const HUMAN_LIKE_RULES = ruleSection('活人感',
  * 线上聊天写法。已读不回只在协议允许 read 的私聊场景出现；
  * 群聊协议和陪聊协议都禁止 read，规则里也就不提它。
  */
-export function onlineChatRules({ allowRead = false } = {}) {
+export function onlineChatRules({ allowRead = false, multiPlatform = false } = {}) {
     return ruleSection('线上聊天',
-        '这是手机上的 QQ，不是面对面。',
+        multiPlatform === true ? '这是手机上的 {{聊天软件}}，不是面对面。' : '这是手机上的 QQ，不是面对面。',
         '- 一个想法一个气泡。长话拆成两三条短的，像人打字时按了好几次发送；简单的话一条就够，不要硬拆。',
         '- 用口语，可以省主语、省标点、句尾不加句号，可以有“嗯”“啊”“哈哈”这种语气。按 ta 的性格决定打字习惯：话少的人回得短，话多的人会连发。',
         '- 看不到对方的脸，也不写自己的表情和动作。想表达情绪就用话、语气词、表情包或语音。',
@@ -54,12 +54,12 @@ export const KNOWLEDGE_BOUNDARY_RULES = ruleSection('认知边界',
 );
 
 /** 私聊与群聊四套共用的规则总块；scene 为该场景专属的规则段。 */
-export function storyChatRules(intro, scene, { allowRead = false } = {}) {
+export function storyChatRules(intro, scene, { allowRead = false, multiPlatform = false } = {}) {
     return [
         intro,
         CHARACTER_UNDERSTANDING_RULES,
         HUMAN_LIKE_RULES,
-        onlineChatRules({ allowRead }),
+        onlineChatRules({ allowRead, multiPlatform }),
         RELATIONSHIP_RULES,
         KNOWLEDGE_BOUNDARY_RULES,
         scene,

@@ -1,4 +1,4 @@
-import { qqV2MessageType } from '../domain/message-semantics.js';
+import { formatStructuredTextSemantic, qqV2MessageType } from '../domain/message-semantics.js';
 
 const text = value => String(value ?? '');
 const encode = value => text(value).replaceAll('\\', '\\\\').replace(/\r\n?|\n/gu, '\\n');
@@ -53,7 +53,11 @@ export function formatQQHistory(messages = [], options = {}) {
             parts.push(`[transfer|${encode(sender)}|${encode(personName(transfer.recipientId))}|${encode(amount)}|${encode(transfer.status || 'pending')}|${encode(transfer.note)}]`);
         } else {
             // Sticker descriptions are snapshots, never stale S references or media addresses.
-            parts.push(`[${type}|${encode(sender)}|${encode(message.content ?? message.text ?? message.body)}]`);
+            const rawBody = message.content ?? message.text ?? message.body;
+            const normalizedBody = type === 'text'
+                ? formatStructuredTextSemantic(rawBody, { resolveCallSummary: options.resolveCallSummary })
+                : rawBody;
+            parts.push(`[${type}|${encode(sender)}|${encode(normalizedBody)}]`);
         }
         return parts.join('');
     });

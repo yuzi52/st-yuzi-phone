@@ -305,6 +305,7 @@ async function checkQQSourceAdapterContract() {
         kind: 'message-notification',
         sourceId: 'qq',
         sheetKey: QQ_FULLSCREEN_OVERLAY_SOURCE_KEY,
+        conversationId: 'group-1',
         senderName: '周末群',
         avatarAssetId: '',
         text: '周末群发送了1条消息',

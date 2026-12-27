@@ -298,6 +298,11 @@
     color: var(--yuzi-phone-home-app-label-color-on-light);
 }
 
+#yuzi-phone-standalone .yuzi-phone-shell:has([data-yuzi-phone-status-bar-tone="light"]) .yuzi-phone-status-bar {
+    --yuzi-phone-status-icon-filter: none;
+    color: var(--yuzi-phone-home-app-label-color-on-dark);
+}
+
 .phone-page.yuzi-qq-app {
     inline-size: 100%;
     block-size: 100%;
@@ -329,6 +334,8 @@
 
 /* 分组行内输入与卡片融为一体，不接受宿主主题的输入框外框。 */
 #yuzi-phone-standalone .yuzi-phone-shell input.phone-ios-inline-input {
+    --yuzi-phone-form-surface: transparent;
+    --yuzi-phone-form-border: transparent;
     border: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
@@ -340,7 +347,10 @@
     input.phone-settings-switch[type="checkbox"],
     input.phone-worldbook-entry-checkbox[type="checkbox"],
     input.yuzi-qq-checkbox[type="checkbox"],
-    .phone-toggle-shape-item > input[type="checkbox"]
+    .phone-toggle-shape-item > input[type="checkbox"],
+    input.yuzi-ux-checkbox[type="checkbox"],
+    .yuzi-wx-picker-row input[type="checkbox"],
+    .yuzi-ln-picker-row input[type="checkbox"]
 ) {
     appearance: auto !important;
     -webkit-appearance: checkbox !important;
@@ -363,6 +373,16 @@
     accent-color: var(--yuzi-settings-accent, #5B7A6A) !important;
 }
 
+#yuzi-phone-standalone .yuzi-phone-shell :is(
+    input.yuzi-ux-checkbox[type="checkbox"],
+    .yuzi-wx-picker-row input[type="checkbox"],
+    .yuzi-ln-picker-row input[type="checkbox"]
+) {
+    inline-size: 18px !important;
+    block-size: 18px !important;
+    accent-color: var(--yuzi-settings-accent, #5B7A6A) !important;
+}
+
 #yuzi-phone-standalone .yuzi-phone-shell input.yuzi-qq-checkbox[type="checkbox"] {
     inline-size: var(--yuzi-qq-checkbox-size) !important;
     block-size: var(--yuzi-qq-checkbox-size) !important;
@@ -373,7 +393,10 @@
     input.phone-settings-switch[type="checkbox"],
     input.phone-worldbook-entry-checkbox[type="checkbox"],
     input.yuzi-qq-checkbox[type="checkbox"],
-    .phone-toggle-shape-item > input[type="checkbox"]
+    .phone-toggle-shape-item > input[type="checkbox"],
+    input.yuzi-ux-checkbox[type="checkbox"],
+    .yuzi-wx-picker-row input[type="checkbox"],
+    .yuzi-ln-picker-row input[type="checkbox"]
 ):focus-visible {
     outline: var(--yuzi-phone-form-focus-ring-width) solid var(--yuzi-phone-form-focus-ring) !important;
     outline-offset: var(--yuzi-phone-form-focus-ring-offset) !important;
@@ -383,20 +406,26 @@
     input.phone-settings-switch[type="checkbox"],
     input.phone-worldbook-entry-checkbox[type="checkbox"],
     input.yuzi-qq-checkbox[type="checkbox"],
-    .phone-toggle-shape-item > input[type="checkbox"]
+    .phone-toggle-shape-item > input[type="checkbox"],
+    input.yuzi-ux-checkbox[type="checkbox"],
+    .yuzi-wx-picker-row input[type="checkbox"],
+    .yuzi-ln-picker-row input[type="checkbox"]
 )::before,
 #yuzi-phone-standalone .yuzi-phone-shell :is(
     input.phone-settings-switch[type="checkbox"],
     input.phone-worldbook-entry-checkbox[type="checkbox"],
     input.yuzi-qq-checkbox[type="checkbox"],
-    .phone-toggle-shape-item > input[type="checkbox"]
+    .phone-toggle-shape-item > input[type="checkbox"],
+    input.yuzi-ux-checkbox[type="checkbox"],
+    .yuzi-wx-picker-row input[type="checkbox"],
+    .yuzi-ln-picker-row input[type="checkbox"]
 )::after {
     content: none !important;
     display: none !important;
 }
 
 /* 只隔离这些自有表单；独立弹窗即使挂到 body 也不能被酒馆主题接管。 */
-:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(
+:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page, .yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app, .yuzi-phone-temporary-layer-host), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(
     input:not([type]),
     input[type="text"],
     input[type="number"],
@@ -410,23 +439,31 @@
 ) {
     color: var(--yuzi-phone-form-text) !important;
     -webkit-text-fill-color: var(--yuzi-phone-form-text) !important;
+    caret-color: var(--yuzi-phone-form-text) !important;
     background-color: var(--yuzi-phone-form-surface) !important;
     border-color: var(--yuzi-phone-form-border) !important;
     color-scheme: var(--yuzi-phone-native-control-color-scheme);
 }
 
-:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(input, textarea)::placeholder {
+:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page, .yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app, .yuzi-phone-temporary-layer-host), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) select {
+    background-image: none !important;
+    appearance: auto !important;
+    -webkit-appearance: menulist !important;
+    margin-bottom: 0;
+}
+
+:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page, .yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app, .yuzi-phone-temporary-layer-host), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(input, textarea)::placeholder {
     color: var(--yuzi-phone-form-placeholder) !important;
     -webkit-text-fill-color: var(--yuzi-phone-form-placeholder) !important;
 }
 
-:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) select option {
+:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page, .yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app, .yuzi-phone-temporary-layer-host), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) select option {
     color: var(--yuzi-phone-form-text) !important;
     -webkit-text-fill-color: var(--yuzi-phone-form-text) !important;
     background-color: var(--yuzi-phone-form-surface) !important;
 }
 
-:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(input, textarea, select):disabled {
+:is(#yuzi-phone-standalone .yuzi-phone-shell :is(.yuzi-qq-app, .vm-page, .yuzi-wx-app, .yuzi-ln-app, .yuzi-wa-app, .yuzi-kt-app, .yuzi-phone-temporary-layer-host), .yuzi-bottom-dialog, .yuzi-table-add-row-modal) :is(input, textarea, select):disabled {
     color: var(--yuzi-phone-form-disabled-text) !important;
     -webkit-text-fill-color: var(--yuzi-phone-form-disabled-text) !important;
     background-color: var(--yuzi-phone-form-disabled-surface) !important;

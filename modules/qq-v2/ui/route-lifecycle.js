@@ -101,6 +101,7 @@ export function createQQRouteLifecycle({
             app?.suspend?.();
             if (refreshPromise || !app) defer();
         } else if (mountRequested) {
+            app?.resume?.();
             void drain();
         }
     });

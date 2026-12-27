@@ -264,7 +264,13 @@ function buildToggleCoverPreviewHtml(shape, coverDataUrl, sizePx = 40) {
     `;
 }
 
-export function buildButtonStylePageHtml({ currentSize, currentShape, currentCover, floatingToggleEnabled = true }) {
+export function buildButtonStylePageHtml({
+    currentSize,
+    currentShape,
+    currentCover,
+    floatingToggleEnabled = true,
+    floatingToggleUnreadBadgeEnabled = false,
+}) {
     const previewHtml = buildToggleCoverPreviewHtml(currentShape, currentCover, currentSize);
 
     const bodyHtml = `
@@ -281,6 +287,13 @@ export function buildButtonStylePageHtml({ currentSize, currentShape, currentCov
                 <span class="phone-ios-row-label">${t`显示悬浮按钮`}</span>
                 <span class="phone-ios-switch">
                     <input type="checkbox" id="phone-floating-toggle-enabled" ${floatingToggleEnabled ? 'checked' : ''}>
+                    <span class="phone-ios-switch-track" aria-hidden="true"></span>
+                </span>
+            </label>
+            <label class="phone-ios-row" for="phone-floating-toggle-unread-badge-enabled">
+                <span class="phone-ios-row-label">${t`未读红点与消息弹跳`}</span>
+                <span class="phone-ios-switch">
+                    <input type="checkbox" id="phone-floating-toggle-unread-badge-enabled" role="switch" ${floatingToggleUnreadBadgeEnabled ? 'checked' : ''}>
                     <span class="phone-ios-switch-track" aria-hidden="true"></span>
                 </span>
             </label>

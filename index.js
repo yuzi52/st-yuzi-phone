@@ -51,6 +51,8 @@ import {
     togglePhoneBootstrapVisibility,
     unmountPhoneBootstrapUi,
 } from './modules/bootstrap/app-bootstrap.js';
+import { DOM_IDS } from './modules/bootstrap/toggle-button.js';
+import { createPhoneToggleUnreadController } from './modules/bootstrap/toggle-unread-badge.js';
 import { registerPhoneSlashCommandHandlers } from './modules/bootstrap/command-registry.js';
 import {
     bindPhoneBootstrapWindowEvents,
@@ -64,17 +66,25 @@ import {
     startPhoneBackgroundServices,
     stopPhoneBackgroundServices,
 } from './modules/phone-core/background-services.js';
-import { getCurrentRoute } from './modules/phone-core/routing.js';
+import { getCurrentRoute, navigateTo } from './modules/phone-core/routing.js';
 import { requestCurrentPhoneRouteRender, requestHomePhoneRouteRender } from './modules/phone-core/route-runtime.js';
 import { markPhoneRouteRefreshPending } from './modules/phone-core/state.js';
+import { setFullscreenOverlayNotificationClickHandler } from './modules/fullscreen-overlay/index.js';
 import {
     destroyQQV2Runtime,
+    getQQV2Facade,
     handleQQV2ChatChanged,
     handleQQV2ChatDeleted,
     handleQQV2GroupChatDeleted,
     handleQQV2MessageReceived,
     initializeQQV2Runtime,
+    subscribeQQV2ProactiveMessages,
 } from './modules/qq-v2/runtime/default-runtime.js';
+import {
+    getMessagingPlatformDefinition,
+    resolveMessagingPlatformFromRoute,
+} from './modules/qq-v2/platforms.js';
+import { setPendingChatOpenTarget } from './modules/qq-v2/ui/notification-navigation.js';
 
 // 全局事件管理器 - 用于统一管理事件监听器的清理
 const EXTENSION_VERSION = '2.4.0';
@@ -101,6 +111,60 @@ let singletonBlocked = false;
 let singletonBlockReason = '';
 let pendingHomeRefresh = null;
 let homeRefreshTokenCounter = 0;
+let phoneToggleUnreadSettingsUnsubscribe = null;
+
+const phoneToggleUnreadController = createPhoneToggleUnreadController({
+    getToggleButton: () => (
+        typeof document !== 'undefined' ? document.getElementById(DOM_IDS.toggle) : null
+    ),
+    isPhoneVisible: () => isPhoneVisibleForHomeRefresh(),
+    getFacade: getQQV2Facade,
+    subscribeProactiveMessages: subscribeQQV2ProactiveMessages,
+});
+
+function syncPhoneToggleUnreadBadgeState(settings = getPhoneSettings()) {
+    const shouldRun = !isDestroying
+        && settings?.enabled !== false
+        && settings?.floatingToggleEnabled !== false
+        && settings?.floatingToggleUnreadBadgeEnabled === true;
+    if (shouldRun) {
+        phoneToggleUnreadController.start();
+    } else {
+        phoneToggleUnreadController.stop();
+    }
+}
+
+function cleanupToggleAndNotificationHooks() {
+    phoneToggleUnreadSettingsUnsubscribe?.();
+    phoneToggleUnreadSettingsUnsubscribe = null;
+    phoneToggleUnreadController.stop();
+    setFullscreenOverlayNotificationClickHandler(null);
+    setPendingChatOpenTarget();
+}
+
+function handleFullscreenOverlayNotificationClick(item) {
+    if (isDestroying || getPhoneSettings()?.enabled === false) return;
+    const conversationId = String(item?.conversationId || '').trim();
+    if (!conversationId) return;
+
+    const platform = String(item?.platform || '').trim() || 'qq';
+    const targetDef = getMessagingPlatformDefinition(platform);
+    const targetRoute = String(item?.route || '').trim() || targetDef.route;
+
+    if (!isPhoneVisibleForHomeRefresh()) {
+        const visible = togglePhone(true);
+        if (visible === false) return;
+    }
+
+    setPendingChatOpenTarget({ conversationId, platform });
+    const route = getCurrentRoute();
+    const isMessagingRoute = route === 'qq' || route.startsWith('qq:');
+    const alreadyOnTarget = route === targetRoute
+        || (isMessagingRoute && targetRoute === targetDef.route && resolveMessagingPlatformFromRoute(route) === targetDef.id);
+    if (!alreadyOnTarget) {
+        navigateTo(targetRoute);
+    }
+}
 
 function getInstanceHost() {
     return typeof window !== 'undefined' ? window : globalThis;
@@ -348,6 +412,7 @@ function handlePhoneBackgroundChatChangedAndMarkRoute(chatId) {
 
 async function handleQQV2ChatChangedAndRefreshRoute(chatId) {
     const scope = await handleQQV2ChatChanged(chatId);
+    void phoneToggleUnreadController.refresh();
     if (!scope?.scopeId || isDestroying || !isPhoneVisibleForHomeRefresh()) return scope;
 
     const route = getCurrentRoute();
@@ -382,9 +447,12 @@ function setPhoneEnabledWithUI(enabled) {
         });
         startPhoneBackgroundServices('settings-enabled');
         inputShortcutsHost.start();
+        syncPhoneToggleUnreadBadgeState(getPhoneSettings());
         return result;
     }
 
+    phoneToggleUnreadController.stop();
+    setPendingChatOpenTarget();
     inputShortcutsHost.stop();
     stopPhoneBackgroundServices('settings-disabled');
     cancelPendingHomeRefresh('settings-disabled');
@@ -502,10 +570,20 @@ async function doInitialize() {
         onToggle: togglePhone,
     });
 
+    setFullscreenOverlayNotificationClickHandler(handleFullscreenOverlayNotificationClick);
+    phoneToggleUnreadSettingsUnsubscribe?.();
+    phoneToggleUnreadSettingsUnsubscribe = subscribePhoneSettingsUpdates(({ key }) => {
+        if (!key || key === 'enabled' || key === 'floatingToggleEnabled' || key === 'floatingToggleUnreadBadgeEnabled') {
+            syncPhoneToggleUnreadBadgeState(getPhoneSettings());
+        }
+    });
+
     if (settings?.enabled !== false) {
         startPhoneBackgroundServices('initialize-enabled');
         inputShortcutsHost.start();
+        syncPhoneToggleUnreadBadgeState(settings);
     } else {
+        phoneToggleUnreadController.stop();
         inputShortcutsHost.stop();
         stopPhoneBackgroundServices('initialize-disabled');
     }
@@ -566,6 +644,7 @@ async function doInitialize() {
             await ensureInitialized();
         } catch (error) {
             setOwnedInstanceStatus('failed', { lastError: error?.message || String(error) });
+            cleanupToggleAndNotificationHooks();
             inputShortcutsHost.stop();
             stopPhoneBackgroundServices('initialize-failed');
             destroyQQV2Runtime();
@@ -622,6 +701,7 @@ export function destroy() {
     cancelPendingHomeRefresh('destroy');
 
     try {
+        cleanupToggleAndNotificationHooks();
         inputShortcutsHost.stop();
         stopPhoneBackgroundServices('extension-destroy');
         logger.info({

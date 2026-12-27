@@ -11,6 +11,17 @@ import {
 
 export const extensionName = 'YuziPhone';
 
+export const DEFAULT_HIDDEN_SYSTEM_APP_IDS = Object.freeze([
+    '__wechat__',
+    '__line__',
+    '__whatsapp__',
+    '__kakaotalk__',
+]);
+
+function createDefaultHiddenTableApps() {
+    return Object.fromEntries(DEFAULT_HIDDEN_SYSTEM_APP_IDS.map((appId) => [appId, true]));
+}
+
 export const PHONE_CONTAINER_SIZE_LIMITS = Object.freeze({
     width: Object.freeze({ min: 200, max: 800 }),
     height: Object.freeze({ min: 400, max: 1200 }),
@@ -133,6 +144,7 @@ export const defaultSettings = {
     fullscreenOverlay: normalizeFullscreenOverlaySettings(),
     enabled: true,
     floatingToggleEnabled: true,
+    floatingToggleUnreadBadgeEnabled: false,
     phoneToggleX: null,
     phoneToggleY: null,
     phoneContainerX: null,
@@ -150,7 +162,8 @@ export const defaultSettings = {
     homeAppLabelColorMode: 'white',
     phoneThemeMode: 'light',
     phoneLanguage: 'zh-CN',
-    hiddenTableApps: {},
+    hiddenTableApps: createDefaultHiddenTableApps(),
+    multiChatAppsVisibilityInitialized: true,
     beautifyTemplateSourceModeGeneric: 'builtin',
     beautifyActiveTemplateIdGeneric: 'builtin.generic.table.v1',
     dockIconSize: 64,
@@ -211,6 +224,7 @@ const validationRules = {
     phoneToggleStyleShape: { enum: ['circle', 'rounded'], type: 'string' },
     enabled: { type: 'boolean' },
     floatingToggleEnabled: { type: 'boolean' },
+    floatingToggleUnreadBadgeEnabled: { type: 'boolean' },
     hideTableCountBadge: { type: 'boolean' },
     homeAppLabelColorMode: { type: 'string', enum: ['white', 'black'] },
     phoneThemeMode: { type: 'string', enum: ['light', 'dark'] },
@@ -221,6 +235,7 @@ const validationRules = {
     appIcons: { type: 'object' },
     appIconOrigins: { type: 'object' },
     hiddenTableApps: { type: 'object' },
+    multiChatAppsVisibilityInitialized: { type: 'boolean' },
     appearanceResourcePool: { type: 'object' },
     appearanceFontLibrary: { type: 'object' },
     phoneReadableTextScalePercent: { min: 80, max: 160, type: 'number' },
@@ -720,6 +735,9 @@ export function validateSetting(key, value) {
         if (key === 'imageGeneration') {
             return createSettingsValidationResult(key, normalizeImageGenerationSettings(value));
         }
+        if (rule.type === 'object') {
+            return { valid: true, value: cloneSettingsValue(defaultSettings[key] || {}) };
+        }
         return { valid: true, value: defaultSettings[key] };
     }
 
@@ -812,6 +830,8 @@ const WHOLE_SETTINGS_FINALIZED_KEYS = new Set([
 export function validateSettings(settings) {
     const validated = {
         ...defaultSettings,
+        hiddenTableApps: createDefaultHiddenTableApps(),
+        multiChatAppsVisibilityInitialized: true,
         bodyDialogue: normalizeBodyDialogue(),
         bottomVisualization: normalizeBottomVisualization(),
         inputShortcuts: normalizeInputShortcutsSettings(),
@@ -851,9 +871,20 @@ export function validateSettings(settings) {
 
     validated.appIconOrigins = normalizeAppIconOriginsSettings(settings.appIconOrigins);
 
-    if (typeof settings.hiddenTableApps === 'object' && !Array.isArray(settings.hiddenTableApps)) {
+    const hasInitializedMultiChatVisibility = settings.multiChatAppsVisibilityInitialized === true;
+    if (typeof settings.hiddenTableApps === 'object' && !Array.isArray(settings.hiddenTableApps) && settings.hiddenTableApps !== null) {
         validated.hiddenTableApps = { ...settings.hiddenTableApps };
+    } else {
+        validated.hiddenTableApps = createDefaultHiddenTableApps();
     }
+    if (!hasInitializedMultiChatVisibility) {
+        DEFAULT_HIDDEN_SYSTEM_APP_IDS.forEach((appId) => {
+            if (!Object.prototype.hasOwnProperty.call(validated.hiddenTableApps, appId)) {
+                validated.hiddenTableApps[appId] = true;
+            }
+        });
+    }
+    validated.multiChatAppsVisibilityInitialized = true;
 
     validated.appearanceResourcePool = normalizeAppearanceResourcePoolSettings(settings.appearanceResourcePool);
     validated.appearanceFontLibrary = normalizeAppearanceFontLibrarySettings(settings.appearanceFontLibrary);

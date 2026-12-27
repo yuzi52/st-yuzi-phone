@@ -1,6 +1,7 @@
 import { createQQV2HostAdapter } from '../host/adapter.js';
 import { createQQV2ProductionRuntime } from '../application/production-runtime.js';
 import { createMemoryQQV2StateStore } from '../storage/state-store.js';
+import { attachUxStateStore } from '../storage/ux-state-store.js';
 import { Logger } from '../../error-handler.js';
 import { sharedPhoneImageGenerationRuntime } from '../../image-generation/runtime.js';
 import { getPhoneSettings } from '../../settings.js';
@@ -17,6 +18,9 @@ export function createQQV2DefaultProductionRuntime(options = {}) {
     const createProductionRuntime = typeof options.createProductionRuntime === 'function'
         ? options.createProductionRuntime
         : createQQV2ProductionRuntime;
+    if (options.stateStore) {
+        attachUxStateStore(options.stateStore);
+    }
     return createProductionRuntime({
         host: options.host,
         logger: options.logger,

@@ -40,6 +40,7 @@ const sourceRegistry = createOverlaySourceRegistry([
     createContentPresetDisplaySourceAdapter(),
 ]);
 const contentPresetHostAppearance = createContentPresetHostAppearance();
+let notificationClickHandler = null;
 
 function logRuntimeError(error, context = {}) {
     try {
@@ -91,6 +92,7 @@ const fullscreenOverlayRuntime = createFullscreenOverlayRuntime({
             getSettings: () => getSettings() || {},
             acquireMediaRender: acquireQQMediaRender,
             prepareAppearance: prepareQQNotificationAppearance,
+            onNotificationClick: (item) => notificationClickHandler?.(item),
             onError,
         });
         const inlineRenderer = createInlineTablePopupRenderer({
@@ -145,6 +147,10 @@ const fullscreenOverlayRuntime = createFullscreenOverlayRuntime({
         },
     },
 });
+
+export function setFullscreenOverlayNotificationClickHandler(handler) {
+    notificationClickHandler = typeof handler === 'function' ? handler : null;
+}
 
 export function startFullscreenOverlayRuntime(reason = 'enabled') {
     return fullscreenOverlayRuntime.start(reason);

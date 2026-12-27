@@ -69,6 +69,8 @@ import {
 import { createSettingsPageRenderers } from './page-renderers.js';
 import { createSettingsAppState } from './state-machine.js';
 import { createPageRuntimeManager } from './page-runtime.js';
+import { consumeSettingsNavigationIntent } from './navigation-intent.js';
+import { stopActiveCommSpotlightTour } from './pages/comm-onboarding-guide.js';
 import { applyTableContentReplacementArea } from '../phone-core/background-services.js';
 import { createTableContentReplacementSettingsService } from './services/table-content-replacement.js';
 import { createFullscreenOverlaySettingsService } from './services/fullscreen-overlay.js';
@@ -131,6 +133,11 @@ const fullscreenOverlaySettingsService = createFullscreenOverlaySettingsService(
 export function renderSettings(container) {
     /** @type {import('../../types').SettingsAppState} */
     const state = createSettingsAppState();
+    const initialIntent = consumeSettingsNavigationIntent();
+    if (initialIntent?.mode) {
+        state.mode = initialIntent.mode;
+        state.commReturnOnBack = initialIntent.returnOnBack === true;
+    }
     let disposed = false;
     const contentPresetWorkshop = selectContentPresetWorkshop(
         isContentPresetFullPageRuntimeEnabled(),
@@ -296,6 +303,7 @@ export function renderSettings(container) {
     return () => {
         if (disposed) return;
         disposed = true;
+        stopActiveCommSpotlightTour();
         disposeCurrentPageSession();
     };
 }

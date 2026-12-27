@@ -56,6 +56,7 @@
 | `--yuzi-body-emotion-ink-mix/fill-mix` | 情绪色与主题正文字色的混合比例 `62%`、底色浓度 `14%`，在 `00-phone-tokens.css` 登记，深浅模式共用 |
 | `.yuzi-body-emotion-grid` / `.yuzi-body-emotion-slot` | 情绪头像复用公共网格的默认四列、`.phone-ios-icon-cell` 与自定义圆点；点击头像上传或替换，公共小按钮直接清空并只更新当前格子 |
 | `.yuzi-body-person-initial` / `.phone-ios-thumb` | 人物管理图片直接复用“默认头像”预览的公共缩略图尺寸、圆角方形与居中覆盖显示；加载成功才替换占位节点，未设置或加载失败保留原圆形姓名首字。保存后随列表刷新，重绘、切卡与离页释放图片资源 |
+| `.yuzi-body-people-tools` / `.yuzi-body-people-search*` / `.yuzi-body-people-bar` / `.yuzi-body-people-select-bar` / `.yuzi-body-people-list` / `.yuzi-body-person-item` / `.yuzi-body-person-fav` / `.yuzi-body-person-check` | 人物管理展开区的姓名搜索、全部／收藏分段筛选、单行星标收藏、多选全选控制条与限高滚动列表，消费现有设置页分组、表单、分段、小按钮与 `--yuzi-settings-warning` / `--yuzi-settings-accent` token |
 | `.yuzi-body-dialogue.is-editorial` / `.yuzi-body-quote` | 基础格式开启时的非气泡排版、名字首字装饰与末尾／成对引号 |
 | `.yuzi-body-dialogue.is-plain` / `.is-inline` | 基础格式关闭后其余已启用对白能力的普通文本显示；仅朗读的单行对白保持行内，不应用基础气泡样式 |
 | `.yuzi-body-original` | 双语上方的整句原文；共用对白颜色与字体，字号为正文的 `0.55em`、透明度 `0.65`，可自然换行；气泡与非气泡共用，不做逐字注音 |
@@ -79,6 +80,8 @@
 
 “头像与姓名”展开区中的“情绪”默认关闭，复用嵌套展开、公共 switch 和提示词编辑器；头像模块关闭时停用情绪注入与展示，保留配置。固定标签为开心、生气、难过、紧张、平静、害羞、嫌弃、心动，提示词仅要求从列表选择一个适合当前对白的标签。格式为 `「姓名|情绪|对白」`，双语只在第二行译文增加情绪，语速／表现力仍在末尾；历史两段及数字参数格式继续可读，情绪不送入朗读文本。关闭情绪隐藏标签并使用默认头像，已有正文仍正确解析。缺失／未知情绪隐藏标签；已知情绪缺图或图片读取失败回退默认头像，再回退姓名首字。
 
+“基础格式”展开区中的“仅匹配带姓名对白”（`strictNamed`）默认关闭，复用 `.phone-ios-row` 与公共 switch（不附说明小字）；仅在基础格式开启且头像与姓名或正文朗读至少启用一项时可切换，启用后切换基础格式默认提示词为严格「」规则，并仅匹配带姓名对白（双语模式下要求第一行原文独立成行，避免把行尾地名/专有名词误配对）。“头像与姓名”展开区在“情绪”上方新增“未知人物与路人规则”（`anonymousRole`），默认关闭，复用嵌套展开、公共 switch 与提示词编辑器；仅在头像模块开启时参与世界书提示词注入。
+
 人物编辑保留“默认头像”入口，只在情绪开关开启时显示“情绪头像”入口。四列八格面板不自动分配情绪图片，点头像直接选原图，返回保留草稿，统一由人物右上角“保存”提交；清空单格直接修改草稿，不弹确认、不重建面板，不影响默认头像；关闭情绪不删除图片。人物配置包携带 `emotionAvatars`，旧包缺少该字段时按空配置导入；同样按角色卡隔离并复用原有整批导入事务。
 
 默认注入内容按“语言／姓名说明 → 情绪说明与词表 → 格式示例”拼接；双语中的情绪说明放在“按以下两行成对输出”之后、“格式”之前。普通对白采用同样顺序；用户手改的提示词原文保留，独立情绪说明只调整拼接位置。实际注入预览与世界书继续共用 `composeBodyDialoguePrompt()`。
@@ -97,7 +100,7 @@
 
 人物编辑的“对白文字色”紧跟语言行，复用 `.yuzi-body-color`、`.phone-ios-row-actions` 和 `.phone-ios-mini-btn`；未设置时色块显示当前美化参数或主题默认色，右侧显示禁用的“跟随默认”，单独选色后提供“恢复默认”。选色与恢复只改草稿，统一由右上角“保存”提交。人物 `textColor` 留空时持续跟随全局，非空时固定使用该颜色；普通气泡、图片气泡及双语原文／译文共用该优先顺序，图片素材自带字色不覆盖它。纯字色保存直接更新已加载的人物缓存与现有对白样式，不额外读取人物列表或扫描正文楼层，复用当前图片与朗读；姓名和默认头像未变时，人物管理也复用保存结果与原头像节点。缓存尚未就绪、结构或素材变化时沿用原刷新流程，同一资源 ID 的新上传头像仍刷新。人物配置包携带可选 `textColor`（`#RRGGBB` 或空值）；旧包缺失时跟随默认，非法颜色在整包写入前拒绝。
 
-人物管理展开区的“导入人物配置”与“导出全部人物配置”沿用 `.phone-ios-row.is-action`。导出直接下载当前角色卡的全部人物，不提供人物选择页；导入确认复用居中 `showConfirmDialog()`，有同名人物时通过可选 `content` 控件插槽放置默认关闭的公共 switch“覆盖同名人物”，确认和取消使用公共弹窗按钮。取消选文件、替换选择和离页均清理临时文件控件与页面注册；切换角色卡立即关闭旧确认框，导入整批成功后只集中刷新一次。
+人物管理展开区在角色卡已有人物时显示姓名搜索框（仅匹配姓名、带清空按钮）、复用 `.phone-ios-seg` 的“全部／收藏”分段筛选与“多选／完成”切换按钮；人物列表保持原有顺序，超过 `--yuzi-settings-group-scroll-max-height` 时在列表区内纵向滚动，检索与筛选时复用已有头像 Blob URL 不重建搜索框。普通态每行右侧提供星标按钮一键切换收藏并即时保存，编辑／新建人物弹层同步提供“收藏此人物”开关；收藏变更不影响正文渲染、语音缓存或世界书注入。多选态仅用于批量删除：列表上方显示针对当前可见人物的“全选／取消全选”与已选计数，整行点击切换圆形勾选，底部操作区切换为单一红字“删除所选”，经公共居中 `showConfirmDialog()` 二次确认后原子删除人物及关联图片与语音缓存。人物配置包升级为 `schemaVersion: 2`，每位人物携带必填布尔字段 `favorite`，不再兼容旧版 v1 文件或缺少收藏字段的文件；“导入人物配置”与“导出全部人物配置”继续沿用 `.phone-ios-row.is-action`，导入确认框同步提示所含收藏人数，有同名人物时通过可选 `content` 控件插槽放置默认关闭的公共 switch“覆盖同名人物”，确认和取消使用公共弹窗按钮。取消选文件、替换选择和离页均清理临时文件控件与页面注册；切换角色卡立即关闭旧确认框并重置搜索与多选状态，导入整批成功后只集中刷新一次。
 
 主界面与后续系统 App 的公共视觉变量清单。实现 UI 前先读本文和 [`../styles/phone-base/00-phone-tokens.css`](../styles/phone-base/00-phone-tokens.css)；Figma 只提供视觉参考，业务数据、路由和交互仍沿用现有模块。
 
@@ -111,7 +114,7 @@
 4. 用户设置应解析为运行时 CSS 变量；不得在组件中直接读取持久化对象或写入颜色值。
 5. 只使用项目内登记的本地资源；不得提交 Figma 临时资源 URL、截图或生成的 React/Tailwind。
 6. 小手机组件不得直接消费 SillyTavern 的 `--SmartTheme*`、`--ui-color-*` 或宿主页面颜色；宿主主题隔离只能回落到本文登记的小手机语义 token。
-7. 所有**扩展自有** CSS 自定义属性必须以 `--yuzi-` 开头；按职责使用 `--yuzi-phone-*`、`--yuzi-theme-*`、`--yuzi-settings-*`、`--yuzi-variable-manager-*`、`--yuzi-theater-*`、`--yuzi-table-review-*` 或 `--yuzi-generic-template-*`，不得新增 `--phone-*`、`--vm-*`、`--tur-*`、`--calendar-*` 等通用前缀。
+7. 所有**扩展自有** CSS 自定义属性必须以 `--yuzi-` 开头；按职责使用 `--yuzi-phone-*`、`--yuzi-theme-*`、`--yuzi-settings-*`、`--yuzi-variable-manager-*`、`--yuzi-theater-*`、`--yuzi-table-review-*`、`--yuzi-generic-template-*`、`--yuzi-qq-*`、`--yuzi-wx-*`、`--yuzi-ln-*`、`--yuzi-wa-*`、`--yuzi-kt-*` 或 `--yuzi-pf-*`，不得新增 `--phone-*`、`--vm-*`、`--tur-*`、`--calendar-*` 等通用前缀。
 8. 通用表的正式运行时变量是 `--yuzi-generic-template-*` 与 `--yuzi-generic-template-resolved-*`。旧模板中的 `--gt*`、`--_gt-*` 和旧 style token key 会在进入运行时前兼容迁移；它们只属于历史输入，不得在新增样式、内置模板或文档示例中使用。
 
 ## 通用列表操作与 QQ 公共弹层
@@ -330,6 +333,7 @@ Dock 仍消费现有四个运行时入口；隐藏可视标签不等于删除名
 | 滑块读数 | `.phone-ios-slider-value` | 滑块旁的定宽数值；消费 `--yuzi-settings-slider-value-width`，拖动时同步更新 |
 | 组合块 | `.phone-ios-icon-grid` + `.phone-ios-icon-cell`（`.is-custom` / `.is-match`）/ `.phone-ios-pack-head` / `.phone-ios-font-preview` / `.phone-ios-usage-bar` | 图标网格、资源卡头、预览块、容量条 |
 | 悬浮按钮预览 | `.phone-toggle-cover-preview` / `.phone-toggle-preview-shell` / `.phone-toggle-preview-button`（`.is-circle` / `.is-rounded` / `.has-cover`） | 控件与按钮页的实时预览；消费 `--yuzi-settings-toggle-preview-*` 与现有 `--yuzi-phone-toggle-preview-size`，配色跟随公共设置主题 |
+| 悬浮按钮未读角标 | `.yuzi-phone-toggle-badge` / `.yuzi-phone-toggle.is-alert-bounce` | 控件与按钮页「未读红点与消息弹跳」开关（默认关闭）；关闭时不启动后台监听，开启后随 `--yuzi-phone-toggle-size` 与圆形/长方形自适应尺寸与偏移，消费 `--yuzi-phone-home-badge-bg/fg`、`--yuzi-phone-toggle-badge-*` 与 `--yuzi-phone-toggle-bounce-duration`，手机已展开时静默更新数字不弹跳 |
 | 弹层 | `showSettingsOptionSheet()` / `showSettingsSheet()` / `showSettingsActionSheet()` | 底部单选面板、底部内容面板、底部操作菜单；默认挂在手机壳临时层；`showSettingsSheet({ container })` 在壳外就地挂载，不占用手机弹层。支持遮罩点击、Esc 关闭与焦点归还 |
 | 确认框 | `showConfirmDialog()` / `showAlertDialog()` | 全局居中确认框；危险操作必须二次确认，默认焦点在「取消」 |
 | 裁剪框 | `openImageCropDialog()`（`pickImageFile` 调用） | 居中卡片弹窗，画布底色 `--yuzi-phone-crop-stage-background` |
@@ -363,6 +367,8 @@ QQ 当前用户与 NPC 编辑资料页共用 `.yuzi-qq-profile-editor-list`，�
 分组行 `.phone-ios-row` 不消费旧 `.phone-appearance-check-item` 的布局；行内输入 `.phone-ios-inline-input` 与分组字段 `.phone-ios-field`（含多行输入）复用设置页已有的宿主主题隔离规则，正文、占位、光标、聚焦与禁用态跟随手机主题，不复制配色声明。外壳隔离层统一保持行内输入透明、无边框和阴影，避免宿主主题给文本输入额外绘制外框。
 
 选择行的隐藏原生控件放在分组末尾，不插在可见行之间，以保留公共行分割线。需要等待事务提交后才刷新当前值的页面使用 `[data-settings-defer-sync]`；`bindSettingsGroupedControls(container, runtime, canInteract)` 的可选交互闸门沿用页面已有的忙碌与销毁状态，提交中不开新面板，取消或失败不提前显示未保存的选择。
+
+「QQ、微信设置」（主菜单、AI 回复与主动消息、上下文、世界书注入、共用图片资料库）复用 `.phone-ios-grouped-page`、`.phone-ios-group`、`.phone-ios-row`、`.phone-ios-details`、`.phone-ios-switch`、`.phone-ios-mini-btn` 及 `showSettingsOptionSheet()` / `showSettingsActionSheet()` / `showSettingsSheet()` / `showConfirmDialog()`，并在 [`07-settings-modern.css`](../styles/phone-base/07-settings-modern.css) 补充 `.phone-comm-*` 专用辅助类：导航胶囊 `.phone-comm-nav-pill`（`.is-danger`）、行内数字输入 `.phone-comm-num-input`、按需行内 `?` 说明 `.phone-comm-label-with-tip` / `.phone-comm-header-with-tip` / `.phone-comm-help-btn` / `.phone-comm-tip-panel`、提示音试听组合 `.phone-comm-sound-actions`、折叠与提示后的分割线补齐 `.phone-comm-proactive-details`、六类共用素材网格与分区批量操作 `.phone-comm-lib-*`、表情上传弹层操作条 `.phone-comm-sheet-actions`，以及挂在壳内临时层的实景聚光灯引导 `.phone-comm-tour-*` 与推荐方案卡片 `.phone-comm-guide-*`；所有颜色与间距消费 `--yuzi-settings-*` token，随小手机昼夜主题自动切换。
 
 | token 组 | 覆盖内容 |
 | --- | --- |
@@ -552,3 +558,15 @@ Figma 原始底栏顺序不直接复用。生产 QQ 固定为 消息、联系人
 三处人物编辑页的「角色音色」都紧接消息字色，复用 `.phone-ios-row` + `.phone-ios-row-label` + `.phone-ios-row-value` + `.phone-ios-row-chevron`。右侧只显示所选名称或「未配置」，公共 `showSettingsOptionSheet()` 从仓库选择，带 `.yuzi-qq-settings-layer` 复用 QQ 弹层配色，不提供人物页手填入口。仓库编辑和操作走 `showSettingsSheet()` / `showSettingsActionSheet()`，不增加平行弹层或颜色尺寸系统。
 
 联系人资料包自带的音色在同一行显示名字，缺名时显示 ID；选择弹层保留一项标注「随联系人携带」的当前声音，与仓库选项分开识别，即使 ID 相同也不会自动改绑。保持当前项不写入仓库，主动选「未配置」或仓库声音才替换人物配置。联系人包携带的头像框、气泡继续使用原有缩略图、选择和卸下入口，保留图片参数与消息字色，不增加公共素材条目或新样式。
+
+### 多平台通讯 App 与跨端聊天扩展
+
+微信、LINE、WhatsApp 与 KakaoTalk 作为与 QQ 并列的独立通讯 App，共享同一套 `qq-v2` 领域仓储、媒体租约、AI 回复/主动消息与世界书同步能力，通过 `conversation.platform`（`qq` / `wechat` / `line` / `whatsapp` / `kakaotalk`）隔离列表、联系人与未读角标。四端及跨端扩展样式由 [`01-phone-base.css`](../styles/01-phone-base.css) 引入，全部扩展自定义属性严格使用 `--yuzi-*` 命名空间，并响应 `[data-yuzi-phone-theme="dark"]` 与 `--yuzi-phone-home-region-background`：
+
+| 样式表 | 根作用域 / 类前缀 | 变量前缀与覆盖内容 |
+| --- | --- | --- |
+| [`12-wechat-app.css`](../styles/phone-base/12-wechat-app.css) | `.yuzi-wx-app` / `.yuzi-wx-*` | `--yuzi-wx-*`（浅/深色 iOS 微信页面、导航、底栏、圆角方形与群宫格头像、气泡、转账卡、引用条、操作浮窗、视差推屏与左滑返回） |
+| [`13-line-app.css`](../styles/phone-base/13-line-app.css) | `.yuzi-ln-app` / `.yuzi-ln-*` | `--yuzi-ln-*`（浅/深色 iOS LINE 页面、天蓝聊天室、圆形与四分圆群头像、胶囊筛选、双向滑动、已读/时间堆叠与贴图面板） |
+| [`14-whatsapp-app.css`](../styles/phone-base/14-whatsapp-app.css) | `.yuzi-wa-app` / `.yuzi-wa-*` | `--yuzi-wa-*`（浅/深色 iOS WhatsApp 页面、五底栏、大标题搜索与筛选胶囊、涂鸦聊天背景、双勾回执、语音波形与双向滑动） |
+| [`15-kakaotalk-app.css`](../styles/phone-base/15-kakaotalk-app.css) | `.yuzi-kt-app` / `.yuzi-kt-*` | `--yuzi-kt-*`（浅/深色 iOS KakaoTalk 页面、黄/棕品牌色与多色聊天底、40% 圆角超椭圆头像、玻璃输入栏、未读数字与 KakaoPay/OpenChat 卡片） |
+| [`16-chat-ux-extensions.css`](../styles/phone-base/16-chat-ux-extensions.css) | `.yuzi-ux-*` / `.yuzi-pf-*` | 跨平台共享聊天扩展（全屏语音/视频通话遮罩、收藏/Keep、WhatsApp 位置卡、KakaoTalk 礼物卡、LINE 主题预设、AI 生图按钮、媒体灯箱、`给正文看` 多选面板、顶部加载更早消息、批量请求回复、离线暂存条、统一表情包网格、纯装饰态 `.is-inert-decor` 与跨端长按操作表留白）；跨平台扩展专用自定义属性保留 `--yuzi-pf-*` 命名空间，当前实现直接消费各平台及 `--yuzi-settings-*` / `--yuzi-phone-*` 语义 token |

@@ -23,6 +23,7 @@ export function buildSettingsHomePageHtml({
         'table_content_replacement',
         'fullscreen_overlay',
         'input_shortcuts',
+        'comm',
         'logs',
     ];
     const remainingEntries = entries.slice(2);

@@ -56,9 +56,13 @@ function personName(draft) {
     return name;
 }
 
+function normalizeStoredPerson(person) {
+    return person ? { ...person, favorite: Boolean(person.favorite) } : person;
+}
+
 function writePerson(store, card, draft, old) {
     const id = old?.id || globalThis.crypto?.randomUUID?.() || `person-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const person = { id, card, name: personName(draft), language: normalizeBodyDialogueLanguage(draft.language),
+    const person = { id, card, name: personName(draft), favorite: Boolean(draft.favorite), language: normalizeBodyDialogueLanguage(draft.language),
         textColor: normalizeBodyDialogueColor(draft.textColor), voice: draft.voice || null };
     const writeImage = (slot, asset, previous) => {
         const id = `${person.id}:${slot}`;
@@ -75,7 +79,7 @@ function writePerson(store, card, draft, old) {
     person.emotionAvatars = Object.fromEntries(BODY_DIALOGUE_EMOTIONS.map(({ id }) =>
         [id, writeImage(`emotion:${id}`, draft.emotionAvatars?.[id], old?.emotionAvatars?.[id])]));
     store('people').put(person);
-    return { person, previous: old };
+    return { person, previous: normalizeStoredPerson(old) };
 }
 
 async function invalidatePeopleAudio(store, card, changes) {
@@ -89,11 +93,12 @@ async function invalidatePeopleAudio(store, card, changes) {
 
 export const bodyDialogueRepository = {
     listPeople(card) {
-        return transaction(['people'], 'readonly', store => result(store('people').index('card').getAll(card)));
+        return transaction(['people'], 'readonly', async store =>
+            (await result(store('people').index('card').getAll(card))).map(normalizeStoredPerson));
     },
     readPeopleWithMedia(card) {
         return transaction(['people', 'media'], 'readonly', async store => {
-            const people = await result(store('people').index('card').getAll(card));
+            const people = (await result(store('people').index('card').getAll(card))).map(normalizeStoredPerson);
             // One consistent snapshot; never load unrelated generated audio or other cards.
             return Promise.all(people.map(async person => {
                 for (const asset of [person.avatar, person.frame, person.bubble, ...Object.values(person.emotionAvatars || {})]) if (asset) {
@@ -165,17 +170,43 @@ export const bodyDialogueRepository = {
             return { added, replaced, skipped, changes };
         });
     },
+    setPersonFavorite(card, id, favorite, canSave = () => true) {
+        if (!card) throw new Error('请先打开一张角色卡');
+        return transaction(['people'], 'readwrite', async store => {
+            const old = normalizeStoredPerson(await result(store('people').get(id)));
+            if (!canSave()) throw new Error('角色卡已切换或删除，未保存人物');
+            if (!old || old.card !== card) throw new Error('人物已被删除，请重新打开人物管理');
+            const person = { ...old, favorite: Boolean(favorite) };
+            store('people').put(person);
+            if (!canSave()) throw new Error('角色卡已切换或删除，未保存人物');
+            return { person, previous: old };
+        });
+    },
     deletePerson(card, id) {
+        return this.deletePeople(card, [id]).then(removed => removed[0]);
+    },
+    deletePeople(card, ids, canSave = () => true) {
+        const targets = [...new Set((ids || []).filter(Boolean))];
+        if (!card || !targets.length) return Promise.resolve([]);
         return transaction(['people', 'media', 'audio'], 'readwrite', async store => {
-            const person = await result(store('people').get(id));
-            if (person?.card !== card) return;
-            store('people').delete(id);
-            for (const slot of ['avatar', 'frame', 'bubble']) store('media').delete(`${id}:${slot}`);
-            for (const emotion of BODY_DIALOGUE_EMOTIONS) store('media').delete(`${id}:emotion:${emotion.id}`);
-            for (const entry of await result(store('audio').index('card').getAll(card))) {
-                if (entry.personId === id) { store('audio').delete(entry.id); store('media').delete(entry.id); }
+            if (!canSave()) throw new Error('角色卡已切换或页面已关闭，未删除人物');
+            const removed = [];
+            for (const id of targets) {
+                const person = normalizeStoredPerson(await result(store('people').get(id)));
+                if (person?.card === card) removed.push(person);
             }
-            return person;
+            if (!removed.length) return [];
+            const removedIds = new Set(removed.map(person => person.id));
+            for (const id of removedIds) {
+                store('people').delete(id);
+                for (const slot of ['avatar', 'frame', 'bubble']) store('media').delete(`${id}:${slot}`);
+                for (const emotion of BODY_DIALOGUE_EMOTIONS) store('media').delete(`${id}:emotion:${emotion.id}`);
+            }
+            for (const entry of await result(store('audio').index('card').getAll(card))) {
+                if (removedIds.has(entry.personId)) { store('audio').delete(entry.id); store('media').delete(entry.id); }
+            }
+            if (!canSave()) throw new Error('角色卡已切换或页面已关闭，未删除人物');
+            return removed;
         });
     },
     putAudio(entry, blob) {

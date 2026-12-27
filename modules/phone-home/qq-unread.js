@@ -1,7 +1,17 @@
+import { normalizeMessagingPlatform } from '../qq-v2/platforms.js';
+import {
+    getConvPrefs,
+    subscribeScopeUxState,
+} from '../qq-v2/storage/ux-state-store.js';
+
 export const HOME_QQ_UNREAD_PROJECTION_KEY = '__yuziHomeQQUnreadProjection';
 
 function asScopeId(value) {
     return String(value ?? '').trim();
+}
+
+function createEmptyPlatformCounts() {
+    return { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
 }
 
 export function normalizeQQHomeUnreadTotal(value) {
@@ -20,14 +30,104 @@ function extractScopeId(snapshot) {
     return asScopeId(snapshot?.context?.scopeId);
 }
 
-function extractUnreadTotal(result) {
+function extractUnreadCounts(result) {
     if (result?.ok !== true) return null;
-    return normalizeQQHomeUnreadTotal(result?.unread?.total);
+    const total = normalizeQQHomeUnreadTotal(result?.unread?.total);
+    const byPlatform = result?.unread?.byPlatform && typeof result.unread.byPlatform === 'object'
+        ? {
+            qq: normalizeQQHomeUnreadTotal(result.unread.byPlatform.qq),
+            wechat: normalizeQQHomeUnreadTotal(result.unread.byPlatform.wechat),
+            line: normalizeQQHomeUnreadTotal(result.unread.byPlatform.line),
+            whatsapp: normalizeQQHomeUnreadTotal(result.unread.byPlatform.whatsapp),
+            kakaotalk: normalizeQQHomeUnreadTotal(result.unread.byPlatform.kakaotalk),
+        }
+        : { qq: total, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+    return { total, byPlatform };
+}
+
+async function readScopedUnreadCounts(facade, scopeId) {
+    const query = facade?.query;
+    if (!query || typeof query !== 'object') return null;
+
+    const hasConversations = typeof query.conversations === 'function';
+    const hasUnread = typeof query.unread === 'function';
+
+    if (hasConversations || hasUnread) {
+        const [convRes, unreadRes] = await Promise.all([
+            hasConversations ? Promise.resolve().then(() => query.conversations()).catch(() => null) : Promise.resolve(null),
+            hasUnread ? Promise.resolve().then(() => query.unread()).catch(() => null) : Promise.resolve(null),
+        ]);
+
+        const conversations = convRes?.ok === true && Array.isArray(convRes.conversations)
+            ? convRes.conversations
+            : null;
+        const byConversationId = unreadRes?.ok === true
+            && unreadRes.unread?.byConversationId
+            && typeof unreadRes.unread.byConversationId === 'object'
+            && !Array.isArray(unreadRes.unread.byConversationId)
+            ? unreadRes.unread.byConversationId
+            : null;
+        const rawUnreadTotal = unreadRes?.ok === true
+            ? normalizeQQHomeUnreadTotal(unreadRes.unread?.total)
+            : null;
+
+        if (byConversationId && (Object.keys(byConversationId).length > 0 || rawUnreadTotal === 0)) {
+            const platformById = new Map();
+            if (conversations) {
+                for (const conv of conversations) {
+                    const cid = asScopeId(conv?.conversationId);
+                    if (!cid) continue;
+                    platformById.set(cid, normalizeMessagingPlatform(conv?.platform));
+                }
+            }
+            const byPlatform = createEmptyPlatformCounts();
+            let total = 0;
+            for (const [rawId, rawCount] of Object.entries(byConversationId)) {
+                const cid = asScopeId(rawId);
+                if (!cid) continue;
+                if (scopeId && getConvPrefs(scopeId, cid).muted === true) continue;
+                const count = normalizeQQHomeUnreadTotal(rawCount);
+                const platform = platformById.get(cid) || 'qq';
+                byPlatform[platform] = (byPlatform[platform] || 0) + count;
+                total += count;
+            }
+            return { total, byPlatform };
+        }
+
+        if (conversations) {
+            const byPlatform = createEmptyPlatformCounts();
+            let total = 0;
+            for (const conv of conversations) {
+                const cid = asScopeId(conv?.conversationId);
+                if (cid && scopeId && getConvPrefs(scopeId, cid).muted === true) continue;
+                const count = normalizeQQHomeUnreadTotal(conv?.unreadCount);
+                const platform = normalizeMessagingPlatform(conv?.platform);
+                byPlatform[platform] = (byPlatform[platform] || 0) + count;
+                total += count;
+            }
+            return { total, byPlatform };
+        }
+
+        if (unreadRes?.ok === true) {
+            return extractUnreadCounts(unreadRes);
+        }
+    }
+
+    if (typeof query.unreadByPlatform === 'function') {
+        try {
+            return extractUnreadCounts(await query.unreadByPlatform());
+        } catch {
+            return null;
+        }
+    }
+
+    return null;
 }
 
 /**
- * Keeps the home QQ icon aligned with the Facade-owned unread state. Each read
- * verifies its scope after completion so an old chat cannot paint a new home.
+ * Keeps the home messaging icons aligned with Facade-owned unread state while
+ * excluding muted conversations (`getConvPrefs(scopeId, cid).muted === true`).
+ * Each read verifies its scope after completion so an old chat cannot paint a new home.
  */
 export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {}) {
     let disposed = false;
@@ -35,26 +135,43 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
     let activeScopeId = '';
     let subscribedScopeId = '';
     let total = 0;
+    let byPlatform = createEmptyPlatformCounts();
     let unsubscribe = null;
+    let unsubscribeScopeUx = null;
     let readVersion = 0;
     let subscriptionVersion = 0;
     let changeListener = typeof onChange === 'function' ? onChange : null;
 
     const isActive = () => !disposed;
 
-    const notify = () => {
+    const notify = (meta = {}) => {
         try {
-            changeListener?.(total);
+            changeListener?.(byPlatform.qq, { ...byPlatform, total }, meta);
         } catch {
             // A home repaint failure cannot break QQ runtime notifications.
         }
     };
 
-    const setTotal = (nextTotal) => {
-        const normalized = normalizeQQHomeUnreadTotal(nextTotal);
-        if (total === normalized) return false;
-        total = normalized;
-        notify();
+    const setCounts = (nextTotal, nextByPlatform = null, meta = {}) => {
+        const normalizedTotal = normalizeQQHomeUnreadTotal(nextTotal);
+        const normalizedPlatform = nextByPlatform
+            ? {
+                qq: normalizeQQHomeUnreadTotal(nextByPlatform.qq),
+                wechat: normalizeQQHomeUnreadTotal(nextByPlatform.wechat),
+                line: normalizeQQHomeUnreadTotal(nextByPlatform.line),
+                whatsapp: normalizeQQHomeUnreadTotal(nextByPlatform.whatsapp),
+                kakaotalk: normalizeQQHomeUnreadTotal(nextByPlatform.kakaotalk),
+            }
+            : { qq: normalizedTotal, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+        if (total === normalizedTotal
+            && byPlatform.qq === normalizedPlatform.qq
+            && byPlatform.wechat === normalizedPlatform.wechat
+            && byPlatform.line === normalizedPlatform.line
+            && byPlatform.whatsapp === normalizedPlatform.whatsapp
+            && byPlatform.kakaotalk === normalizedPlatform.kakaotalk) return false;
+        total = normalizedTotal;
+        byPlatform = normalizedPlatform;
+        notify(meta);
         return true;
     };
 
@@ -72,10 +189,19 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
     const clearSubscription = () => {
         const currentUnsubscribe = unsubscribe;
         unsubscribe = null;
+        const currentUnsubscribeScopeUx = unsubscribeScopeUx;
+        unsubscribeScopeUx = null;
         subscribedScopeId = '';
         if (typeof currentUnsubscribe === 'function') {
             try {
                 currentUnsubscribe();
+            } catch {
+                // Subscription cleanup is best-effort.
+            }
+        }
+        if (typeof currentUnsubscribeScopeUx === 'function') {
+            try {
+                currentUnsubscribeScopeUx();
             } catch {
                 // Subscription cleanup is best-effort.
             }
@@ -86,28 +212,38 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
         const normalizedScopeId = asScopeId(scopeId);
         const version = ++subscriptionVersion;
         clearSubscription();
-        if (!isActive() || !normalizedScopeId || typeof facade?.subscribe !== 'function') return false;
+        if (!isActive() || !normalizedScopeId) return false;
 
-        let nextUnsubscribe = null;
-        try {
-            nextUnsubscribe = await facade.subscribe((event) => {
-                if (!isActive() || asScopeId(event?.scopeId) !== activeScopeId) return;
-                void refresh(activeScopeId);
-            });
-        } catch {
-            return false;
-        }
-
-        if (!isActive() || version !== subscriptionVersion || activeScopeId !== normalizedScopeId) {
-            try {
-                nextUnsubscribe?.();
-            } catch {
-                // A late Facade subscription is simply discarded.
+        unsubscribeScopeUx = subscribeScopeUxState(normalizedScopeId, ({ reason }) => {
+            if (!isActive() || activeScopeId !== normalizedScopeId) return;
+            if (reason === 'conv-prefs' || reason === 'hydrate' || reason === 'delete') {
+                void refresh(normalizedScopeId, { silent: true });
             }
-            return false;
+        });
+
+        if (typeof facade?.subscribe === 'function') {
+            let nextUnsubscribe = null;
+            try {
+                nextUnsubscribe = await facade.subscribe((event) => {
+                    if (!isActive() || asScopeId(event?.scopeId) !== activeScopeId) return;
+                    void refresh(activeScopeId);
+                });
+            } catch {
+                nextUnsubscribe = null;
+            }
+
+            if (!isActive() || version !== subscriptionVersion || activeScopeId !== normalizedScopeId) {
+                try {
+                    nextUnsubscribe?.();
+                } catch {
+                    // A late Facade subscription is simply discarded.
+                }
+                return false;
+            }
+
+            unsubscribe = typeof nextUnsubscribe === 'function' ? nextUnsubscribe : null;
         }
 
-        unsubscribe = typeof nextUnsubscribe === 'function' ? nextUnsubscribe : null;
         subscribedScopeId = normalizedScopeId;
         return true;
     };
@@ -116,14 +252,14 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
         const normalizedScopeId = asScopeId(nextScopeId);
         const changed = activeScopeId !== normalizedScopeId;
         activeScopeId = normalizedScopeId;
-        if (changed) setTotal(0);
+        if (changed) setCounts(0, createEmptyPlatformCounts(), { silent: true });
         if (subscribedScopeId !== normalizedScopeId) {
             await bindSubscription(normalizedScopeId);
         }
         return Boolean(normalizedScopeId);
     };
 
-    const refresh = async (expectedScopeId = '') => {
+    const refresh = async (expectedScopeId = '', { silent = false } = {}) => {
         if (!isActive()) return false;
         const version = ++readVersion;
         const expected = asScopeId(expectedScopeId);
@@ -140,25 +276,18 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             if (!isActive() || version !== readVersion) return false;
         }
 
-        if (typeof facade?.query?.unread !== 'function') return false;
-        let unreadResult;
-        try {
-            unreadResult = await facade.query.unread();
-        } catch {
-            return false;
-        }
+        const nextCounts = await readScopedUnreadCounts(facade, beforeScopeId);
 
         const afterScopeId = await resolveScope();
         if (!isActive() || version !== readVersion) return false;
         if (afterScopeId !== beforeScopeId) {
             await switchScope(afterScopeId);
-            if (isActive() && afterScopeId) void refresh(afterScopeId);
+            if (isActive() && afterScopeId) void refresh(afterScopeId, { silent });
             return false;
         }
 
-        const nextTotal = extractUnreadTotal(unreadResult);
-        if (nextTotal === null) return false;
-        setTotal(nextTotal);
+        if (nextCounts === null) return false;
+        setCounts(nextCounts.total, nextCounts.byPlatform, { silent });
         return true;
     };
 
@@ -170,14 +299,18 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             const initialScopeId = await resolveScope();
             if (!isActive() || !initialScopeId) return false;
             await switchScope(initialScopeId);
-            return refresh(initialScopeId);
+            return refresh(initialScopeId, { silent: true });
         },
         refresh,
-        getTotal: () => total,
+        getTotal: () => byPlatform.qq,
+        getAllTotal: () => total,
+        getPlatformTotal: (platform) => normalizeQQHomeUnreadTotal(byPlatform?.[platform]),
+        getByPlatform: () => ({ ...byPlatform }),
+        getScopeId: () => activeScopeId,
         isDisposed: () => disposed,
         setOnChange(nextOnChange) {
             changeListener = typeof nextOnChange === 'function' ? nextOnChange : null;
-            if (isActive() && changeListener) notify();
+            if (isActive() && changeListener) notify({ silent: true });
         },
         destroy() {
             if (disposed) return;

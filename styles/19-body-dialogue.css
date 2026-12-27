@@ -158,6 +158,35 @@
 .yuzi-body-preview-narration { margin: 0 0 12px; font-size: var(--yuzi-settings-group-header-size); color: var(--yuzi-settings-text-secondary); }
 .yuzi-body-injection { margin: 0; padding: var(--yuzi-settings-row-padding-inline); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--yuzi-settings-row-value-size); }
 .yuzi-body-person-initial { width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0; border-radius: 50%; background: var(--yuzi-settings-group-fill); color: var(--yuzi-settings-accent); }
+.yuzi-body-people-tools { display: flex; flex-direction: column; gap: var(--yuzi-settings-group-header-gap); padding: var(--yuzi-settings-seg-padding) 0 var(--yuzi-settings-row-padding-block); }
+.yuzi-body-people-search { position: relative; display: flex; align-items: center; }
+.yuzi-body-people-search-icon { position: absolute; left: var(--yuzi-settings-row-gap); display: inline-flex; color: var(--yuzi-settings-text-faint); pointer-events: none; }
+#yuzi-phone-standalone .yuzi-phone-shell .yuzi-body-people-search-input,
+.yuzi-body-people-search-input { padding: var(--yuzi-settings-group-header-gap) calc(var(--yuzi-settings-row-padding-inline) * 2) var(--yuzi-settings-group-header-gap) calc(var(--yuzi-settings-row-padding-inline) * 2 + var(--yuzi-settings-seg-padding)); }
+.yuzi-body-people-search-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.yuzi-body-people-search-clear { position: absolute; right: var(--yuzi-settings-group-header-gap); width: var(--yuzi-settings-stepper-button-height); height: var(--yuzi-settings-stepper-button-height); border: 0; border-radius: var(--yuzi-phone-radius-pill); background: transparent; color: var(--yuzi-settings-text-secondary); font: inherit; font-size: var(--yuzi-settings-row-chevron-size); line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.yuzi-body-people-search-clear:active, .yuzi-body-people-search-clear:focus-visible { outline: none; background: var(--yuzi-settings-group-fill-strong); }
+.yuzi-body-people-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--yuzi-settings-group-header-gap); flex-wrap: wrap; }
+.yuzi-body-people-tab { display: inline-flex; align-items: center; gap: var(--yuzi-settings-seg-item-padding-block); white-space: nowrap; }
+.yuzi-body-people-count { font-size: var(--yuzi-settings-row-sub-size); font-weight: 500; color: var(--yuzi-settings-text-secondary); font-variant-numeric: tabular-nums; }
+.yuzi-body-star-mark { color: var(--yuzi-settings-warning); line-height: 1; display: inline-flex; align-items: center; flex-shrink: 0; }
+.yuzi-body-star-mark > svg, .yuzi-body-person-fav > svg, .yuzi-body-person-check > svg, .yuzi-body-people-search-icon > svg { pointer-events: none; }
+.yuzi-body-people-select-toggle.is-active { background: var(--yuzi-settings-accent-soft); color: var(--yuzi-settings-accent); }
+.yuzi-body-people-select-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--yuzi-settings-group-header-gap); padding: var(--yuzi-settings-group-header-gap) var(--yuzi-settings-row-padding-block); border-radius: var(--yuzi-settings-seg-radius); background: var(--yuzi-settings-accent-soft); }
+.yuzi-body-people-select-all { background: var(--yuzi-settings-group-card); }
+.yuzi-body-people-select-meta { font-size: var(--yuzi-settings-seg-item-size); font-weight: 500; color: var(--yuzi-settings-accent); font-variant-numeric: tabular-nums; }
+.yuzi-body-people-list { max-height: var(--yuzi-settings-group-scroll-max-height); overflow-y: auto; }
+.yuzi-body-person-item { position: relative; display: flex; align-items: center; min-height: var(--yuzi-settings-row-min-height); }
+.yuzi-body-person-item::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--yuzi-settings-row-divider-width); background: var(--yuzi-settings-group-separator); pointer-events: none; }
+.yuzi-body-person-main { flex: 1; min-width: 0; padding-left: 0; padding-right: var(--yuzi-settings-seg-item-padding-block); }
+.yuzi-body-person-name-wrap { display: flex; align-items: center; gap: var(--yuzi-settings-group-header-gap); }
+.yuzi-body-person-fav { flex-shrink: 0; width: var(--yuzi-settings-thumb-size); height: var(--yuzi-settings-thumb-size); border: 0; border-radius: var(--yuzi-settings-stepper-button-radius); background: transparent; color: var(--yuzi-settings-text-faint); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.yuzi-body-person-fav:active, .yuzi-body-person-fav:focus-visible { outline: none; background: var(--yuzi-settings-group-fill); }
+.yuzi-body-person-fav.is-favorite { color: var(--yuzi-settings-warning); }
+.yuzi-body-person-check { flex-shrink: 0; width: 22px; height: 22px; box-sizing: border-box; border: 1.5px solid var(--yuzi-settings-text-faint); border-radius: var(--yuzi-phone-radius-pill); display: inline-flex; align-items: center; justify-content: center; color: var(--yuzi-settings-accent-contrast); }
+.yuzi-body-person-check.is-checked { border-color: var(--yuzi-settings-accent); background: var(--yuzi-settings-accent); }
+.yuzi-body-people-actions > .phone-ios-row { padding-left: 0; padding-right: 0; }
+.yuzi-body-people-actions > .phone-ios-row::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--yuzi-settings-row-divider-width); background: var(--yuzi-settings-group-separator); pointer-events: none; }
 .yuzi-body-library .phone-ios-thumb { width: 100%; height: 100%; object-fit: contain; aspect-ratio: 1; }
 .yuzi-body-library .phone-ios-icon-cell { aspect-ratio: 1; padding: 0; }
 .yuzi-body-emotion-slot { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--yuzi-settings-group-header-gap); }

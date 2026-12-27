@@ -10,6 +10,10 @@ import {
     applyQQVoiceSettingsPatch,
     normalizeQQVoiceSettings,
 } from '../voice/settings.js';
+import { MESSAGING_PLATFORMS, tryParseMessagingPlatform } from '../platforms.js';
+
+const ALL_PROACTIVE_PLATFORM_IDS = Object.freeze(MESSAGING_PLATFORMS.map((item) => item.id));
+const DEFAULT_PROACTIVE_PLATFORMS = Object.freeze(['qq']);
 
 const STORAGE_KEY = 'qq-v2.runtime-settings';
 const LEGACY_WORLDBOOK_ENABLED_KEY = 'worldbookInjectionEnabled';
@@ -61,6 +65,39 @@ function clone(value) {
 function normalizeEveryTurns(value, fallback = 5) {
     const number = Number(value);
     return Number.isInteger(number) && number > 0 ? number : fallback;
+}
+
+function normalizeProactivePlatforms(value) {
+    if (!Array.isArray(value)) return [...DEFAULT_PROACTIVE_PLATFORMS];
+    const picked = new Set();
+    for (const item of value) {
+        const parsed = tryParseMessagingPlatform(item);
+        if (parsed) picked.add(parsed);
+    }
+    return ALL_PROACTIVE_PLATFORM_IDS.filter((id) => picked.has(id));
+}
+
+function isDefaultSingleQQPlatforms(platforms) {
+    return Array.isArray(platforms) && platforms.length === 1 && platforms[0] === DEFAULT_PROACTIVE_PLATFORMS[0];
+}
+
+function normalizeProactiveConfig(raw) {
+    const proactive = asObject(raw);
+    const everyTurns = normalizeEveryTurns(proactive.everyTurns);
+    const privateWeight = Math.max(0, Math.min(100, normalizeNonNegativeInteger(
+        proactive.privateWeight,
+        GLOBAL_RUNTIME_DEFAULTS.proactive.privateWeight,
+    )));
+    const hasExplicitPlatforms = Object.hasOwn(proactive, 'enabledPlatforms') && Array.isArray(proactive.enabledPlatforms);
+    const normalizedPlatforms = hasExplicitPlatforms ? normalizeProactivePlatforms(proactive.enabledPlatforms) : null;
+    return {
+        enabled: proactive.enabled === true,
+        everyTurns,
+        privateWeight,
+        ...(normalizedPlatforms && !isDefaultSingleQQPlatforms(normalizedPlatforms)
+            ? { enabledPlatforms: normalizedPlatforms }
+            : {}),
+    };
 }
 
 function normalizeNonNegativeInteger(value, fallback) {
@@ -133,14 +170,7 @@ function normalizeSettings(value) {
             depth: normalizeNonNegativeInteger(worldbook.depth, GLOBAL_RUNTIME_DEFAULTS.worldbook.depth),
             keywords: normalizeKeywords(worldbook.keywords),
         },
-        proactive: {
-            enabled: proactive.enabled === true,
-            everyTurns: normalizeEveryTurns(proactive.everyTurns),
-            privateWeight: Math.max(0, Math.min(100, normalizeNonNegativeInteger(
-                proactive.privateWeight,
-                GLOBAL_RUNTIME_DEFAULTS.proactive.privateWeight,
-            ))),
-        },
+        proactive: normalizeProactiveConfig(proactive),
         voice: normalizeQQVoiceSettings(source.voice),
     };
 }
@@ -317,6 +347,15 @@ function applyPatch(current, patch) {
         }
         next.proactive.privateWeight = privateWeight;
     }
+    if (Object.hasOwn(proactive, 'enabledPlatforms')) {
+        const normalizedPlatforms = normalizeProactivePlatforms(proactive.enabledPlatforms);
+        if (isDefaultSingleQQPlatforms(normalizedPlatforms)) {
+            delete next.proactive.enabledPlatforms;
+        } else {
+            next.proactive.enabledPlatforms = normalizedPlatforms;
+        }
+    }
+    next.proactive = normalizeProactiveConfig(next.proactive);
     if (Object.hasOwn(source, 'voice')) {
         next.voice = applyQQVoiceSettingsPatch(next.voice, source.voice);
     }
@@ -364,9 +403,7 @@ export function createQQV2GlobalRuntimeSettings(options = {}) {
             return transactScoped(scopeId, operationOptions, (state) => {
                 const current = migrateSettings(state, scopeId);
                 const next = applyPatch(current, patch);
-                const proactiveChanged = next.proactive.enabled !== current.proactive.enabled
-                    || next.proactive.everyTurns !== current.proactive.everyTurns
-                    || next.proactive.privateWeight !== current.proactive.privateWeight;
+                const proactiveChanged = JSON.stringify(next.proactive) !== JSON.stringify(current.proactive);
                 state.sharedResources[STORAGE_KEY] = next;
                 return { settings: clone(next), proactiveChanged };
             });

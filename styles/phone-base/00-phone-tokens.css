@@ -366,6 +366,14 @@
     --yuzi-phone-home-app-enter-start-scale: 0.7;
     --yuzi-phone-home-badge-bg: #ff383c;
     --yuzi-phone-home-badge-fg: var(--yuzi-phone-color-white);
+    --yuzi-phone-toggle-badge-min-size: 16px;
+    --yuzi-phone-toggle-badge-max-size: 20px;
+    --yuzi-phone-toggle-badge-font-min-size: 9px;
+    --yuzi-phone-toggle-badge-font-max-size: 11px;
+    --yuzi-phone-toggle-badge-padding-inline: 4px;
+    --yuzi-phone-toggle-badge-border-width: 1.5px;
+    --yuzi-phone-toggle-badge-rounded-offset-right: 0px;
+    --yuzi-phone-toggle-bounce-duration: 620ms;
     --yuzi-phone-home-qq-icon-start: #1F9CFF;
     --yuzi-phone-home-qq-icon-end: #0069D9;
 

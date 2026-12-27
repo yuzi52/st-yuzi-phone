@@ -5,6 +5,26 @@ import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
 import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
 import { defaultSettings } from '../../settings.js';
+import { MESSAGING_APPS } from '../../qq-v2/app-definition.js';
+import { VARIABLE_MANAGER_APP } from '../../variable-manager/index.js';
+import {
+    TABLE_UPDATE_REVIEW_APP_ID,
+    TABLE_UPDATE_REVIEW_APP_NAME,
+} from '../../table-update-review/constants.js';
+
+const FALLBACK_SYSTEM_APP_SLOTS = Object.freeze([
+    Object.freeze({ key: TABLE_UPDATE_REVIEW_APP_ID, name: TABLE_UPDATE_REVIEW_APP_NAME, type: 'system' }),
+    Object.freeze({ key: VARIABLE_MANAGER_APP.id, name: VARIABLE_MANAGER_APP.name, type: 'system' }),
+    ...MESSAGING_APPS.map((app) => Object.freeze({ key: app.id, name: app.name, type: 'system' })),
+]);
+
+function ensureAppearanceSystemIconSlots(rawSlots) {
+    const slots = Array.isArray(rawSlots) ? rawSlots : [];
+    const existingKeys = new Set(slots.map((item) => String(item?.key || '').trim()).filter(Boolean));
+    const missingSystemSlots = FALLBACK_SYSTEM_APP_SLOTS.filter((slot) => !existingKeys.has(slot.key));
+    if (!missingSystemSlots.length) return slots;
+    return [...missingSystemSlots, ...slots];
+}
 
 // Kept at module scope so a full appearance-page rerender can prefill the repository UI before IndexedDB finishes listing packs.
 // Repository structure changes must invalidate it before refreshRepositoryList() to avoid briefly showing removed or missing packs.
@@ -409,7 +429,21 @@ export function renderAppearancePage(ctx) {
         appearancePageService,
     } = ctx;
     const getPhoneSettings = appearancePageService.getPhoneSettings;
-    const buildAppearanceAppCatalog = appearancePageService.buildAppearanceAppCatalog;
+    const rawBuildAppearanceAppCatalog = appearancePageService.buildAppearanceAppCatalog;
+    const buildAppearanceAppCatalog = () => {
+        let catalog = rawBuildAppearanceAppCatalog();
+        if (!Array.isArray(catalog?.iconSlots) || catalog.iconSlots.length === 0) {
+            try {
+                catalog = rawBuildAppearanceAppCatalog({});
+            } catch (_) {
+                // Fall back to system app slots below so system messaging apps stay toggleable without table data.
+            }
+        }
+        return {
+            ...(catalog && typeof catalog === 'object' ? catalog : {}),
+            iconSlots: ensureAppearanceSystemIconSlots(catalog?.iconSlots),
+        };
+    };
     const setupBgUpload = appearancePageService.setupBgUpload;
     const setupIconLayoutSettings = appearancePageService.setupIconLayoutSettings;
     const setupAppearanceToggles = appearancePageService.setupAppearanceToggles;
