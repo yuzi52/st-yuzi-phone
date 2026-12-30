@@ -1,13 +1,9 @@
+import { asText } from '../../utils/value-coercion.js';
 import { t } from '../../i18n/index.js';
 import { QQ_VOICE_MAX_TEXT_CHARS, QQV2VoiceError } from './fish-client.js';
 import { parseQQVoiceText } from './emotion-tags.js';
 
 export const QQ_VOICE_DURATION_TIMEOUT_MS = 4000;
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 /** 合成保留声音标记，展示只保留台词；纯标记不能作为语音正文。 */
 export function prepareQQVoiceText(content) {

@@ -151,7 +151,60 @@ async function loadTableRouteDependencies(deps = {}) {
     };
 }
 
-export function __test__discardReviewNavigationAttemptForRoute(route, opts = {}) {
+// 兼容 app: 入口与物理表共用目录，但只对 table: 尝试内容预设和审核定位。
+async function loadTableRouteRenderer(route, renderToken, deps, opts) {
+    const isTable = route.startsWith(TABLE_ROUTE_PREFIX);
+    const prefix = isTable ? TABLE_ROUTE_PREFIX : 'app:';
+    const sheetKey = route.slice(prefix.length).trim();
+    if (isTable && !sheetKey) return null;
+
+    const { getTableData, buildTableNavigationContext, resolveTableNavigationTarget } = await loadTableRouteDependencies(deps);
+    const initialTableData = getTableData();
+    const navigationContext = buildTableNavigationContext(initialTableData);
+    const target = resolveTableNavigationTarget(initialTableData, sheetKey, { navigationContext });
+    if (isTable && !target) return null;
+
+    const initial = { initialTableData, initialNavigationContext: navigationContext };
+    const attemptId = isTable ? opts.reviewNavigationAttemptId : undefined;
+    const discardReview = () => discardPendingTableReviewNavigationIntent(sheetKey, attemptId);
+    let originalRenderer;
+    let routeType;
+    if (target?.presentation === 'theater') {
+        const renderTheaterScene = deps.renderTheaterScene || (await import('../phone-theater/render.js')).renderTheaterScene;
+        originalRenderer = (page) => {
+            renderTheaterScene(page, target.sceneId, { ...initial, renderToken, navigationSheetKey: target.sheetKey });
+            if (attemptId) discardReview();
+        };
+        if (!isTable) return { routeType: 'theater-app-redirect', render: originalRenderer };
+        routeType = 'table-theater';
+    } else {
+        const renderTableViewer = deps.renderTableViewer || (await import('../table-viewer/render.js')).renderTableViewer;
+        originalRenderer = (page) => renderTableViewer(page, isTable ? target.sheetKey : sheetKey, {
+            ...initial,
+            ...(target && { navigationSheetKey: target.sheetKey }),
+            ...(isTable && { forceGenericList: target.presentation === 'generic' }),
+            ...(attemptId && { reviewNavigationAttemptId: attemptId }),
+        });
+        if (!isTable) return { routeType: 'app', render: originalRenderer };
+        routeType = 'table-generic-auto';
+    }
+
+    const presetTarget = resolveContentPresetRouteTarget(route, initialTableData, { catalogEntry: target });
+    const renderPreset = deps.tryRenderContentPreset || tryRenderContentPreset;
+    return {
+        routeType,
+        async render(page) {
+            const committed = await renderPreset(page, presetTarget, {
+                ...initial, renderToken, originalRenderer, onCommitted: discardReview,
+            });
+            if (!committed) originalRenderer(page);
+        },
+    };
+}
+
+export { discardReviewNavigationAttemptForRoute as __test__discardReviewNavigationAttemptForRoute };
+
+function discardReviewNavigationAttemptForRoute(route, opts = {}) {
     if (!String(route || '').startsWith(TABLE_ROUTE_PREFIX)) return false;
     const sheetKey = String(route).slice(TABLE_ROUTE_PREFIX.length).trim();
     const attemptId = String(opts.reviewNavigationAttemptId || '').trim();
@@ -237,116 +290,8 @@ async function loadRouteRenderer(route, renderToken, deps = {}, opts = {}) {
         };
     }
 
-    if (route.startsWith(TABLE_ROUTE_PREFIX)) {
-        const sheetKey = route.slice(TABLE_ROUTE_PREFIX.length).trim();
-        if (!sheetKey) return null;
-
-        const {
-            getTableData,
-            buildTableNavigationContext,
-            resolveTableNavigationTarget,
-        } = await loadTableRouteDependencies(deps);
-        const initialTableData = getTableData();
-        const navigationContext = buildTableNavigationContext(initialTableData);
-        const target = resolveTableNavigationTarget(initialTableData, sheetKey, { navigationContext });
-        if (!target) return null;
-
-        if (target.presentation === 'theater') {
-            const { renderTheaterScene } = deps.renderTheaterScene
-                ? { renderTheaterScene: deps.renderTheaterScene }
-                : await import('../phone-theater/render.js');
-            const originalRenderer = (page) => {
-                renderTheaterScene(page, target.sceneId, {
-                    renderToken,
-                    navigationSheetKey: target.sheetKey,
-                    initialTableData,
-                    initialNavigationContext: navigationContext,
-                });
-                if (opts.reviewNavigationAttemptId) discardPendingTableReviewNavigationIntent(target.sheetKey, opts.reviewNavigationAttemptId);
-            };
-            return {
-                routeType: 'table-theater',
-                async render(page) {
-                    const presetTarget = resolveContentPresetRouteTarget(route, initialTableData, { navigationContext });
-                    const renderPreset = deps.tryRenderContentPreset || tryRenderContentPreset;
-                    if (!await renderPreset(page, presetTarget, {
-                        renderToken,
-                        originalRenderer,
-                        initialTableData,
-                        onCommitted: () => discardPendingTableReviewNavigationIntent(target.sheetKey, opts.reviewNavigationAttemptId),
-                    })) originalRenderer(page);
-                },
-            };
-        }
-
-        const { renderTableViewer } = deps.renderTableViewer
-            ? { renderTableViewer: deps.renderTableViewer }
-            : await import('../table-viewer/render.js');
-        const originalRenderer = (page) => {
-            const viewerOptions = {
-                forceGenericList: target.presentation === 'generic',
-                navigationSheetKey: target.sheetKey,
-                initialTableData,
-                initialNavigationContext: navigationContext,
-            };
-            if (opts.reviewNavigationAttemptId) {
-                viewerOptions.reviewNavigationAttemptId = opts.reviewNavigationAttemptId;
-            }
-            renderTableViewer(page, target.sheetKey, viewerOptions);
-        };
-        return {
-            routeType: 'table-generic-auto',
-            async render(page) {
-                const presetTarget = resolveContentPresetRouteTarget(route, initialTableData, { navigationContext });
-                const renderPreset = deps.tryRenderContentPreset || tryRenderContentPreset;
-                if (!await renderPreset(page, presetTarget, {
-                    renderToken,
-                    originalRenderer,
-                    initialTableData,
-                    onCommitted: () => discardPendingTableReviewNavigationIntent(target.sheetKey, opts.reviewNavigationAttemptId),
-                })) originalRenderer(page);
-            },
-        };
-    }
-
-    if (route.startsWith('app:')) {
-        const sheetKey = route.replace('app:', '').trim();
-        const {
-            getTableData,
-            buildTableNavigationContext,
-            resolveTableNavigationTarget,
-        } = await loadTableRouteDependencies(deps);
-        const initialTableData = getTableData();
-        const navigationContext = buildTableNavigationContext(initialTableData);
-        const target = resolveTableNavigationTarget(initialTableData, sheetKey, { navigationContext });
-        if (target?.presentation === 'theater') {
-            const { renderTheaterScene } = deps.renderTheaterScene
-                ? { renderTheaterScene: deps.renderTheaterScene }
-                : await import('../phone-theater/render.js');
-            const originalRenderer = (page) => renderTheaterScene(page, target.sceneId, {
-                renderToken,
-                navigationSheetKey: target.sheetKey,
-                initialTableData,
-                initialNavigationContext: navigationContext,
-            });
-            return {
-                routeType: 'theater-app-redirect',
-                render: originalRenderer,
-            };
-        }
-
-        const { renderTableViewer } = deps.renderTableViewer
-            ? { renderTableViewer: deps.renderTableViewer }
-            : await import('../table-viewer/render.js');
-        const originalRenderer = (page) => renderTableViewer(page, sheetKey, {
-            ...(target ? { navigationSheetKey: target.sheetKey } : {}),
-            initialTableData,
-            initialNavigationContext: navigationContext,
-        });
-        return {
-            routeType: 'app',
-            render: originalRenderer,
-        };
+    if (route.startsWith(TABLE_ROUTE_PREFIX) || route.startsWith('app:')) {
+        return loadTableRouteRenderer(route, renderToken, deps, opts);
     }
 
     if (route.startsWith(TABLE_GENERIC_ROUTE_PREFIX)) {
@@ -492,13 +437,7 @@ function createRouteRenderContext(route, opts = {}, state = getPhoneCoreState())
 
     const page = createRoutePage();
     page.dataset.yuziPhoneRoute = route;
-    return {
-        route,
-        state,
-        screen,
-        renderToken,
-        page,
-    };
+    return { route, state, screen, renderToken, page, opts };
 }
 
 async function renderResolvedRoutePage(routeRenderer, context) {
@@ -518,22 +457,21 @@ async function renderResolvedRoutePage(routeRenderer, context) {
     }
 }
 
-function commitRoutePage({ screen, page, route, renderToken, opts }) {
+function discardRoutePage({ page, route, opts }) {
+    removeRoutePage(page);
+    if (!deferInactivePhoneRouteRender()) discardReviewNavigationAttemptForRoute(route, opts);
+    return false;
+}
+
+function commitRoutePage(context) {
+    const { screen, page, route, renderToken, opts } = context;
     if (cancelledQQPages.has(page) || !isRenderableScreen(screen, renderToken)) {
-        logger.warn({
-            action: 'commit.skip',
-            message: 'route 页面提交跳过：screen 不可渲染或 token 已过期',
-            context: {
-                route,
-                renderToken,
-                screenConnected: screen?.isConnected === true,
-            },
+        logger.debug({
+            action: 'commit.schedule.skip',
+            message: 'route 页面延迟提交跳过：screen 不可渲染或 token 已过期',
+            context: { route, renderToken, screenConnected: screen?.isConnected === true },
         });
-        removeRoutePage(page);
-        if (!deferInactivePhoneRouteRender()) {
-            __test__discardReviewNavigationAttemptForRoute(route, opts);
-        }
-        return false;
+        return discardRoutePage(context);
     }
 
     const previousPage = getRoutePages(screen).find((existing) => existing !== page) || null;
@@ -552,7 +490,8 @@ function commitRoutePage({ screen, page, route, renderToken, opts }) {
     return true;
 }
 
-function scheduleRouteCommit({ screen, page, route, renderToken, opts }) {
+function scheduleRouteCommit(context) {
+    const { page } = context;
     const unregisterPendingPage = phoneRuntime.registerCleanup(() => removeRoutePage(page));
     let frameId;
     const unregisterFrameCleanup = registerRoutePageCleanup(page, () => {
@@ -563,90 +502,28 @@ function scheduleRouteCommit({ screen, page, route, renderToken, opts }) {
     frameId = phoneRuntime.requestAnimationFrame(() => {
         unregisterFrameCleanup();
         unregisterPendingPage();
-        if (cancelledQQPages.has(page) || !isRenderableScreen(screen, renderToken)) {
-            logger.debug({
-                action: 'commit.schedule.skip',
-                message: 'route 页面延迟提交跳过：screen 不可渲染或 token 已过期',
-                context: {
-                    route,
-                    renderToken,
-                    screenConnected: screen?.isConnected === true,
-                },
-            });
-            removeRoutePage(page);
-            if (!deferInactivePhoneRouteRender()) {
-                __test__discardReviewNavigationAttemptForRoute(route, opts);
-            }
-            return;
-        }
-        commitRoutePage({ screen, page, route, renderToken, opts });
+        commitRoutePage(context);
     });
-
-    return true;
 }
 
 export async function renderPhoneRoute(route, opts = {}) {
     const context = createRouteRenderContext(route, opts);
-    if (!context) {
-        logger.warn({
-            action: 'render.skip',
-            message: 'route 渲染失败：无法创建渲染上下文',
-            context: {
-                route,
-                renderToken: opts.renderToken,
-            },
-        });
-        if (!deferInactivePhoneRouteRender(context?.state)) {
-            __test__discardReviewNavigationAttemptForRoute(route, opts);
-        }
-        return false;
-    }
+    if (!context) return discardRoutePage({ route, opts });
 
     pendingQQRoute?.cancel();
-    const routeRenderer = await resolveRouteRenderer(context.route, context.renderToken, opts);
-    if (!routeRenderer) {
-        removeRoutePage(context.page);
-        logger.warn({
+    const { screen, renderToken, state } = context;
+    const routeRenderer = await resolveRouteRenderer(route, renderToken, opts);
+    if (!routeRenderer) return discardRoutePage(context);
+    if (!isRenderableScreen(screen, renderToken, state)) {
+        logger.debug({
             action: 'render.skip',
-            message: 'route 渲染失败：未找到 route renderer',
-            context: {
-                route: context.route,
-                renderToken: context.renderToken,
-            },
+            message: 'route 渲染跳过：screen 不可渲染或 render token 已过期',
+            context: { route, renderToken, activeRenderToken: state.routeRenderToken, screenConnected: screen.isConnected },
         });
-        if (!deferInactivePhoneRouteRender(context.state)) {
-            __test__discardReviewNavigationAttemptForRoute(context.route, opts);
-        }
-        return false;
+        return discardRoutePage(context);
     }
 
-    if (!isRenderableScreen(context.screen, context.renderToken, context.state)) {
-        removeRoutePage(context.page);
-        logger.warn({
-            action: 'render.skip',
-            message: 'route 渲染失败：screen 不可渲染或 render token 已过期',
-            context: {
-                route: context.route,
-                renderToken: context.renderToken,
-                activeRenderToken: context.state?.routeRenderToken,
-                screenConnected: context.screen?.isConnected === true,
-                isDestroying: context.state?.isDestroying === true,
-            },
-        });
-        if (!deferInactivePhoneRouteRender(context.state)) {
-            __test__discardReviewNavigationAttemptForRoute(context.route, opts);
-        }
-        return false;
-    }
-
-    if (!await renderResolvedRoutePage(routeRenderer, context)) {
-        removeRoutePage(context.page);
-        if (!deferInactivePhoneRouteRender(context.state)) {
-            __test__discardReviewNavigationAttemptForRoute(context.route, opts);
-        }
-        return false;
-    }
-
-    scheduleRouteCommit({ ...context, opts });
+    if (!await renderResolvedRoutePage(routeRenderer, context)) return discardRoutePage(context);
+    scheduleRouteCommit(context);
     return true;
 }

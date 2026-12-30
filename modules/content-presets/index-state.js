@@ -2,31 +2,10 @@ import { Logger } from '../error-handler.js';
 
 const logger = Logger.withScope({ scope: 'content-presets/index-state', feature: 'content-presets' });
 const state = {
-    status: 'loading',
-    error: null,
-    metadata: new Map(),
-    pageByTable: new Map(),
-    popupByTable: new Map(),
-    bottomByTable: new Map(),
-    changedPresetIds: [],
-    revision: 0,
+    status: 'loading', error: null, metadata: new Map(), pageByTable: new Map(),
+    popupByTable: new Map(), bottomByTable: new Map(), changedPresetIds: [], revision: 0,
 };
 const listeners = new Set();
-
-function emit() {
-    const snapshot = getContentPresetIndexSnapshot();
-    for (const listener of [...listeners]) {
-        try {
-            listener(snapshot);
-        } catch (error) {
-            logger.warn({
-                action: 'index.subscriber-error',
-                message: '内容预设索引订阅回调执行失败',
-                error,
-            });
-        }
-    }
-}
 
 export function getContentPresetIndexSnapshot() {
     const pageByTable = new Map(state.pageByTable);
@@ -38,7 +17,6 @@ export function getContentPresetIndexSnapshot() {
         popupByTable: new Map(state.popupByTable),
         bottomByTable: new Map(state.bottomByTable),
         changedPresetIds: Object.freeze([...state.changedPresetIds]),
-        // 旧页面 renderer 继续读取此字段；它明确等同于 pageByTable。
         activeByTable: new Map(pageByTable),
         revision: state.revision,
     });
@@ -59,9 +37,14 @@ export function commitContentPresetIndex(patch = {}) {
     if ('bottomByTable' in patch) state.bottomByTable = new Map(patch.bottomByTable);
     state.changedPresetIds = patch.changedPresetIds || [];
     state.revision += 1;
-    emit();
-    return getContentPresetIndexSnapshot();
+
+    const snapshot = getContentPresetIndexSnapshot();
+    for (const listener of [...listeners]) {
+        try { listener(snapshot); }
+        catch (error) { logger.warn({ action: 'index.subscriber-error', message: '内容预设索引订阅回调执行失败', error }); }
+    }
+    return snapshot;
 }
 
-export function markContentPresetIndexUnavailable(error) { return commitContentPresetIndex({ status: 'unavailable', error }); }
-export function markContentPresetIndexError(error) { return commitContentPresetIndex({ status: 'error', error }); }
+export const markContentPresetIndexUnavailable = error => commitContentPresetIndex({ status: 'unavailable', error });
+export const markContentPresetIndexError = error => commitContentPresetIndex({ status: 'error', error });

@@ -1,10 +1,7 @@
 import { Logger } from '../error-handler.js';
-import {
-    acquireCurrentViewingSheet,
-    releaseCurrentViewingSheet,
-    resetDataVersion,
-} from '../phone-core/callbacks.js';
+import { acquireCurrentViewingSheet, releaseCurrentViewingSheet, resetDataVersion } from '../phone-core/callbacks.js';
 import { createRuntimeScope } from '../runtime-manager.js';
+import { registerRoutePageCleanup } from '../phone-core/route-page-lifecycle.js';
 import { bindTemplateDraftPreviewForViewer } from './template-runtime.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/runtime', feature: 'table-viewer' });
@@ -13,84 +10,27 @@ const VIEWER_RUNTIME_INSTANCE_KEY = '__yuziViewerRuntime';
 const DRAFT_PREVIEW_CLEANUP_KEY = '__yuziDraftPreviewCleanup';
 
 export function resolveViewerRuntime(target) {
-    let node = target instanceof HTMLElement ? target : null;
-
-    while (node instanceof HTMLElement) {
+    for (let node = target instanceof HTMLElement ? target : null; node instanceof HTMLElement; node = node.parentElement) {
         const runtime = node[VIEWER_RUNTIME_INSTANCE_KEY];
-        if (runtime && typeof runtime === 'object') {
-            return runtime;
-        }
-        node = node.parentElement;
+        if (runtime && typeof runtime === 'object') return runtime;
     }
-
     return null;
 }
 
-function cleanupViewerModal(addRowModalId, getModalById = (id) => document.getElementById(id)) {
-    const modal = getModalById(addRowModalId);
-    const modalAny = /** @type {any} */ (modal);
-    if (modalAny && typeof modalAny.__yuziCleanup === 'function') {
-        try {
-            modalAny.__yuziCleanup();
-        } catch (error) {
-            logger.warn({
-                action: 'modal.cleanup',
-                message: '清理新增条目弹窗失败',
-                context: { addRowModalId },
-                error,
-            });
-        }
-    }
-}
-
-function cleanupDraftPreview(container) {
-    const host = /** @type {any} */ (container);
-    const cleanup = host[DRAFT_PREVIEW_CLEANUP_KEY];
-    if (typeof cleanup !== 'function') {
-        return;
-    }
-
-    try {
-        cleanup();
-    } catch (error) {
-        logger.warn({
-            action: 'draft-preview.cleanup',
-            message: '清理模板草稿预览失败',
-            error,
-        });
-    }
+function runCleanupSafe(fn, action, message, context) {
+    if (typeof fn !== 'function') return;
+    try { fn(); }
+    catch (error) { logger.warn({ action, message, ...(context ? { context } : {}), error }); }
 }
 
 export function createViewerRuntime(options = {}) {
-    const {
-        container,
-        sheetKey,
-        addRowModalId = 'phone-add-row-modal',
-        rerenderViewer,
-        runtimeDeps = {},
-    } = options;
-
-    if (!(container instanceof HTMLElement)) {
-        return null;
-    }
+    const { container, sheetKey, addRowModalId = 'phone-add-row-modal', rerenderViewer, runtimeDeps = {} } = options;
+    if (!(container instanceof HTMLElement)) return null;
 
     const host = /** @type {any} */ (container);
-    const previousViewerCleanup = host[VIEWER_INSTANCE_CLEANUP_KEY];
-    if (typeof previousViewerCleanup === 'function') {
-        try {
-            previousViewerCleanup();
-        } catch (error) {
-            logger.warn({
-                action: 'instance.cleanup-previous',
-                message: '清理旧 viewer 实例失败',
-                context: { sheetKey },
-                error,
-            });
-        }
-    }
+    runCleanupSafe(host[VIEWER_INSTANCE_CLEANUP_KEY], 'instance.cleanup-previous', '清理旧 viewer 实例失败', { sheetKey });
 
-    const resolvedRuntimeDeps = {
-        getModalById: (id) => document.getElementById(id),
+    const deps = {
         acquireCurrentViewingSheet,
         releaseCurrentViewingSheet,
         resetDataVersion,
@@ -99,7 +39,7 @@ export function createViewerRuntime(options = {}) {
         ...runtimeDeps,
     };
 
-    const viewerRuntimeScope = createRuntimeScope(`table-viewer:${sheetKey || 'unknown'}`);
+    const scope = createRuntimeScope(`table-viewer:${sheetKey || 'unknown'}`);
     let cleanupObserver = null;
     let viewerDisposed = false;
     let suppressExternalTableUpdateDepth = 0;
@@ -109,140 +49,72 @@ export function createViewerRuntime(options = {}) {
     const dispose = () => {
         if (viewerDisposed) return;
         viewerDisposed = true;
-
-        viewerRuntimeScope.dispose();
+        scope.dispose();
         cleanupObserver = null;
-
-        cleanupViewerModal(
-            String(addRowModalId || 'phone-add-row-modal'),
-            resolvedRuntimeDeps.getModalById,
-        );
-        cleanupDraftPreview(container);
-
-        if (host[VIEWER_INSTANCE_CLEANUP_KEY] === dispose) {
-            delete host[VIEWER_INSTANCE_CLEANUP_KEY];
-        }
-        if (host[VIEWER_RUNTIME_INSTANCE_KEY] === runtimeApi) {
-            delete host[VIEWER_RUNTIME_INSTANCE_KEY];
-        }
-
-        if (viewingSheetOwner && typeof resolvedRuntimeDeps.releaseCurrentViewingSheet === 'function') {
-            resolvedRuntimeDeps.releaseCurrentViewingSheet(viewingSheetOwner);
+        runCleanupSafe(host[DRAFT_PREVIEW_CLEANUP_KEY], 'draft-preview.cleanup', '清理模板草稿预览失败');
+        if (host[VIEWER_INSTANCE_CLEANUP_KEY] === dispose) delete host[VIEWER_INSTANCE_CLEANUP_KEY];
+        if (host[VIEWER_RUNTIME_INSTANCE_KEY] === runtimeApi) delete host[VIEWER_RUNTIME_INSTANCE_KEY];
+        if (viewingSheetOwner && typeof deps.releaseCurrentViewingSheet === 'function') {
+            deps.releaseCurrentViewingSheet(viewingSheetOwner);
             viewingSheetOwner = null;
         }
     };
 
     const bindContainerRemovalObserver = () => {
-        if (viewerDisposed || cleanupObserver) {
-            return cleanupObserver;
-        }
-
-        const observerRoot = typeof resolvedRuntimeDeps.getObserverRoot === 'function'
-            ? resolvedRuntimeDeps.getObserverRoot()
-            : null;
-        if (!observerRoot) {
-            return null;
-        }
-
-        cleanupObserver = viewerRuntimeScope.observeDisconnection(container, () => {
-            dispose();
-        }, {
-            observerRoot,
-            childList: true,
-            subtree: true,
-        });
-
+        if (viewerDisposed || cleanupObserver) return cleanupObserver;
+        const observerRoot = typeof deps.getObserverRoot === 'function' ? deps.getObserverRoot() : null;
+        if (!observerRoot) return null;
+        cleanupObserver = scope.observeDisconnection(container, dispose, { observerRoot, childList: true, subtree: true });
         return cleanupObserver;
     };
 
     const observeContainerRemoval = () => {
-        if (cleanupObserver) {
-            return cleanupObserver;
-        }
-
-        if (container.isConnected) {
-            return bindContainerRemovalObserver();
-        }
-
+        if (cleanupObserver) return cleanupObserver;
+        if (container.isConnected) return bindContainerRemovalObserver();
         const waitForInitialConnection = () => {
             if (viewerDisposed || cleanupObserver) return;
-            if (container.isConnected) {
-                bindContainerRemovalObserver();
-                return;
-            }
-            viewerRuntimeScope.requestAnimationFrame(waitForInitialConnection);
+            if (container.isConnected) bindContainerRemovalObserver();
+            else scope.requestAnimationFrame(waitForInitialConnection);
         };
-
-        viewerRuntimeScope.requestAnimationFrame(waitForInitialConnection);
+        scope.requestAnimationFrame(waitForInitialConnection);
         return null;
     };
 
-    const bindExternalTableUpdate = (handler) => {
-        if (typeof handler !== 'function') {
-            return;
-        }
-
-        viewerRuntimeScope.addEventListener(window, 'yuzi-phone-table-updated', (event) => {
-            if (event?.detail?.sheetKey !== sheetKey) return;
-            if (suppressExternalTableUpdateDepth > 0) return;
-            handler(event);
-        });
-    };
-
     const bindDraftPreview = () => {
-        if (typeof rerenderViewer !== 'function') {
-            return false;
-        }
-
-        if (typeof resolvedRuntimeDeps.bindTemplateDraftPreviewForViewer === 'function') {
-            resolvedRuntimeDeps.bindTemplateDraftPreviewForViewer(container, sheetKey, rerenderViewer, runtimeApi);
-        }
+        if (typeof rerenderViewer !== 'function') return false;
+        deps.bindTemplateDraftPreviewForViewer?.(container, sheetKey, rerenderViewer, runtimeApi);
         return true;
     };
 
-    const startViewerSession = () => {
-        if (typeof resolvedRuntimeDeps.acquireCurrentViewingSheet === 'function') {
-            viewingSheetOwner = resolvedRuntimeDeps.acquireCurrentViewingSheet(sheetKey);
-        }
-        if (typeof resolvedRuntimeDeps.resetDataVersion === 'function') {
-            resolvedRuntimeDeps.resetDataVersion();
-        }
-        bindDraftPreview();
-        observeContainerRemoval();
-
-        return true;
-    };
-
+    // 路由可能在首次挂载前取消，此时断开观察器还没有启动。
+    scope.registerCleanup(registerRoutePageCleanup(container, dispose));
     host[VIEWER_INSTANCE_CLEANUP_KEY] = dispose;
-
     runtimeApi = {
         addRowModalId: String(addRowModalId || 'phone-add-row-modal'),
         dispose,
         observeContainerRemoval,
-        bindExternalTableUpdate,
+        bindExternalTableUpdate(handler) {
+            if (typeof handler !== 'function') return;
+            scope.addEventListener(window, 'yuzi-phone-table-updated', (event) => {
+                if (event?.detail?.sheetKey !== sheetKey || suppressExternalTableUpdateDepth > 0) return;
+                handler(event);
+            });
+        },
         bindDraftPreview,
-        startViewerSession,
-        addEventListener(target, type, handler, options) {
-            return viewerRuntimeScope.addEventListener(target, type, handler, options);
+        startViewerSession() {
+            if (typeof deps.acquireCurrentViewingSheet === 'function') viewingSheetOwner = deps.acquireCurrentViewingSheet(sheetKey);
+            deps.resetDataVersion?.();
+            bindDraftPreview();
+            observeContainerRemoval();
+            return true;
         },
-        registerCleanup(cleanup) {
-            return viewerRuntimeScope.registerCleanup(cleanup);
-        },
-        observeDisconnection(target, callback, options) {
-            return viewerRuntimeScope.observeDisconnection(target, callback, options);
-        },
-        requestAnimationFrame(callback) {
-            return viewerRuntimeScope.requestAnimationFrame(callback);
-        },
-        cancelAnimationFrame(frameId) {
-            viewerRuntimeScope.cancelAnimationFrame(frameId);
-        },
-        setTimeout(callback, delay) {
-            return viewerRuntimeScope.setTimeout(callback, delay);
-        },
-        clearTimeout(timeoutId) {
-            viewerRuntimeScope.clearTimeout(timeoutId);
-        },
+        addEventListener: (...args) => scope.addEventListener(...args),
+        registerCleanup: cleanup => scope.registerCleanup(cleanup),
+        observeDisconnection: (...args) => scope.observeDisconnection(...args),
+        requestAnimationFrame: cb => scope.requestAnimationFrame(cb),
+        cancelAnimationFrame: id => scope.cancelAnimationFrame(id),
+        setTimeout: (cb, delay) => scope.setTimeout(cb, delay),
+        clearTimeout: id => scope.clearTimeout(id),
         setSuppressExternalTableUpdate(next) {
             if (next) {
                 suppressExternalTableUpdateDepth += 1;
@@ -250,14 +122,9 @@ export function createViewerRuntime(options = {}) {
             }
             suppressExternalTableUpdateDepth = Math.max(0, suppressExternalTableUpdateDepth - 1);
         },
-        isSuppressingExternalTableUpdate() {
-            return suppressExternalTableUpdateDepth > 0;
-        },
-        isDisposed() {
-            return viewerDisposed || viewerRuntimeScope.isDisposed();
-        },
+        isSuppressingExternalTableUpdate: () => suppressExternalTableUpdateDepth > 0,
+        isDisposed: () => viewerDisposed || scope.isDisposed(),
     };
     host[VIEWER_RUNTIME_INSTANCE_KEY] = runtimeApi;
-
     return runtimeApi;
 }

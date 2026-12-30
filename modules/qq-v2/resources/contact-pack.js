@@ -1,3 +1,4 @@
+import { asObject, asText } from '../../utils/value-coercion.js';
 import { requireImageMimeType, requireDataUrl, dataUrlToBlob, blobToDataUrl } from './image-pack-codec.js';
 import { normalizeAvatarFrameTransform } from './avatar-frame-transform.js';
 import { normalizeBubbleStyle } from './appearance-contract.js';
@@ -9,18 +10,9 @@ const PRIVATE_CONTACT_STATUSES = new Set(['active', 'contact']);
 export const QQ_CONTACT_PACK_FORMAT = 'yuzi-phone-qq-contact-pack';
 export const QQ_CONTACT_PACK_SCHEMA_VERSION = 1;
 
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
 function asLiteralText(value, maxLength = 0) {
     const text = String(value ?? '');
     return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
 function requireRepository(repository) {

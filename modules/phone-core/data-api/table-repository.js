@@ -74,50 +74,24 @@ function getPayloadKeys(data) {
     return Object.keys(normalizePayload(data));
 }
 
-function getTableSnapshotSummary(rawData, tableName) {
-    const safeTableName = normalizeTableName(tableName);
-    if (!safeTableName || !rawData || typeof rawData !== 'object') {
-        return {
-            found: false,
-            sheetKey: '',
-            rowCount: null,
-            contentLength: null,
-        };
-    }
-
-    const matchedEntry = Object.entries(rawData).find(([, sheet]) => String(sheet?.name || '').trim() === safeTableName);
-    if (!matchedEntry) {
-        return {
-            found: false,
-            sheetKey: '',
-            rowCount: null,
-            contentLength: null,
-        };
-    }
-
-    const [sheetKey, sheet] = matchedEntry;
-    const content = Array.isArray(sheet?.content) ? sheet.content : null;
-    return {
-        found: true,
-        sheetKey,
-        rowCount: content ? Math.max(0, content.length - 1) : null,
-        contentLength: content ? content.length : null,
-    };
-}
-
-function readTableSnapshotSummaryFromApi(api, tableName, action = 'table-data.snapshot-read') {
-    if (!api || typeof api.exportTableAsJson !== 'function') {
-        return null;
-    }
-
+function readFailedInsertSnapshot(api, tableName) {
+    if (typeof api.exportTableAsJson !== 'function') return null;
     try {
-        return getTableSnapshotSummary(api.exportTableAsJson(), tableName);
-    } catch (snapshotError) {
+        const entry = findSheetEntryByTableName(api.exportTableAsJson(), tableName);
+        const content = entry?.sheet?.content;
+        const contentLength = Array.isArray(content) ? content.length : null;
+        return {
+            found: !!entry,
+            sheetKey: entry?.sheetKey || '',
+            rowCount: contentLength === null ? null : Math.max(0, contentLength - 1),
+            contentLength,
+        };
+    } catch (error) {
         logger.warn({
-            action,
+            action: 'insert-row.snapshot-after-error',
             message: '读取表格快照失败',
             context: { tableName },
-            error: snapshotError,
+            error,
         });
         return null;
     }
@@ -204,10 +178,6 @@ function normalizeDeleteRowIndexes(rowIndexes = []) {
         .sort((a, b) => b - a);
 }
 
-function normalizeDbDeleteRowIndexes(rowIndexes = []) {
-    return normalizeDeleteRowIndexes(rowIndexes).map((rowIndex) => rowIndex + 1);
-}
-
 function buildBatchDeleteRowIndexResult({
     requestedRowIndexes = [],
     attemptedRowIndexes = [],
@@ -273,21 +243,31 @@ function resolvePhysicalTableNameFromSheet(sheet, fallbackTableName = '') {
     return isSafeSqlIdentifier(fallbackName) ? fallbackName : '';
 }
 
-function isSheetTableAliasMatch(sheetKey, sheet, tableName) {
-    const safeTableName = normalizeTableAlias(tableName);
-    if (!safeTableName) return false;
+function findSheetKeyByAlias(readContext, name) {
+    const { rawData } = readContext;
+    if (readContext.aliasIndex?.rawData !== rawData) {
+        readContext.aliasIndex = { rawData, remaining: Object.keys(rawData).values(), keys: new Map() };
+    }
+    const { remaining, keys } = readContext.aliasIndex;
+    if (keys.has(name)) return keys.get(name);
 
-    const sourceData = sheet?.sourceData && typeof sheet.sourceData === 'object' ? sheet.sourceData : {};
-    const aliases = [
-        sheetKey,
-        sheet?.uid,
-        sheet?.name,
-        sourceData.tableName,
-        sourceData.physicalTableName,
-        resolvePhysicalTableNameFromSheet(sheet),
-        ...(Array.isArray(sourceData.tableAliases) ? sourceData.tableAliases : []),
-    ];
-    return aliases.some((alias) => normalizeTableAlias(alias) === safeTableName);
+    // 命中即停，下一个候选从同一迭代器继续，不重复解析已访问表的 DDL。
+    for (const sheetKey of remaining) {
+        const sheet = rawData[sheetKey];
+        const source = sheet?.sourceData;
+        const aliases = [
+            sheetKey, sheet?.uid, sheet?.name, source?.tableName, source?.physicalTableName,
+            resolvePhysicalTableNameFromSheet(sheet),
+            ...(Array.isArray(source?.tableAliases) ? source.tableAliases : []),
+        ];
+        for (const alias of aliases) {
+            const key = normalizeTableAlias(alias);
+            // 与按快照顺序查找一致，别名冲突时保留首个匹配。
+            if (key && !keys.has(key)) keys.set(key, sheetKey);
+        }
+        if (keys.has(name)) return sheetKey;
+    }
+    return null;
 }
 
 function getSheetColumnAliases(sheet) {
@@ -449,7 +429,10 @@ async function tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowInde
     if (typeof api.querySql !== 'function' && typeof api.executeSqlQuery !== 'function') {
         return { shouldFallback: true, fallbackReason: 'sql_read_unavailable' };
     }
-    if (!api || typeof api.exportTableAsJson !== 'function') {
+    if (normalizedRowIndexes.length > SQL_DELETE_MAX_BOUND_PARAMS) {
+        return { shouldFallback: true, fallbackReason: 'sql_param_limit_exceeded' };
+    }
+    if (typeof api.exportTableAsJson !== 'function') {
         return { shouldFallback: true, fallbackReason: 'snapshot_api_missing' };
     }
 
@@ -472,9 +455,6 @@ async function tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowInde
     }
 
     const rowIds = mappingResult.mappings.map((mapping) => mapping.rowId);
-    if (rowIds.length > SQL_DELETE_MAX_BOUND_PARAMS) {
-        return { shouldFallback: true, fallbackReason: 'sql_param_limit_exceeded' };
-    }
     const sql = buildDeleteRowsSql(mappingResult.physicalTableName, rowIds.length);
     let mutationResult = null;
     try {
@@ -495,7 +475,7 @@ async function tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowInde
 
     const attemptedRowIndexes = normalizedRowIndexes;
     let deletedRowIndexes = [];
-    let failedRowIndexes = [];
+    const failedRowIndexes = [];
     let queryResult = null;
     const changesMatchesRequest = mutationResult.ok && mutationResult.changes === rowIds.length;
     const requiresReconciliation = !changesMatchesRequest;
@@ -507,12 +487,10 @@ async function tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowInde
             queryResult = await queryExistingRowIdsAfterSqlDelete(api, mappingResult.physicalTableName, rowIds);
             if (queryResult.ok) {
                 const existingRowIds = new Set(queryResult.rowIds);
-                deletedRowIndexes = mappingResult.mappings
-                    .filter((mapping) => !existingRowIds.has(mapping.rowId))
-                    .map((mapping) => mapping.rowIndex);
-                failedRowIndexes = mappingResult.mappings
-                    .filter((mapping) => existingRowIds.has(mapping.rowId))
-                    .map((mapping) => mapping.rowIndex);
+                for (const { rowId, rowIndex } of mappingResult.mappings) {
+                    if (existingRowIds.has(rowId)) failedRowIndexes.push(rowIndex);
+                    else deletedRowIndexes.push(rowIndex);
+                }
             }
         } catch (error) {
             logger.warn({
@@ -576,7 +554,7 @@ async function tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowInde
 }
 
 async function deleteRowsViaLegacyDeleteRowLoop(api, safeTableName, normalizedRowIndexes, options = {}) {
-    const dbRowIndexes = normalizeDbDeleteRowIndexes(normalizedRowIndexes);
+    const dbRowIndexes = normalizedRowIndexes.map(rowIndex => rowIndex + 1);
     const attemptedRowIndexes = [];
     const deletedRowIndexes = [];
     const failedRowIndexes = [];
@@ -699,11 +677,10 @@ export function getTableAvailabilityViaApi(tableName, readContext = {}) {
             return { status: 'unavailable' };
         }
 
-        const entry = Object.entries(rawData)
-            .find(([sheetKey, sheet]) => isSheetTableAliasMatch(sheetKey, sheet, safeTableName));
-        if (!entry) return { status: 'absent' };
+        const sheetKey = findSheetKeyByAlias(readContext, safeTableName);
+        if (sheetKey === null) return { status: 'absent' };
 
-        const columns = getSheetColumnAliases(entry[1]);
+        const columns = getSheetColumnAliases(rawData[sheetKey]);
         return columns ? { status: 'present', columns } : { status: 'present' };
     } catch {
         return { status: 'unavailable' };
@@ -859,8 +836,6 @@ export async function insertTableRow(tableName, data, options = {}) {
         }
         if (typeof api.insertRow !== 'function') return buildMethodMissingResult('insertRow');
 
-        const beforeSnapshotSummary = readTableSnapshotSummaryFromApi(api, safeTableName, 'insert-row.snapshot-before-error');
-
         try {
             const rawRowIndex = await callMutationApiToSettlement(
                 () => api.insertRow(safeTableName, payload),
@@ -875,10 +850,8 @@ export async function insertTableRow(tableName, data, options = {}) {
                 rawRowIndex,
                 rawRowIndexSummary: summarizeApiResult(rawRowIndex),
                 normalizedRowIndex: rowIndex,
-                beforeSnapshot: beforeSnapshotSummary,
-                afterSnapshot: mutation.ok
-                    ? null
-                    : readTableSnapshotSummaryFromApi(api, safeTableName, 'insert-row.snapshot-after-error'),
+                beforeSnapshot: null,
+                afterSnapshot: mutation.ok ? null : readFailedInsertSnapshot(api, safeTableName),
                 refreshed: mutation.ok,
             };
 
@@ -1107,45 +1080,20 @@ export async function deleteTableRowsBatch(tableName, rowIndexes = [], options =
             };
         }
 
-        if (!safeTableName) {
-            const fallbackReason = 'table_name_missing';
-            return {
-                ...buildTableNameMissingResult(t("批量删除行")),
-                tableName: safeTableName,
-                deletedCount: 0,
-                ...buildBatchDeleteRowIndexResult({ requestedRowIndexes: normalizedRowIndexes }),
-                deleteStrategy: 'none',
-                fallbackReason,
-                diagnostics: buildDeleteBatchDiagnostics({ tableName: safeTableName, deleteStrategy: 'none', fallbackReason, requestedRowIndexes: normalizedRowIndexes }),
-            };
+        const notStarted = (result, fallbackReason = result.code) => ({
+            ...result,
+            tableName: safeTableName,
+            deletedCount: 0,
+            ...buildBatchDeleteRowIndexResult({ requestedRowIndexes: normalizedRowIndexes }),
+            deleteStrategy: 'none',
+            fallbackReason,
+            diagnostics: buildDeleteBatchDiagnostics({ tableName: safeTableName, fallbackReason, requestedRowIndexes: normalizedRowIndexes }),
+        });
+        if (!safeTableName) return notStarted(buildTableNameMissingResult(t("批量删除行")));
+        if (!normalizedRowIndexes.length) {
+            return notStarted({ ok: false, code: 'empty_selection', message: t("未选择可删除的条目"), refreshed: false });
         }
-        if (normalizedRowIndexes.length === 0) {
-            const fallbackReason = 'empty_selection';
-            return {
-                ok: false,
-                code: 'empty_selection',
-                message: t("未选择可删除的条目"),
-                tableName: safeTableName,
-                deletedCount: 0,
-                ...buildBatchDeleteRowIndexResult(),
-                refreshed: false,
-                deleteStrategy: 'none',
-                fallbackReason,
-                diagnostics: buildDeleteBatchDiagnostics({ tableName: safeTableName, deleteStrategy: 'none', fallbackReason, requestedRowIndexes: normalizedRowIndexes }),
-            };
-        }
-        if (!api) {
-            const fallbackReason = 'api_unavailable';
-            return {
-                ...buildApiUnavailableResult(),
-                tableName: safeTableName,
-                deletedCount: 0,
-                ...buildBatchDeleteRowIndexResult({ requestedRowIndexes: normalizedRowIndexes }),
-                deleteStrategy: 'none',
-                fallbackReason,
-                diagnostics: buildDeleteBatchDiagnostics({ tableName: safeTableName, deleteStrategy: 'none', fallbackReason, requestedRowIndexes: normalizedRowIndexes }),
-            };
-        }
+        if (!api) return notStarted(buildApiUnavailableResult());
 
         const sqlResult = await tryDeleteRowsViaSqlMutation(api, safeTableName, normalizedRowIndexes);
         if (!sqlResult.shouldFallback) {
@@ -1153,16 +1101,10 @@ export async function deleteTableRowsBatch(tableName, rowIndexes = [], options =
         }
 
         if (typeof api.deleteRow !== 'function') {
-            const fallbackReason = sqlResult.fallbackReason || 'deleteRow_missing';
-            return {
-                ...buildMethodMissingResult('deleteRow', t("数据库 API 缺少 executeSqlMutation 快路径及 deleteRow 回退方法")),
-                tableName: safeTableName,
-                deletedCount: 0,
-                ...buildBatchDeleteRowIndexResult({ requestedRowIndexes: normalizedRowIndexes }),
-                deleteStrategy: 'none',
-                fallbackReason,
-                diagnostics: buildDeleteBatchDiagnostics({ tableName: safeTableName, deleteStrategy: 'none', fallbackReason, requestedRowIndexes: normalizedRowIndexes }),
-            };
+            return notStarted(
+                buildMethodMissingResult('deleteRow', t("数据库 API 缺少 executeSqlMutation 快路径及 deleteRow 回退方法")),
+                sqlResult.fallbackReason || 'deleteRow_missing',
+            );
         }
 
         return deleteRowsViaLegacyDeleteRowLoop(api, safeTableName, normalizedRowIndexes, {

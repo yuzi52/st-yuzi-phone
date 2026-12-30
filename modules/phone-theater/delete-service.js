@@ -8,57 +8,45 @@ const STALE_DATA_MESSAGE = '删除失败：小剧场数据已变化，请刷新�
 
 function cloneRawData(rawData) {
     if (!rawData || typeof rawData !== 'object') return null;
-    try {
-        return JSON.parse(JSON.stringify(rawData));
-    } catch {
-        return null;
-    }
+    try { return JSON.parse(JSON.stringify(rawData)); }
+    catch { return null; }
 }
 
-function normalizeSelectedKeys(selectedKeys) {
-    return new Set((Array.isArray(selectedKeys) ? selectedKeys : [selectedKeys])
-        .map(key => normalizeText(key))
-        .filter(Boolean));
+const normalizeSelectedKeys = selectedKeys => new Set(
+    (Array.isArray(selectedKeys) ? selectedKeys : [selectedKeys]).map(normalizeText).filter(Boolean),
+);
+
+function normalizeTheaterRowIndexes(rowIndexes = []) {
+    return Array.from(new Set((Array.isArray(rowIndexes) ? rowIndexes : [rowIndexes])
+        .map(Number).filter(v => Number.isInteger(v) && v >= 0))).sort((a, b) => a - b);
 }
 
 function createDeletionPlanTracker() {
     const planBySheetKey = new Map();
-
-    const addRowIndex = (table, rowIndex) => {
-        if (!table?.sheetKey || !Number.isInteger(rowIndex) || rowIndex < 0) return;
-        const sheetKey = normalizeText(table.sheetKey);
-        if (!sheetKey) return;
-        if (!planBySheetKey.has(sheetKey)) {
-            planBySheetKey.set(sheetKey, {
-                sheetKey,
-                tableName: normalizeText(table.tableName || table.name) || sheetKey,
-                rowIndexes: new Set(),
-                role: normalizeText(table.role),
-            });
-        }
-        planBySheetKey.get(sheetKey).rowIndexes.add(rowIndex);
-    };
-
     return {
-        addRowIndex,
+        addRowIndex(table, rowIndex) {
+            const sheetKey = normalizeText(table?.sheetKey);
+            if (!sheetKey || !Number.isInteger(rowIndex) || rowIndex < 0) return;
+            if (!planBySheetKey.has(sheetKey)) {
+                planBySheetKey.set(sheetKey, {
+                    sheetKey,
+                    tableName: normalizeText(table.tableName || table.name) || sheetKey,
+                    rowIndexes: new Set(),
+                    role: normalizeText(table.role),
+                });
+            }
+            planBySheetKey.get(sheetKey).rowIndexes.add(rowIndex);
+        },
         toPlans() {
             return [...planBySheetKey.values()]
-                .map((item) => ({
-                    sheetKey: item.sheetKey,
-                    tableName: item.tableName,
-                    role: item.role,
-                    rowIndexes: [...item.rowIndexes].sort((a, b) => b - a),
-                }))
-                .filter((item) => item.rowIndexes.length > 0);
+                .map(item => ({ ...item, rowIndexes: [...item.rowIndexes].sort((a, b) => b - a) }))
+                .filter(item => item.rowIndexes.length > 0);
         },
     };
 }
 
 function filterTableRows(table, shouldDelete, tracker = null) {
-    if (!table?.sheetKey || !Array.isArray(table.rows) || typeof shouldDelete !== 'function') {
-        return { removed: 0, changed: false };
-    }
-
+    if (!table?.sheetKey || !Array.isArray(table.rows) || typeof shouldDelete !== 'function') return { removed: 0, changed: false };
     let removed = 0;
     table.rows.forEach((row, rowIndex) => {
         if (shouldDelete(row, rowIndex)) {
@@ -66,37 +54,15 @@ function filterTableRows(table, shouldDelete, tracker = null) {
             tracker?.addRowIndex?.(table, rowIndex);
         }
     });
-
     return { removed, changed: removed > 0 };
 }
 
 function normalizeRemovedCount(value) {
     const count = Number(value);
-    if (!Number.isFinite(count) || count <= 0) return 0;
-    return Math.floor(count);
+    return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 }
 
-function resolveSceneTables(index, scene) {
-    const tables = {};
-    Object.entries(scene.tableNames || scene.tables || {}).forEach(([role, tableName]) => {
-        const table = index.tableByName.get(normalizeText(tableName)) || null;
-        if (table) table.role = role;
-        tables[role] = table;
-    });
-    return tables;
-}
-
-function getAffectedSheetKeys(index, scene) {
-    return (scene.childTableNames || [])
-        .map(tableName => index.tableByName.get(normalizeText(tableName))?.sheetKey || '')
-        .filter(Boolean);
-}
-
-function getSceneTableRoles(scene) {
-    return Object.keys(scene?.tableNames || scene?.tables || {})
-        .map(role => normalizeText(role))
-        .filter(Boolean);
-}
+const getSceneTableRoles = scene => Object.keys(scene?.tableNames || scene?.tables || {}).map(normalizeText).filter(Boolean);
 
 function singularizeRole(role) {
     const text = normalizeText(role);
@@ -107,14 +73,12 @@ function singularizeRole(role) {
 
 function getDeleteRoleCandidates(tableRole) {
     const normalizedRole = normalizeText(tableRole);
-    const singularRole = singularizeRole(normalizedRole);
-    return Array.from(new Set([normalizedRole, singularRole].filter(Boolean)));
+    return Array.from(new Set([normalizedRole, singularizeRole(normalizedRole)].filter(Boolean)));
 }
 
 function buildDeleteRoleMappings(scene, selectedSet) {
-    const tableRoles = getSceneTableRoles(scene);
     const mappings = new Map();
-    tableRoles.forEach((tableRole) => {
+    getSceneTableRoles(scene).forEach((tableRole) => {
         getDeleteRoleCandidates(tableRole).forEach((deleteRole) => {
             if (buildDeleteTargets(selectedSet, deleteRole).length <= 0) return;
             if (!mappings.has(deleteRole)) mappings.set(deleteRole, []);
@@ -124,29 +88,17 @@ function buildDeleteRoleMappings(scene, selectedSet) {
     return mappings;
 }
 
-function parseSelectedTargets(selectedSet) {
-    const targets = [];
-    selectedSet.forEach((key) => {
-        const parsed = parseTheaterDeleteKey(key);
-        if (parsed) targets.push(parsed);
-    });
-    return targets;
-}
-
-function getIdentitySpec(scene, tableRole) {
-    return normalizeText(scene?.fieldSchema?.[tableRole]?.identity);
-}
+const parseSelectedTargets = selectedSet => [...selectedSet].map(parseTheaterDeleteKey).filter(Boolean);
+const getIdentitySpec = (scene, tableRole) => normalizeText(scene?.fieldSchema?.[tableRole]?.identity);
 
 function getIdentityAliases(scene, tableRole) {
     const aliases = scene?.fieldSchema?.[tableRole]?.identityAliases;
-    if (!Array.isArray(aliases)) return [];
-    return aliases.map(normalizeText).filter(Boolean);
+    return Array.isArray(aliases) ? aliases.map(normalizeText).filter(Boolean) : [];
 }
 
 function resolveCompositeIdentity(table, row, identitySpec) {
     const headers = identitySpec.split('|').map(normalizeText).filter(Boolean);
-    if (headers.length <= 1) return null;
-    return headers.map(header => normalizeText(getCellByHeader(table, row, header))).join('|');
+    return headers.length <= 1 ? null : headers.map(header => normalizeText(getCellByHeader(table, row, header))).join('|');
 }
 
 function resolveIdentityByAliases(table, row, aliases) {
@@ -161,156 +113,96 @@ function resolveTargetIdentity(scene, deleteRole, tableRole, table, row, rowInde
     const identitySpec = getIdentitySpec(scene, tableRole);
     const compositeIdentity = identitySpec ? resolveCompositeIdentity(table, row, identitySpec) : null;
     if (compositeIdentity !== null) return compositeIdentity;
-
     const identityHeader = identitySpec && !identitySpec.includes('|') ? identitySpec : '';
     const identityAliases = getIdentityAliases(scene, tableRole);
     const aliasIdentity = resolveIdentityByAliases(table, row, identityAliases.length > 0 ? identityAliases : [identityHeader]);
     if (aliasIdentity) return aliasIdentity;
-
     return resolveRowIdentity(table, row, identityHeader, `${deleteRole}_`, rowIndex);
 }
 
 function validateSelectedTargets(scene, tables, selectedSet) {
-    const tableRoles = getSceneTableRoles(scene);
-    if (tableRoles.length <= 0) {
-        return { ok: false, message: '删除失败：小剧场缺少表配置' };
-    }
-
+    if (getSceneTableRoles(scene).length <= 0) return { ok: false, message: '删除失败：小剧场缺少表配置' };
     const parsedTargets = parseSelectedTargets(selectedSet);
-    if (parsedTargets.length !== selectedSet.size || parsedTargets.length <= 0) {
-        return { ok: false, message: STALE_DATA_MESSAGE };
-    }
+    if (parsedTargets.length !== selectedSet.size || parsedTargets.length <= 0) return { ok: false, message: STALE_DATA_MESSAGE };
 
     const mappings = buildDeleteRoleMappings(scene, selectedSet);
     for (const target of parsedTargets) {
         const mappedTableRoles = mappings.get(target.role) || [];
-        if (mappedTableRoles.length !== 1) {
-            return { ok: false, message: STALE_DATA_MESSAGE };
-        }
-
+        if (mappedTableRoles.length !== 1) return { ok: false, message: STALE_DATA_MESSAGE };
         const tableRole = mappedTableRoles[0];
         const table = tables[tableRole];
-        if (!table || !Array.isArray(table.rows)) {
-            return { ok: false, message: STALE_DATA_MESSAGE };
-        }
-
+        if (!table || !Array.isArray(table.rows)) return { ok: false, message: STALE_DATA_MESSAGE };
         const row = table.rows[target.rowIndex];
-        if (!Array.isArray(row)) {
-            return { ok: false, message: STALE_DATA_MESSAGE };
-        }
-
+        if (!Array.isArray(row)) return { ok: false, message: STALE_DATA_MESSAGE };
         const currentIdentity = resolveTargetIdentity(scene, target.role, tableRole, table, row, target.rowIndex);
-        if (!hasDeleteTarget([target], target.rowIndex, currentIdentity)) {
-            return { ok: false, message: STALE_DATA_MESSAGE };
-        }
+        if (!hasDeleteTarget([target], target.rowIndex, currentIdentity)) return { ok: false, message: STALE_DATA_MESSAGE };
     }
-
     return { ok: true };
 }
 
 function buildDeleteContext(rawData, index, scene, tables, selectedSet, tracker) {
     return Object.freeze({
-        rawData,
-        index,
-        scene,
-        tables,
-        selectedSet,
+        rawData, index, scene, tables, selectedSet,
         filterTableRows: (table, shouldDelete) => filterTableRows(table, shouldDelete, tracker),
         buildDeleteTargets,
         hasDeleteTarget,
-        helpers: Object.freeze({
-            getCellByHeader,
-            normalizeText,
-            parseTheaterDeleteKey,
-            resolveRowIdentity,
-            splitSemicolonText,
-        }),
+        helpers: Object.freeze({ getCellByHeader, normalizeText, parseTheaterDeleteKey, resolveRowIdentity, splitSemicolonText }),
     });
 }
 
-function sortDeletionPlans(scene, plans = []) {
-    const primaryRole = normalizeText(scene?.primaryTableRole);
-    return [...plans].sort((a, b) => {
-        const aPrimary = normalizeText(a.role) === primaryRole;
-        const bPrimary = normalizeText(b.role) === primaryRole;
-        if (aPrimary !== bPrimary) return aPrimary ? 1 : -1;
-        return String(a.tableName || a.sheetKey).localeCompare(String(b.tableName || b.sheetKey));
-    });
+function mapNotDeletedEntries(items, { attempted, getIndexes, getReason, reason }) {
+    return (Array.isArray(items) ? items : []).map((item) => {
+        const notDeletedRowIndexes = normalizeTheaterRowIndexes(getIndexes(item));
+        if (notDeletedRowIndexes.length <= 0) return null;
+        return {
+            sheetKey: normalizeText(item?.sheetKey),
+            tableName: normalizeText(item?.tableName),
+            role: normalizeText(item?.role),
+            attempted,
+            reason: getReason ? getReason(item) : reason,
+            notDeletedRowIndexes,
+        };
+    }).filter(Boolean);
 }
 
-function normalizeTheaterRowIndexes(rowIndexes = []) {
-    return Array.from(new Set((Array.isArray(rowIndexes) ? rowIndexes : [rowIndexes])
-        .map(value => Number(value))
-        .filter(Number.isInteger)
-        .filter(value => value >= 0)))
-        .sort((a, b) => a - b);
-}
+const collectTheaterNotDeletedPlans = (results = []) => mapNotDeletedEntries(results, {
+    attempted: true,
+    getIndexes: r => r?.notDeletedRowIndexes || r?.failedRowIndexes || [],
+    getReason: r => String(r?.code || 'delete_failed').trim() || 'delete_failed',
+});
 
-function collectTheaterNotDeletedPlans(results = []) {
-    return (Array.isArray(results) ? results : [])
-        .map((result) => {
-            const notDeletedRowIndexes = normalizeTheaterRowIndexes(
-                result?.notDeletedRowIndexes || result?.failedRowIndexes || []
-            );
-            if (notDeletedRowIndexes.length <= 0) return null;
-            return {
-                sheetKey: normalizeText(result?.sheetKey),
-                tableName: normalizeText(result?.tableName),
-                role: normalizeText(result?.role),
-                attempted: true,
-                reason: String(result?.code || 'delete_failed').trim() || 'delete_failed',
-                notDeletedRowIndexes,
-            };
-        })
-        .filter(Boolean);
-}
-
-function collectUnattemptedTheaterNotDeletedPlans(plans = []) {
-    return (Array.isArray(plans) ? plans : [])
-        .map((plan) => {
-            const notDeletedRowIndexes = normalizeTheaterRowIndexes(plan?.rowIndexes || []);
-            if (notDeletedRowIndexes.length <= 0) return null;
-            return {
-                sheetKey: normalizeText(plan?.sheetKey),
-                tableName: normalizeText(plan?.tableName),
-                role: normalizeText(plan?.role),
-                attempted: false,
-                reason: 'unattempted_after_previous_failure',
-                notDeletedRowIndexes,
-            };
-        })
-        .filter(Boolean);
-}
+const collectUnattemptedTheaterNotDeletedPlans = (plans = []) => mapNotDeletedEntries(plans, {
+    attempted: false,
+    getIndexes: p => p?.rowIndexes || [],
+    reason: 'unattempted_after_previous_failure',
+});
 
 function buildTheaterNotDeletedRowsBySheetKey(notDeletedPlans = []) {
     return Object.fromEntries((Array.isArray(notDeletedPlans) ? notDeletedPlans : [])
-        .map((plan) => [
-            plan.sheetKey,
-            {
-                tableName: plan.tableName,
-                role: plan.role,
-                attempted: plan.attempted !== false,
-                reason: String(plan.reason || '').trim(),
-                notDeletedRowIndexes: normalizeTheaterRowIndexes(plan.notDeletedRowIndexes),
-            },
-        ])
+        .map(plan => [plan.sheetKey, {
+            tableName: plan.tableName,
+            role: plan.role,
+            attempted: plan.attempted !== false,
+            reason: String(plan.reason || '').trim(),
+            notDeletedRowIndexes: normalizeTheaterRowIndexes(plan.notDeletedRowIndexes),
+        }])
         .filter(([sheetKey, detail]) => sheetKey && detail.notDeletedRowIndexes.length > 0));
 }
 
 async function executeTheaterDeletionPlans(scene, plans = []) {
-    const orderedPlans = sortDeletionPlans(scene, plans);
+    const primaryRole = normalizeText(scene?.primaryTableRole);
+    const orderedPlans = [...plans].sort((a, b) => {
+        const aPrimary = normalizeText(a.role) === primaryRole;
+        const bPrimary = normalizeText(b.role) === primaryRole;
+        return aPrimary !== bPrimary ? (aPrimary ? 1 : -1) : String(a.tableName || a.sheetKey).localeCompare(String(b.tableName || b.sheetKey));
+    });
     const results = [];
     let deletedCount = 0;
 
     for (let planIndex = 0; planIndex < orderedPlans.length; planIndex += 1) {
         const plan = orderedPlans[planIndex];
         const result = await deleteTableRowsBatch(plan.tableName, plan.rowIndexes);
-        results.push({
-            ...result,
-            sheetKey: plan.sheetKey,
-            tableName: plan.tableName,
-            role: plan.role,
-        });
+        results.push({ ...result, sheetKey: plan.sheetKey, tableName: plan.tableName, role: plan.role });
         deletedCount += Number(result.deletedCount || 0);
         if (!result.ok) {
             const notDeletedPlans = [
@@ -328,59 +220,41 @@ async function executeTheaterDeletionPlans(scene, plans = []) {
             };
         }
     }
-
-    return {
-        ok: true,
-        code: 'ok',
-        message: '小剧场行级删除成功',
-        deletedCount,
-        results,
-    };
+    return { ok: true, code: 'ok', message: '小剧场行级删除成功', deletedCount, results };
 }
 
-export async function deleteTheaterEntities(rawData, sceneId, selectedKeys = []) {
-    void rawData;
-
+export async function deleteTheaterEntities(sceneId, selectedKeys = []) {
+    const fail = message => ({ ok: false, message, deletedCount: 0 });
     const selectedSet = normalizeSelectedKeys(selectedKeys);
-    if (selectedSet.size <= 0) {
-        return { ok: false, message: '请先选择要删除的内容', deletedCount: 0 };
-    }
+    if (selectedSet.size <= 0) return fail('请先选择要删除的内容');
 
     const scene = getTheaterSceneDefinition(sceneId);
-    if (!scene) {
-        return { ok: false, message: '未知小剧场场景', deletedCount: 0 };
-    }
-    if (typeof scene.deleteEntities !== 'function') {
-        return { ok: false, message: '删除失败：小剧场缺少删除处理器', deletedCount: 0 };
-    }
+    if (!scene) return fail('未知小剧场场景');
+    if (typeof scene.deleteEntities !== 'function') return fail('删除失败：小剧场缺少删除处理器');
 
-    const latestRawData = getTableData();
-    const readOnlyRawData = cloneRawData(latestRawData);
-    if (!readOnlyRawData) {
-        return { ok: false, message: '删除失败：无法读取最新数据，请刷新后重试', deletedCount: 0 };
-    }
+    const readOnlyRawData = cloneRawData(getTableData());
+    if (!readOnlyRawData) return fail('删除失败：无法读取最新数据，请刷新后重试');
 
     const index = buildTheaterTableIndex(readOnlyRawData);
-    const tables = resolveSceneTables(index, scene);
-    const primaryTable = index.tableByName.get(normalizeText(scene.primaryTableName));
-    if (!primaryTable) {
-        return { ok: false, message: STALE_DATA_MESSAGE, deletedCount: 0 };
-    }
+    const tables = {};
+    Object.entries(scene.tableNames || scene.tables || {}).forEach(([role, tableName]) => {
+        const table = index.tableByName.get(normalizeText(tableName)) || null;
+        if (table) table.role = role;
+        tables[role] = table;
+    });
+    if (!index.tableByName.get(normalizeText(scene.primaryTableName))) return fail(STALE_DATA_MESSAGE);
 
     const validation = validateSelectedTargets(scene, tables, selectedSet);
-    if (!validation.ok) {
-        return { ok: false, message: validation.message || STALE_DATA_MESSAGE, deletedCount: 0 };
-    }
+    if (!validation.ok) return fail(validation.message || STALE_DATA_MESSAGE);
 
-    const affectedSheetKeys = getAffectedSheetKeys(index, scene);
+    const affectedSheetKeys = (scene.childTableNames || [])
+        .map(name => index.tableByName.get(normalizeText(name))?.sheetKey || '')
+        .filter(Boolean);
     const tracker = createDeletionPlanTracker();
     const deletion = scene.deleteEntities(buildDeleteContext(readOnlyRawData, index, scene, tables, selectedSet, tracker)) || { removed: 0 };
     const removedCount = normalizeRemovedCount(deletion.removed);
     const deletionPlans = tracker.toPlans();
-
-    if (removedCount <= 0 || deletionPlans.length <= 0) {
-        return { ok: false, message: '未找到可删除的数据', deletedCount: 0 };
-    }
+    if (removedCount <= 0 || deletionPlans.length <= 0) return fail('未找到可删除的数据');
 
     const execution = await executeTheaterDeletionPlans(scene, deletionPlans);
     const refreshed = execution.results.length > 0
@@ -392,27 +266,25 @@ export async function deleteTheaterEntities(rawData, sceneId, selectedKeys = [])
     ].filter(Boolean)));
     notifiedSheetKeys.forEach(sheetKey => dispatchTableUpdated(sheetKey));
 
-    if (!execution.ok) {
-        return {
-            ok: false,
-            message: `${execution.message || '删除失败'}；已删除 ${execution.deletedCount} / ${removedCount} 条相关数据，请刷新后核对`,
-            deletedCount: execution.deletedCount,
-            expectedDeletedCount: removedCount,
-            refreshed,
-            affectedSheetKeys: notifiedSheetKeys,
-            results: execution.results,
-            notDeletedPlans: execution.notDeletedPlans || [],
-            notDeletedRowsBySheetKey: execution.notDeletedRowsBySheetKey || {},
-        };
-    }
-
-    return {
-        ok: true,
-        message: refreshed ? `已删除 ${execution.deletedCount} 条相关数据` : `已删除 ${execution.deletedCount} 条相关数据，但刷新投影失败`,
+    const summary = {
         deletedCount: execution.deletedCount,
         expectedDeletedCount: removedCount,
         refreshed,
         affectedSheetKeys: notifiedSheetKeys,
         results: execution.results,
+    };
+    if (!execution.ok) {
+        return {
+            ok: false,
+            message: `${execution.message || '删除失败'}；已删除 ${execution.deletedCount} / ${removedCount} 条相关数据，请刷新后核对`,
+            ...summary,
+            notDeletedPlans: execution.notDeletedPlans || [],
+            notDeletedRowsBySheetKey: execution.notDeletedRowsBySheetKey || {},
+        };
+    }
+    return {
+        ok: true,
+        message: refreshed ? `已删除 ${execution.deletedCount} 条相关数据` : `已删除 ${execution.deletedCount} 条相关数据，但刷新投影失败`,
+        ...summary,
     };
 }

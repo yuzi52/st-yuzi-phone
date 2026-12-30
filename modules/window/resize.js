@@ -50,6 +50,21 @@ export function initPhoneShellResize() {
         let startHeight = 0;
         let startLeft = 0;
         let startTop = 0;
+        let resizeBounds = null;
+        let nextWidth = 0;
+        let nextHeight = 0;
+        let hasResized = false;
+        let frameId = null;
+
+        function applySize() {
+            phoneEl.style.width = `${Math.round(nextWidth)}px`;
+            phoneEl.style.height = `${Math.round(nextHeight)}px`;
+        }
+
+        function renderSize() {
+            frameId = null;
+            applySize();
+        }
 
         function onContextMenu(event) {
             event.preventDefault();
@@ -60,6 +75,11 @@ export function initPhoneShellResize() {
             event.stopPropagation();
             window.dispatchEvent(new CustomEvent('yuzi-phone-resize-start'));
             clearPhoneTemporaryLayers();
+
+            if (frameId !== null) {
+                runtime.cancelAnimationFrame(frameId);
+                frameId = null;
+            }
 
             dir = handle.getAttribute('data-dir') || '';
             const rect = phoneEl.getBoundingClientRect();
@@ -72,6 +92,10 @@ export function initPhoneShellResize() {
             startHeight = rect.height;
             startLeft = rect.left;
             startTop = rect.top;
+            resizeBounds = resolveResizeBounds(startLeft, startTop);
+            nextWidth = Math.max(resizeBounds.minWidth, Math.min(startWidth, resizeBounds.maxWidth));
+            nextHeight = Math.max(resizeBounds.minHeight, Math.min(startHeight, resizeBounds.maxHeight));
+            hasResized = false;
 
             handle.setPointerCapture(event.pointerId);
             phoneEl.classList.add('resizing');
@@ -87,29 +111,41 @@ export function initPhoneShellResize() {
                 minHeight,
                 maxWidth,
                 maxHeight,
-            } = resolveResizeBounds(startLeft, startTop);
+            } = resizeBounds || resolveResizeBounds(startLeft, startTop);
 
-            let nextWidth = Math.max(minWidth, Math.min(startWidth, maxWidth));
-            let nextHeight = Math.max(minHeight, Math.min(startHeight, maxHeight));
+            let width = Math.max(minWidth, Math.min(startWidth, maxWidth));
+            let height = Math.max(minHeight, Math.min(startHeight, maxHeight));
 
             const deltaX = event.clientX - startX;
             const deltaY = event.clientY - startY;
 
             if (dir.includes('e')) {
-                nextWidth = Math.max(minWidth, Math.min(startWidth + deltaX, maxWidth));
+                width = Math.max(minWidth, Math.min(startWidth + deltaX, maxWidth));
             }
             if (dir.includes('s')) {
-                nextHeight = Math.max(minHeight, Math.min(startHeight + deltaY, maxHeight));
+                height = Math.max(minHeight, Math.min(startHeight + deltaY, maxHeight));
             }
 
-            phoneEl.style.width = Math.round(nextWidth) + 'px';
-            phoneEl.style.height = Math.round(nextHeight) + 'px';
+            nextWidth = width;
+            nextHeight = height;
+            hasResized = true;
+
+            if (frameId === null) {
+                frameId = runtime.requestAnimationFrame(renderSize);
+            }
         }
 
         function onPointerUp(event) {
             if (!isResizing || event.pointerId !== pointerId) return;
 
             isResizing = false;
+            if (frameId !== null) {
+                runtime.cancelAnimationFrame(frameId);
+                frameId = null;
+            }
+            if (hasResized) {
+                applySize();
+            }
 
             try {
                 handle.releasePointerCapture(event.pointerId);
@@ -122,6 +158,7 @@ export function initPhoneShellResize() {
 
             phoneEl.style.left = constrained.x + 'px';
             phoneEl.style.top = constrained.y + 'px';
+            window.dispatchEvent(new CustomEvent('yuzi-phone-resize-end'));
 
             resizeDeps.savePhoneSettingsPatch({
                 phoneContainerX: constrained.x,
@@ -132,6 +169,8 @@ export function initPhoneShellResize() {
 
             pointerId = null;
             dir = '';
+            resizeBounds = null;
+            hasResized = false;
         }
 
         runtime.addEventListener(handle, 'contextmenu', onContextMenu);
@@ -141,6 +180,16 @@ export function initPhoneShellResize() {
         runtime.addEventListener(handle, 'pointercancel', onPointerUp);
 
         runtime.registerCleanup(() => {
+            if (frameId !== null) {
+                runtime.cancelAnimationFrame(frameId);
+                frameId = null;
+            }
+            isResizing = false;
+            pointerId = null;
+            dir = '';
+            resizeBounds = null;
+            hasResized = false;
+            phoneEl.classList.remove('resizing');
             delete handle.dataset[RESIZE_BOUND_ATTR];
         });
     });

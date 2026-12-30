@@ -4,30 +4,13 @@ import { getAppearanceFontFamily } from '../settings-app/services/appearance-set
 const NOOP = () => {};
 
 function readSafely(read, fallback) {
-    try {
-        return typeof read === 'function' ? read() : fallback;
-    } catch {
-        return fallback;
-    }
-}
-
-function themeState(getSettings) {
-    const settings = readSafely(getSettings, null);
-    return Object.freeze({
-        mode: String(settings?.phoneThemeMode ?? '').trim().toLowerCase() === 'dark' ? 'dark' : 'light',
-    });
-}
-
-function fontState(getFontFamily) {
-    const family = readSafely(getFontFamily, '');
-    return Object.freeze({
-        family: String(family ?? '').trim(),
-    });
+    try { return typeof read === 'function' ? read() : fallback; }
+    catch { return fallback; }
 }
 
 function createReadonlySource(readState, subscribeSettings, settingKey) {
     return Object.freeze({
-        getState: () => readState(),
+        getState: readState,
         subscribe(listener) {
             if (typeof listener !== 'function') return NOOP;
             try {
@@ -35,80 +18,55 @@ function createReadonlySource(readState, subscribeSettings, settingKey) {
                     if (!detail?.key || detail.key === settingKey) listener(readState());
                 });
                 return typeof unsubscribe === 'function' ? unsubscribe : NOOP;
-            } catch {
-                return NOOP;
-            }
+            } catch { return NOOP; }
         },
     });
 }
 
-/**
- * 为内容预设展示提供小手机主设置的只读外观源。
- *
- * `subscribeSettings` 是可选宿主事件 seam：宿主拥有可用的设置变更事件时传入
- * `(listener) => unsubscribe` 即可；没有事件时仍可通过 getState() 安全读取当前值。
- */
 export function createContentPresetHostAppearance(options = {}) {
     const getSettings = options.getPhoneSettings || getPhoneSettings;
     const getFontFamily = options.getAppearanceFontFamily || getAppearanceFontFamily;
     const subscribeSettings = options.subscribeSettings || subscribePhoneSettingsUpdates;
 
     return Object.freeze({
-        theme: createReadonlySource(() => themeState(getSettings), subscribeSettings, 'phoneThemeMode'),
-        font: createReadonlySource(() => fontState(getFontFamily), subscribeSettings, 'appearanceFontLibrary'),
+        theme: createReadonlySource(
+            () => Object.freeze({ mode: String(readSafely(getSettings, null)?.phoneThemeMode ?? '').trim().toLowerCase() === 'dark' ? 'dark' : 'light' }),
+            subscribeSettings,
+            'phoneThemeMode',
+        ),
+        font: createReadonlySource(
+            () => Object.freeze({ family: String(readSafely(getFontFamily, '') ?? '').trim() }),
+            subscribeSettings,
+            'appearanceFontLibrary',
+        ),
     });
 }
 
-function setRootVariable(root, name, value) {
-    if (typeof root?.style?.setProperty !== 'function') return;
-    root.style.setProperty(name, String(value ?? ''));
-}
+const readSourceState = source => (
+    typeof source?.getState === 'function' ? source.getState()
+        : (typeof source?.getSnapshot === 'function' ? source.getSnapshot() : (source || null))
+);
 
-function removeRootVariable(root, name) {
-    try { root?.style?.removeProperty?.(name); } catch {}
-}
-
-function readSourceState(source) {
-    if (typeof source?.getState === 'function') return source.getState();
-    if (typeof source?.getSnapshot === 'function') return source.getSnapshot();
-    return source || null;
-}
-
-function themeMode(state) {
-    if (typeof state === 'string') return state;
-    return String(state?.mode ?? state?.theme ?? '');
-}
-
-function fontFamily(state) {
-    if (typeof state === 'string') return state;
-    return String(state?.family ?? state?.fontFamily ?? '');
-}
-
-/**
- * 只把作者主动声明的主题/字体选择结果写入专属 CSS 变量。
- * 不写 color、background、grid 等视觉属性，避免覆盖作者的页面或展示设计。
- */
 export function createContentPresetAppearanceBridge(root, declaration, appearance = {}) {
     const subscriptions = [];
     const integrations = declaration?.integrations || {};
-    const connect = (enabled, source, variable, valueOf) => {
-        if (!enabled) return;
-        const apply = state => setRootVariable(root, variable, valueOf(state ?? readSourceState(source)));
-        apply(readSourceState(source));
-        if (typeof source?.subscribe === 'function') {
-            const unsubscribe = source.subscribe(apply);
-            if (typeof unsubscribe === 'function') subscriptions.push(unsubscribe);
-        }
-    };
+    const bindings = [
+        [integrations.theme === true, appearance.theme, '--yuzi-content-preset-theme-mode', s => (typeof s === 'string' ? s : String(s?.mode ?? s?.theme ?? ''))],
+        [integrations.font === true, appearance.font, '--yuzi-content-preset-font-family', s => (typeof s === 'string' ? s : String(s?.family ?? s?.fontFamily ?? ''))],
+    ];
 
-    connect(integrations.theme === true, appearance.theme, '--yuzi-content-preset-theme-mode', themeMode);
-    connect(integrations.font === true, appearance.font, '--yuzi-content-preset-font-family', fontFamily);
+    for (const [enabled, source, variable, valueOf] of bindings) {
+        if (!enabled) continue;
+        const apply = state => root?.style?.setProperty?.(variable, String(valueOf(state ?? readSourceState(source)) ?? ''));
+        apply(readSourceState(source));
+        const unsub = source?.subscribe?.(apply);
+        if (typeof unsub === 'function') subscriptions.push(unsub);
+    }
 
     return () => {
-        for (const unsubscribe of subscriptions.splice(0)) {
-            try { unsubscribe(); } catch {}
+        for (const unsub of subscriptions.splice(0)) { try { unsub(); } catch {} }
+        for (const [enabled, , variable] of bindings) {
+            if (enabled) { try { root?.style?.removeProperty?.(variable); } catch {} }
         }
-        if (integrations.theme === true) removeRootVariable(root, '--yuzi-content-preset-theme-mode');
-        if (integrations.font === true) removeRootVariable(root, '--yuzi-content-preset-font-family');
     };
 }

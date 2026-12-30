@@ -22,7 +22,7 @@ function assertSourceIncludes(description, snippet) {
     assert.ok(source.includes(snippet), description);
 }
 
-function main() {
+async function main() {
     assertSourceIncludes(
         'route renderer should enumerate direct screen children instead of querying nested page content',
         'Array.from(screen.children)',
@@ -50,22 +50,45 @@ function main() {
     );
     assert.doesNotMatch(source, /animationend|ROUTE_ANIMATION_FALLBACK_MS/,
         'direct switching must not retain animation listeners or fallback timers');
-    assert.ok(
-        commitBlock.includes('removeRoutePage(page);'),
-        'a stale direct commit should dispose its uncommitted route page',
-    );
+    assert.match(commitBlock, /logger\.debug\(\{\s*action: 'commit\.schedule\.skip'/,
+        'stale frame skips are expected and should only be logged at debug level');
 
-    const scheduleBlock = functionBlock('scheduleRouteCommit');
-    const skipLogIndex = scheduleBlock.indexOf("action: 'commit.schedule.skip'");
-    assert.notEqual(skipLogIndex, -1, 'scheduled commit skip log should still exist');
-    assert.ok(
-        scheduleBlock.slice(Math.max(0, skipLogIndex - 120), skipLogIndex).includes('logger.debug({'),
-        'scheduled commit skip should be logged at debug level because stale delayed commits are expected',
-    );
-    assert.ok(
-        scheduleBlock.includes('removeRoutePage(page);'),
-        'a stale scheduled commit should dispose its uncommitted route page',
-    );
+    const frames = new Map();
+    let sequence = 0;
+    global.window = {
+        requestAnimationFrame(fn) { frames.set(++sequence, fn); return sequence; },
+        cancelAnimationFrame(id) { frames.delete(id); },
+    };
+    global.HTMLElement = class {
+        dataset = {};
+        isConnected = false;
+        querySelector() { return null; }
+    };
+    const screen = new HTMLElement();
+    screen.isConnected = true;
+    let candidate;
+    global.document = {
+        querySelector: () => screen,
+        createElement: () => (candidate = new HTMLElement()),
+        getElementById: () => null,
+    };
+    const { renderPhoneRoute } = await import('../modules/phone-core/route-renderer.js');
+    const { registerRoutePageCleanup } = await import('../modules/phone-core/route-page-lifecycle.js');
+    const { getPhoneCoreState } = await import('../modules/phone-core/state.js');
+    const state = getPhoneCoreState();
+    state.isPhoneActive = true;
+    let disposed = 0;
+    for (const reason of ['superseded', 'hidden']) {
+        assert.equal(await renderPhoneRoute('table-generic:missing'), true);
+        registerRoutePageCleanup(candidate, () => { disposed++; });
+        if (reason === 'hidden') state.isPhoneActive = false;
+        else state.routeRenderToken++;
+        assert.equal(frames.size, 1);
+        for (const run of frames.values()) run();
+        frames.clear();
+        assert.equal(disposed, reason === 'hidden' ? 2 : 1, 'stale candidate cleanup must run once');
+        assert.equal(state.pendingRouteRefresh, reason === 'hidden');
+    }
 
     console.log('[route-renderer-page-cleanup-check] passed');
     console.log(`- OK | ${ROUTE_RENDERER} switches directly to one active .phone-page`);
@@ -74,4 +97,4 @@ function main() {
     console.log(`- OK | ${ROUTE_RENDERER} disposes route-page lifecycle on every removal path`);
 }
 
-main();
+main().catch(error => { console.error(error); process.exitCode = 1; });

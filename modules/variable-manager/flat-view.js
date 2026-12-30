@@ -1,102 +1,39 @@
 import { t } from '../i18n/index.js';
-/**
- * 变量管理器 - 树状卡片视图组件
- * 保留顶层分组，但组内使用对象节点 + 叶子卡片递归渲染
- */
-
 import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
-import { isVariableGroup } from './variable-path.js';
+import { isMvuTupleLeaf, isVariableGroup } from './variable-path.js';
 
-/**
- * 将嵌套对象转换为顶层分组 + 树节点结构
- */
+const KNOWN_VALUE_TYPES = new Set(['number', 'string', 'boolean', 'null', 'array', 'object']);
+
 export function flattenToGroups(data, options = {}) {
     if (!data || typeof data !== 'object') return [];
-
-    const normalizeOptions = normalizeFlattenOptions(options);
+    const normalizeOptions = { isMvu: options?.isMvu === true };
     const groups = [];
+    let miscGroup = null;
 
     for (const [topKey, topValue] of Object.entries(data)) {
         if (isVariableGroup(topValue)) {
             const nodes = buildChildNodes(topValue, topKey, 0, normalizeOptions);
-            groups.push({
-                groupPath: topKey,
-                groupName: topKey,
-                leafCount: countLeafNodes(nodes),
-                nodes,
-            });
+            groups.push({ groupPath: topKey, groupName: topKey, leafCount: countLeafNodes(nodes), nodes });
             continue;
         }
-
-        let miscGroup = groups.find((group) => group.groupPath === '__misc__');
         if (!miscGroup) {
-            miscGroup = {
-                groupPath: '__misc__',
-                groupName: t("其他"),
-                leafCount: 0,
-                nodes: [],
-            };
+            miscGroup = { groupPath: '__misc__', groupName: t("其他"), leafCount: 0, nodes: [] };
             groups.push(miscGroup);
         }
-
-        const node = createLeafNode({
-            path: topKey,
-            key: topKey,
-            value: topValue,
-            parentPath: '',
-            depth: 0,
-        }, normalizeOptions);
-        miscGroup.nodes.push(node);
+        miscGroup.nodes.push(createLeafNode({ path: topKey, key: topKey, value: topValue, parentPath: '', depth: 0 }, normalizeOptions));
         miscGroup.leafCount += 1;
     }
-
     return groups;
 }
 
-function normalizeFlattenOptions(options = {}) {
-    return {
-        isMvu: options?.isMvu === true,
-    };
-}
-
 function buildChildNodes(obj, parentPath, depth, options) {
-    const nodes = [];
-
-    for (const [key, value] of Object.entries(obj)) {
-        const fullPath = `${parentPath}.${key}`;
-
-        if (isVariableGroup(value)) {
-            if (Object.keys(value).length === 0) {
-                nodes.push(createLeafNode({
-                    path: fullPath,
-                    key,
-                    value,
-                    parentPath,
-                    depth,
-                }, options));
-                continue;
-            }
-
-            const children = buildChildNodes(value, fullPath, depth + 1, options);
-            nodes.push(createObjectNode({
-                path: fullPath,
-                key,
-                depth,
-                children,
-            }));
-            continue;
+    return Object.entries(obj).map(([key, value]) => {
+        const path = `${parentPath}.${key}`;
+        if (isVariableGroup(value) && Object.keys(value).length > 0) {
+            return createObjectNode({ path, key, depth, children: buildChildNodes(value, path, depth + 1, options) });
         }
-
-        nodes.push(createLeafNode({
-            path: fullPath,
-            key,
-            value,
-            parentPath,
-            depth,
-        }, options));
-    }
-
-    return nodes;
+        return createLeafNode({ path, key, value, parentPath, depth }, options);
+    });
 }
 
 function createObjectNode(input) {
@@ -134,10 +71,7 @@ function countLeafNodes(nodes) {
     if (!Array.isArray(nodes) || nodes.length === 0) return 0;
     return nodes.reduce((total, node) => {
         if (!node || typeof node !== 'object') return total;
-        if (node.kind === 'object') {
-            return total + node.leafCount;
-        }
-        return total + 1;
+        return total + (node.kind === 'object' ? node.leafCount : 1);
     }, 0);
 }
 
@@ -149,53 +83,29 @@ function normalizeVariableItemValue(value, options) {
             value: tupleValue,
             valueType: getValueType(tupleValue),
             sourceValue: value,
-            mvu: {
-                isTupleLeaf: true,
-                description,
-                rawTuple: value,
-            },
+            mvu: { isTupleLeaf: true, description, rawTuple: value },
         };
     }
-
     return {
         value,
         valueType: getValueType(value),
         sourceValue: value,
-        mvu: {
-            isTupleLeaf: false,
-            description: '',
-            rawTuple: null,
-        },
+        mvu: { isTupleLeaf: false, description: '', rawTuple: null },
     };
-}
-
-function isMvuTupleLeaf(value) {
-    return Array.isArray(value)
-        && value.length >= 1
-        && value.length <= 2
-        && (value.length === 1 || typeof value[1] === 'string');
 }
 
 function getValueType(value) {
     if (value === null || value === undefined) return 'null';
-    if (typeof value === 'number') return 'number';
-    if (typeof value === 'boolean') return 'boolean';
-    if (typeof value === 'string') return 'string';
     if (Array.isArray(value)) return 'array';
-    if (typeof value === 'object') return 'object';
-    return 'unknown';
+    const type = typeof value;
+    return KNOWN_VALUE_TYPES.has(type) ? type : 'unknown';
 }
 
 export function formatDisplayValue(value, valueType) {
     if (valueType === 'null') return 'null';
     if (valueType === 'boolean') return value ? 'true' : 'false';
-    if (valueType === 'number') return String(value);
-    if (valueType === 'string') return String(value);
-    if (valueType === 'array') {
-        try { return JSON.stringify(value); } catch { return String(value); }
-    }
-    if (valueType === 'object') {
-        try { return JSON.stringify(value); } catch { return '[object]'; }
+    if (valueType === 'array' || valueType === 'object') {
+        try { return JSON.stringify(value); } catch { return valueType === 'object' ? '[object]' : String(value); }
     }
     return String(value);
 }
@@ -205,12 +115,8 @@ export function parseInputValue(inputStr, originalType) {
     if (trimmed === 'null') return null;
     if (trimmed === 'true') return true;
     if (trimmed === 'false') return false;
-    if (originalType === 'number') {
-        const num = Number(trimmed);
-        if (!isNaN(num) && trimmed !== '') return num;
-    }
-    if ((trimmed.startsWith('[') && trimmed.endsWith(']'))
-        || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
+    if (originalType === 'number' && trimmed !== '' && !isNaN(Number(trimmed))) return Number(trimmed);
+    if ((trimmed.startsWith('[') && trimmed.endsWith(']')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
         try { return JSON.parse(trimmed); } catch { /* fall through */ }
     }
     if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
@@ -218,72 +124,45 @@ export function parseInputValue(inputStr, originalType) {
 }
 
 export function getValueTypeClass(valueType) {
-    const classMap = {
-        number: 'vm-value-number',
-        string: 'vm-value-string',
-        boolean: 'vm-value-boolean',
-        null: 'vm-value-null',
-        array: 'vm-value-array',
-        object: 'vm-value-object',
-    };
-    return classMap[valueType] || 'vm-value-unknown';
+    return `vm-value-${KNOWN_VALUE_TYPES.has(valueType) ? valueType : 'unknown'}`;
 }
 
 function buildDeleteTargetAttrs(target) {
     const path = String(target?.path || '').trim();
     if (!path) return '';
-
     const kind = String(target?.deleteKind || target?.kind || 'leaf').trim() || 'leaf';
     const label = String(target?.key || path).trim() || path;
     const leafCount = Number.isFinite(Number(target?.leafCount)) ? Number(target.leafCount) : 0;
-
-    return `
-        data-delete-path="${escapeHtmlAttr(path)}"
-        data-delete-kind="${escapeHtmlAttr(kind)}"
-        data-delete-label="${escapeHtmlAttr(label)}"
-        data-delete-leaf-count="${escapeHtmlAttr(String(leafCount))}"
-    `;
+    return `data-delete-path="${escapeHtmlAttr(path)}" data-delete-kind="${escapeHtmlAttr(kind)}" data-delete-label="${escapeHtmlAttr(label)}" data-delete-leaf-count="${escapeHtmlAttr(String(leafCount))}"`;
 }
 
 function buildTreeNodeAttrs(node) {
     const depth = Number.isFinite(Number(node?.depth)) ? Math.max(0, Number(node.depth)) : 0;
-    return `
-        data-node-depth="${escapeHtmlAttr(String(depth))}"
-        style="--yuzi-variable-manager-node-indent: ${escapeHtmlAttr(String(depth * 12))}px;"
-    `;
+    return `data-node-depth="${escapeHtmlAttr(String(depth))}" style="--yuzi-variable-manager-node-indent: ${escapeHtmlAttr(String(depth * 12))}px;"`;
 }
 
-/**
- * 渲染单个变量叶子卡片 HTML
- */
-function renderCardHtml(item, deleteMode, selectedPaths) {
-    const displayValue = formatDisplayValue(item.value, item.valueType);
-    const typeClass = getValueTypeClass(item.valueType);
-    const isSelected = selectedPaths.has(item.path);
-    const selectedClass = isSelected ? 'vm-card-selected' : '';
-    const deleteModeClass = deleteMode ? 'vm-card-delete-mode' : '';
-    const description = String(item?.mvu?.description || '').trim();
-    const descriptionHtml = description ? `
-        <span class="vm-card-description-label">${t`说明`}</span>
-        <span class="vm-card-description">${escapeHtml(description)}</span>
-    ` : '';
-    const deleteAttrs = buildDeleteTargetAttrs(item);
-    const treeAttrs = buildTreeNodeAttrs(item);
+function renderDeleteCheckboxHtml(deleteMode, isSelected, extraClass = '') {
+    if (!deleteMode) return '';
+    const wrapperClass = extraClass ? `vm-card-checkbox ${extraClass}` : 'vm-card-checkbox';
+    return `<div class="${wrapperClass}"><div class="vm-checkbox ${isSelected ? 'vm-checkbox-checked' : ''}"></div></div>`;
+}
 
+function renderCardHtml(item, deleteMode, selectedPaths) {
+    const isSelected = selectedPaths.has(item.path);
+    const description = String(item?.mvu?.description || '').trim();
+    const descriptionHtml = description
+        ? `<span class="vm-card-description-label">${t`说明`}</span><span class="vm-card-description">${escapeHtml(description)}</span>`
+        : '';
     return `
-        <div class="vm-tree-node vm-tree-leaf" data-node-kind="leaf" ${treeAttrs}>
-            <div class="vm-card ${selectedClass} ${deleteModeClass}"
+        <div class="vm-tree-node vm-tree-leaf" data-node-kind="leaf" ${buildTreeNodeAttrs(item)}>
+            <div class="vm-card ${isSelected ? 'vm-card-selected' : ''} ${deleteMode ? 'vm-card-delete-mode' : ''}"
                  data-var-path="${escapeHtmlAttr(item.path)}"
                  data-var-type="${escapeHtmlAttr(item.valueType)}"
-                 ${deleteAttrs}>
-                ${deleteMode ? `
-                    <div class="vm-card-checkbox">
-                        <div class="vm-checkbox ${isSelected ? 'vm-checkbox-checked' : ''}"></div>
-                    </div>
-                ` : ''}
+                 ${buildDeleteTargetAttrs(item)}>
+                ${renderDeleteCheckboxHtml(deleteMode, isSelected)}
                 <div class="vm-card-content">
                     <span class="vm-card-key">${escapeHtml(item.key)}</span>
-                    <span class="vm-card-value ${typeClass}">${escapeHtml(displayValue)}</span>
+                    <span class="vm-card-value ${getValueTypeClass(item.valueType)}">${escapeHtml(formatDisplayValue(item.value, item.valueType))}</span>
                     ${descriptionHtml}
                 </div>
             </div>
@@ -293,85 +172,51 @@ function renderCardHtml(item, deleteMode, selectedPaths) {
 
 function renderObjectNodeHtml(node, deleteMode, selectedPaths) {
     const isSelected = selectedPaths.has(node.path);
-    const deleteModeClass = deleteMode ? 'vm-object-title-delete-mode vm-delete-selectable' : '';
-    const deleteAttrs = buildDeleteTargetAttrs({
-        ...node,
-        deleteKind: 'object',
-    });
     const metaText = node.leafCount > 0 ? t`${node.leafCount} 项字段` : t("空对象");
-    const childrenHtml = renderTreeNodesHtml(node.children, deleteMode, selectedPaths);
-    const treeAttrs = buildTreeNodeAttrs(node);
-
     return `
-        <div class="vm-tree-node" data-node-kind="object" ${treeAttrs}>
-            <div class="vm-object-title ${deleteModeClass} ${isSelected ? 'vm-delete-selected' : ''}" ${deleteAttrs}>
-                ${deleteMode ? `
-                    <div class="vm-card-checkbox vm-object-checkbox">
-                        <div class="vm-checkbox ${isSelected ? 'vm-checkbox-checked' : ''}"></div>
-                    </div>
-                ` : ''}
+        <div class="vm-tree-node" data-node-kind="object" ${buildTreeNodeAttrs(node)}>
+            <div class="vm-object-title ${deleteMode ? 'vm-object-title-delete-mode vm-delete-selectable' : ''} ${isSelected ? 'vm-delete-selected' : ''}" ${buildDeleteTargetAttrs({ ...node, deleteKind: 'object' })}>
+                ${renderDeleteCheckboxHtml(deleteMode, isSelected, 'vm-object-checkbox')}
                 <span class="vm-object-chevron" aria-hidden="true">▼</span>
                 <span class="vm-object-name">${escapeHtml(node.key)}</span>
                 <span class="vm-object-meta">${escapeHtml(metaText)}</span>
             </div>
-            <div class="vm-object-children">
-                ${childrenHtml}
-            </div>
+            <div class="vm-object-children">${renderTreeNodesHtml(node.children, deleteMode, selectedPaths)}</div>
         </div>
     `;
 }
 
 function renderTreeNodesHtml(nodes, deleteMode, selectedPaths) {
-    if (!Array.isArray(nodes) || nodes.length === 0) {
-        return `<div class="vm-object-empty">${t("空对象")}</div>`;
-    }
-
+    if (!Array.isArray(nodes) || nodes.length === 0) return `<div class="vm-object-empty">${t("空对象")}</div>`;
     return nodes.map((node) => {
         if (!node || typeof node !== 'object') return '';
-        if (node.kind === 'object') {
-            return renderObjectNodeHtml(node, deleteMode, selectedPaths);
-        }
-        return renderCardHtml(node, deleteMode, selectedPaths);
+        return node.kind === 'object'
+            ? renderObjectNodeHtml(node, deleteMode, selectedPaths)
+            : renderCardHtml(node, deleteMode, selectedPaths);
     }).join('');
 }
 
-/**
- * 渲染分组卡片 HTML
- * 删除态下顶层分组、对象标题和叶子卡片都可选中删除
- */
 export function renderGroupsHtml(groups, options = {}) {
     const { deleteMode = false, selectedPaths = new Set() } = options;
-
-    if (!groups || groups.length === 0) {
-        return `<div class="vm-empty-state">${t("当前楼层没有变量数据")}</div>`;
-    }
+    if (!groups || groups.length === 0) return `<div class="vm-empty-state">${t("当前楼层没有变量数据")}</div>`;
 
     return groups.map((group) => {
         const groupSelected = selectedPaths.has(group.groupPath);
-        const groupCheckboxHtml = deleteMode ? `
-            <div class="vm-card-checkbox vm-group-checkbox">
-                <div class="vm-checkbox ${groupSelected ? 'vm-checkbox-checked' : ''}"></div>
-            </div>
-        ` : '';
         const deleteAttrs = buildDeleteTargetAttrs({
             path: group.groupPath,
             key: group.groupName,
             deleteKind: 'group',
             leafCount: group.leafCount,
         });
-        const renderedNodesHtml = renderTreeNodesHtml(group.nodes, deleteMode, selectedPaths);
-
         return `
             <div class="vm-group" data-group-path="${escapeHtmlAttr(group.groupPath)}">
                 <div class="vm-group-header ${deleteMode ? 'vm-group-header-delete-mode' : ''} ${groupSelected ? 'vm-delete-selected' : ''}" ${deleteAttrs}>
-                    ${groupCheckboxHtml}
+                    ${renderDeleteCheckboxHtml(deleteMode, groupSelected, 'vm-group-checkbox')}
                     <span class="vm-group-chevron" aria-hidden="true">▼</span>
                     <span class="vm-group-name">${escapeHtml(group.groupName)}</span>
                     <span class="vm-group-count">${group.leafCount}</span>
                 </div>
-                <div class="vm-group-body">
-                    ${renderedNodesHtml}
-                </div>
+                <div class="vm-group-body">${renderTreeNodesHtml(group.nodes, deleteMode, selectedPaths)}</div>
             </div>
         `;
     }).join('');

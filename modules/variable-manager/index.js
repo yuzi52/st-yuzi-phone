@@ -1,9 +1,4 @@
 import { t } from '../i18n/index.js';
-/**
- * 变量管理器 - 入口模块
- * 导出 renderVariableManager 供路由系统调用
- */
-
 import { createRuntimeScope } from '../runtime-manager.js';
 import { navigateBack } from '../phone-core/routing.js';
 import { getPhoneCoreState } from '../phone-core/state.js';
@@ -17,29 +12,8 @@ import { buildVariableManagerPageHtml } from './templates.js';
 import { bindVariableManagerInteractions } from './interactions.js';
 import { captureVariableViewState, restoreVariableViewState, revealAddedVariable } from './view-state.js';
 
-const VARIABLE_MANAGER_PAGE_INSTANCE_KEY = '__yuziVariableManagerPageInstance';
+const PAGE_INSTANCE_KEY = '__yuziVariableManagerPageInstance';
 const PAGE_CONNECT_WAIT_FRAMES = 30;
-
-function getVariableManagerPageInstance(container) {
-    if (!(container instanceof HTMLElement)) return null;
-    const instance = container[VARIABLE_MANAGER_PAGE_INSTANCE_KEY];
-    return instance && typeof instance === 'object' ? instance : null;
-}
-
-function setVariableManagerPageInstance(container, instance) {
-    if (!(container instanceof HTMLElement)) return;
-    if (instance && typeof instance === 'object') {
-        container[VARIABLE_MANAGER_PAGE_INSTANCE_KEY] = instance;
-        return;
-    }
-    delete container[VARIABLE_MANAGER_PAGE_INSTANCE_KEY];
-}
-
-function disposeVariableManagerPageInstance(container) {
-    const instance = getVariableManagerPageInstance(container);
-    if (!instance || typeof instance.dispose !== 'function') return;
-    instance.dispose();
-}
 
 function normalizeRenderToken(value) {
     const token = Number(value);
@@ -48,24 +22,22 @@ function normalizeRenderToken(value) {
 
 function getFloorScopeKey(messageId) {
     const context = getFreshSillyTavernContext();
-    return JSON.stringify([
-        resolveStableChatId({ getContext: () => context }),
-        context?.chat?.[messageId]?.swipe_id,
-    ]);
+    return JSON.stringify([resolveStableChatId({ getContext: () => context }), context?.chat?.[messageId]?.swipe_id]);
 }
 
 function createVariableManagerPageInstance(container, options = {}) {
     const runtime = createRuntimeScope('variable-manager-page');
     const renderToken = normalizeRenderToken(options.renderToken);
-    const state = {
-        currentMessageId: -1,
-        loadSequence: 0,
-        addTarget: null,
-    };
+    const state = { currentMessageId: -1, loadSequence: 0, addTarget: null };
     let disposed = false;
 
-    const isRouteTokenActive = () => {
-        return renderToken === null || getPhoneCoreState().routeRenderToken === renderToken;
+    const isRouteTokenActive = () => renderToken === null || getPhoneCoreState().routeRenderToken === renderToken;
+
+    const isPendingRouteActive = () => {
+        if (disposed) return false;
+        if (typeof runtime.isDisposed === 'function' && runtime.isDisposed()) return false;
+        if (!(container instanceof HTMLElement)) return false;
+        return isRouteTokenActive();
     };
 
     const isActive = (expectedMessageId = null) => {
@@ -77,26 +49,13 @@ function createVariableManagerPageInstance(container, options = {}) {
         return true;
     };
 
-    const isPendingRouteActive = () => {
-        if (disposed) return false;
-        if (typeof runtime.isDisposed === 'function' && runtime.isDisposed()) return false;
-        if (!(container instanceof HTMLElement)) return false;
-        return isRouteTokenActive();
-    };
-
-    const lifecycle = Object.freeze({
-        renderToken,
-        runtime,
-        isActive,
-    });
+    const lifecycle = Object.freeze({ renderToken, runtime, isActive });
 
     const dispose = () => {
         if (disposed) return;
         disposed = true;
         runtime.dispose();
-        if (getVariableManagerPageInstance(container) === instance) {
-            setVariableManagerPageInstance(container, null);
-        }
+        if (container[PAGE_INSTANCE_KEY] === instance) delete container[PAGE_INSTANCE_KEY];
     };
 
     const setAddTarget = (target) => {
@@ -115,7 +74,6 @@ function createVariableManagerPageInstance(container, options = {}) {
         restoreVariableViewState(container, viewState);
         if (addedPath) revealAddedVariable(container, addedPath);
         syncBottomBarInset(container);
-
         setAddTarget(['ready', 'empty'].includes(result.status) ? {
             messageId,
             scopeKey,
@@ -127,7 +85,6 @@ function createVariableManagerPageInstance(container, options = {}) {
 
     const loadAndRenderContent = async ({ showLoading = false } = {}) => {
         if (!isPendingRouteActive()) return;
-
         const loadId = state.loadSequence + 1;
         state.loadSequence = loadId;
         const expectedMessageId = getLastMessageId();
@@ -151,7 +108,6 @@ function createVariableManagerPageInstance(container, options = {}) {
 
         const result = await getFloorVariablesAsync(expectedMessageId);
         if (!isActive(expectedMessageId) || state.loadSequence !== loadId) return;
-
         if (getFloorScopeKey(expectedMessageId) !== scopeKey) return;
         renderContent(result, preserveView, scopeKey);
     };
@@ -160,7 +116,6 @@ function createVariableManagerPageInstance(container, options = {}) {
         if (added) {
             if (!isActive(added.result.messageId)) return;
             state.loadSequence += 1;
-            // The add operation already read the committed data back from the active source.
             renderContent(added.result, true, getFloorScopeKey(added.result.messageId), added.path);
             return;
         }
@@ -189,15 +144,7 @@ function createVariableManagerPageInstance(container, options = {}) {
         void loadAndRenderContent({ showLoading: false });
     };
 
-    const instance = {
-        mount,
-        refreshView,
-        dispose,
-        runtime,
-        lifecycle,
-        state,
-    };
-
+    const instance = { mount, refreshView, dispose, runtime, lifecycle, state };
     return instance;
 }
 
@@ -210,19 +157,10 @@ function waitForContainerConnection(container, runtime, isStillValid) {
     return new Promise((resolve) => {
         let frameCount = 0;
         const waitNextFrame = () => {
-            if (!isStillValid()) {
-                resolve(false);
-                return;
-            }
-            if (container.isConnected) {
-                resolve(true);
-                return;
-            }
+            if (!isStillValid()) return resolve(false);
+            if (container.isConnected) return resolve(true);
             frameCount += 1;
-            if (frameCount >= PAGE_CONNECT_WAIT_FRAMES) {
-                resolve(false);
-                return;
-            }
+            if (frameCount >= PAGE_CONNECT_WAIT_FRAMES) return resolve(false);
             runtime.requestAnimationFrame(waitNextFrame);
         };
         runtime.requestAnimationFrame(waitNextFrame);
@@ -231,106 +169,61 @@ function waitForContainerConnection(container, runtime, isStillValid) {
 
 function observePageDisconnectionAfterMount(container, runtime, dispose) {
     if (!(container instanceof HTMLElement) || !runtime || typeof dispose !== 'function') return;
-
-    const MAX_WAIT_FRAMES = 30;
-    let disposed = false;
-    let frameCount = 0;
-
-    const registerObserver = () => {
-        if (disposed || runtime.isDisposed?.()) return;
-        runtime.observeDisconnection(container, dispose, {
-            observerRoot: document.body,
-            childList: true,
-            subtree: true,
-        });
-    };
-
-    const waitForConnection = () => {
-        if (disposed || runtime.isDisposed?.()) return;
-        if (container.isConnected) {
-            registerObserver();
-            return;
-        }
-        frameCount += 1;
-        if (frameCount >= MAX_WAIT_FRAMES) {
-            dispose();
-            return;
-        }
-        runtime.requestAnimationFrame(waitForConnection);
-    };
-
-    runtime.registerCleanup(() => {
-        disposed = true;
+    let cancelled = false;
+    runtime.registerCleanup(() => { cancelled = true; });
+    const register = () => runtime.observeDisconnection(container, dispose, {
+        observerRoot: document.body,
+        childList: true,
+        subtree: true,
     });
-
-    if (container.isConnected) {
-        registerObserver();
-        return;
-    }
-
-    runtime.requestAnimationFrame(waitForConnection);
+    if (container.isConnected) return register();
+    void waitForContainerConnection(container, runtime, () => !cancelled && !runtime.isDisposed?.()).then((connected) => {
+        if (cancelled || runtime.isDisposed?.()) return;
+        if (connected) register();
+        else dispose();
+    });
 }
 
-/**
- * 渲染变量管理器页面
- * @param {HTMLElement} container 页面容器（phone-page）
- */
 export function renderVariableManager(container, options = {}) {
     if (!(container instanceof HTMLElement)) return;
-
-    disposeVariableManagerPageInstance(container);
+    container[PAGE_INSTANCE_KEY]?.dispose?.();
     const instance = createVariableManagerPageInstance(container, options);
-    setVariableManagerPageInstance(container, instance);
+    container[PAGE_INSTANCE_KEY] = instance;
     instance.mount();
 }
 
 function renderVariableStatus(container, status, messageId, message) {
     const contentEl = container.querySelector('.vm-content');
     if (!(contentEl instanceof HTMLElement)) return;
-
-    const safeMessage = String(message || '').trim() || resolveStatusMessage(status, messageId);
+    const fallback = messageId < 0
+        ? t("当前没有聊天消息")
+        : ({
+            loading: t("正在读取当前楼层变量…"),
+            unavailable: t("未检测到可用的变量接口"),
+            error: t("变量读取失败，请刷新重试"),
+        }[status] || t("当前楼层没有变量数据"));
+    const safeMessage = String(message || '').trim() || fallback;
     const statusClass = status === 'error' ? 'vm-state-error' : `vm-state-${status}`;
     contentEl.innerHTML = `<div class="vm-empty-state vm-state ${statusClass}">${escapeHtml(safeMessage)}</div>`;
 }
 
-function resolveStatusMessage(status, messageId) {
-    if (messageId < 0) return t("当前没有聊天消息");
-    if (status === 'loading') return t("正在读取当前楼层变量…");
-    if (status === 'unavailable') return t("未检测到可用的变量接口");
-    if (status === 'error') return t("变量读取失败，请刷新重试");
-    return t("当前楼层没有变量数据");
-}
-
-/**
- * 渲染变量内容区域
- */
 function renderVariableContent(container, result) {
     const contentEl = container.querySelector('.vm-content');
     if (!(contentEl instanceof HTMLElement)) return;
-
     const messageId = Number(result?.messageId);
     if (!Number.isFinite(messageId) || messageId < 0) {
-        renderVariableStatus(container, 'unavailable', -1, t("当前没有聊天消息"));
-        return;
+        return renderVariableStatus(container, 'unavailable', -1, t("当前没有聊天消息"));
     }
-
     if (result?.status === 'unavailable') {
-        renderVariableStatus(container, 'unavailable', messageId, t("未检测到 MVU / TavernHelper 变量接口"));
-        return;
+        return renderVariableStatus(container, 'unavailable', messageId, t("未检测到 MVU / TavernHelper 变量接口"));
     }
-
     if (result?.status === 'error') {
-        renderVariableStatus(container, 'error', messageId, t`变量读取失败：${result?.error?.message || t("请刷新重试")}`);
-        return;
+        return renderVariableStatus(container, 'error', messageId, t`变量读取失败：${result?.error?.message || t("请刷新重试")}`);
     }
-
     const data = result?.data;
-
     if (!data || Object.keys(data).length === 0) {
-        renderVariableStatus(container, 'empty', messageId, t("还没有变量。点右下角的＋添加第一个。"));
-        return;
+        return renderVariableStatus(container, 'empty', messageId, t("还没有变量。点右下角的＋添加第一个。"));
     }
-
     const groups = flattenToGroups(data, { isMvu: result?.isMvu === true });
     contentEl.innerHTML = renderGroupsHtml(groups);
 }
@@ -339,68 +232,43 @@ function bindBottomBarInsetSync(container, runtime) {
     if (!(container instanceof HTMLElement) || !runtime) return;
     const bar = container.querySelector('.vm-delete-bar');
     if (!bar) return;
-
     const syncInFrame = () => runtime.requestAnimationFrame(() => syncBottomBarInset(container));
     syncInFrame();
-
     if (typeof ResizeObserver === 'function') {
-        const resizeObserver = new ResizeObserver(syncInFrame);
-        resizeObserver.observe(bar);
-        runtime.registerCleanup(() => resizeObserver.disconnect());
+        const observer = new ResizeObserver(syncInFrame);
+        observer.observe(bar);
+        runtime.registerCleanup(() => observer.disconnect());
     }
-
     runtime.addEventListener(window, 'resize', syncInFrame);
 }
 
 function syncBottomBarInset(container) {
     const page = container.querySelector('.vm-page');
     if (!(page instanceof HTMLElement)) return;
-
-    const bar = page.querySelector('.vm-delete-bar');
-    const bottomBarHeight = bar?.offsetHeight || 0;
-
-    if (bottomBarHeight > 0) {
-        page.style.setProperty('--yuzi-variable-manager-bottom-bar-height', `${bottomBarHeight}px`);
-    } else {
-        page.style.removeProperty('--yuzi-variable-manager-bottom-bar-height');
-    }
+    const height = page.querySelector('.vm-delete-bar')?.offsetHeight || 0;
+    if (height > 0) page.style.setProperty('--yuzi-variable-manager-bottom-bar-height', `${height}px`);
+    else page.style.removeProperty('--yuzi-variable-manager-bottom-bar-height');
 }
 
 function updateFloorLabel(container, messageId) {
-    const floorLabel = container.querySelector('.vm-floor-label');
-    if (floorLabel) {
-        floorLabel.textContent = messageId >= 0 ? t`第${messageId}楼` : t("无数据");
-    }
+    const label = container.querySelector('.vm-floor-label');
+    if (label) label.textContent = messageId >= 0 ? t`第${messageId}楼` : t("无数据");
 }
 
 function updateMvuBadge(container, isMvu) {
-    const mvuBadge = container.querySelector('.vm-mvu-badge');
-    if (isMvu && !mvuBadge) {
+    const badge = container.querySelector('.vm-mvu-badge');
+    if (isMvu && !badge) {
         const titleEl = container.querySelector('.vm-nav-title');
         if (titleEl) {
-            const badge = document.createElement('span');
-            badge.className = 'vm-mvu-badge';
-            badge.textContent = 'MVU';
-            titleEl.appendChild(badge);
+            const el = document.createElement('span');
+            el.className = 'vm-mvu-badge';
+            el.textContent = 'MVU';
+            titleEl.appendChild(el);
         }
-    } else if (!isMvu && mvuBadge) {
-        mvuBadge.remove();
+    } else if (!isMvu && badge) {
+        badge.remove();
     }
 }
 
-/**
- * 变量管理器 app 图标定义
- */
-export const VARIABLE_MANAGER_APP = {
-    id: '__variable_manager__',
-    name: '变量',
-    route: 'variable-manager',
-    isSystemApp: true,
-};
-
-/**
- * 获取变量管理器图标 SVG
- */
-export function getVariableManagerIcon() {
-    return getTextIcon(t`变`, '#7C4DFF', '#536DFE');
-}
+export const VARIABLE_MANAGER_APP = { id: '__variable_manager__', name: '变量', route: 'variable-manager', isSystemApp: true };
+export function getVariableManagerIcon() { return getTextIcon(t`变`, '#7C4DFF', '#536DFE'); }

@@ -1,22 +1,27 @@
 flowchart TD
     subgraph ReadDispatch["表格读取与统一导航目录分流"]
-        ReadSnapshot["读取数据库表格快照"]
-        BuildCatalog["按序号构建统一导航目录"]
+        ReadSnapshot["物理表与兼容入口读取一次快照"]
+        BuildCatalog["按表名、顺序与行数建目录，不解析单元格"]
         RouteCheck{"允许尝试工坊预设？"}
         TryPreset{"命中有效内容预设？"}
         RenderPreset["渲染工坊内容预设"]
         CatalogKind{"目录判定展示类型"}
-        RenderTheater["渲染小剧场场景视图"]
-        RenderGeneric["渲染通用表格列表与详情"]
+        RenderTheater["复用本次目录中的场景与物理表键"]
+        BuiltinScene["内置页与配图共用显示快照，离页释放"]
+        TemplateScene["模板页或主表缺失提示"]
+        RenderGeneric["渲染通用表格列表与详情（展示与删除共用筛选规则）"]
         EditRawBridge["编辑原表直达通用表格"]
         CycleSwitch["同级跨表循环替换当前路由"]
-        CommitGuard["校验渲染令牌并同帧提交"]
+        CommitGuard{"提交帧的页面与渲染令牌仍有效？"}
+        CommitPage["挂载新页并释放旧页"]
+        CancelPage["释放候选页与待执行帧，恢复仍在查看的表"]
 
         ReadSnapshot --> BuildCatalog
         BuildCatalog --> RouteCheck
         RouteCheck -->|"物理表正常入口"| TryPreset
-        RouteCheck -->|"编辑原表或兼容入口"| CatalogKind
-        TryPreset -->|"命中"| RenderPreset
+        RouteCheck -->|"兼容入口"| CatalogKind
+        TryPreset -->|"命中，首屏复用目录"| RenderPreset
+        RenderPreset -->|"表更新时重读快照并重建导航"| RefreshPreset["向已挂载页面发布新状态"]
         TryPreset -->|"未命中或失败"| CatalogKind
         CatalogKind -->|"小剧场场景"| RenderTheater
         CatalogKind -->|"通用表格"| RenderGeneric
@@ -25,29 +30,41 @@ flowchart TD
         RenderTheater -->|"切上一张或下一张"| CycleSwitch
         RenderGeneric -->|"切上一张或下一张"| CycleSwitch
         RenderPreset --> CommitGuard
-        RenderTheater --> CommitGuard
+        RenderTheater -->|"内置页且主表可用"| BuiltinScene --> CommitGuard
+        BuiltinScene -->|"表更新"| RefreshScene["重读当前数据，更新显示快照与导航"]
+        BuiltinScene -->|"生图请求"| CheckImage["按最新表核对唯一标识与描述"]
+        RenderTheater -->|"模板页或主表缺失"| TemplateScene --> CommitGuard
         RenderGeneric --> CommitGuard
+        CommitGuard -->|"是"| CommitPage
+        CommitGuard -->|"否"| CancelPage
     end
 
     subgraph WriteQueue["行级写入排队与落库"]
-        MutationReq["发起行增改删或单元格更新"]
+        TheaterSelection["小剧场模板确认删除，提交场景与选择键"]
+        TheaterCheck{"用执行前的新快照核对行位置与标识，全部匹配？"}
+        TheaterPlan["逐表提交，附表优先，失败即停并报告剩余行"]
+        MutationReq["行与单元格操作、后台派生和词汇替换"]
         SerialQueue["进入全局串行写入队列"]
-        ValidityGuard{"页面与聊天仍有效？"}
+        ValidityGuard{"出队时调用方仍有效且后台写入未遇新一轮填表？"}
         CancelWrite["取消过期写入"]
         WriteKind{"写入操作类型"}
-        RowWrite["执行单行增改或单元格写入"]
-        SqlReady{"满足批量 SQL 删除条件？"}
+        RowWrite["执行单行增改删或单元格写入"]
+        SqlReady{"参数不超过 900 且能映射行主键并对账？"}
         SqlBatchDelete["执行批量 SQL 删除"]
         ChangesMatch{"影响行数等于请求数？"}
         ReconcileRowIds["按行主键对账确认结果"]
         LegacyLoopDelete["倒序逐行删除循环"]
         WaitSettlement["等待数据库提交落定与通知"]
 
+        TheaterSelection --> TheaterCheck
+        TheaterCheck -->|"否"| CancelWrite
+        TheaterCheck -->|"是"| TheaterPlan --> SerialQueue
         MutationReq --> SerialQueue
         SerialQueue --> ValidityGuard
         ValidityGuard -->|"已失效"| CancelWrite
         ValidityGuard -->|"有效"| WriteKind
-        WriteKind -->|"单行增改"| RowWrite
+        WriteKind -->|"单行操作"| RowWrite
+        WriteKind -->|"派生或替换"| BackgroundSql["执行本轮后台更新"] --> WaitSettlement
         WriteKind -->|"批量删除"| SqlReady
         SqlReady -->|"是"| SqlBatchDelete
         SqlReady -->|"否"| LegacyLoopDelete
@@ -60,24 +77,39 @@ flowchart TD
     end
 
     subgraph ReviewBypass["审核与宿主旁路展示"]
-        DbNotify["数据库发出表格更新通知"]
+        DbNotify["当前数据库回调分发表格更新"]
+        Replacement["按有效规则跟踪变化表，全局规则覆盖全部表"]
         DerivedTrigger["触发派生字段后台调度"]
+        ReviewFloor["新审核楼建立基准，同一楼的重复事件沿用当前会话"]
+        MergeReviewSnapshot["完整通知复制入审核，单表通知只复制变更表"]
         ReviewService["本楼表格更新审核服务"]
+        ReviewState["更新审核状态"]
         CheckChangedSnap{"变更表权威快照完整？"}
         HoldPending["保留待处理数据暂不发布"]
-        PublishReview["写入审核状态并发布结果通道"]
+        PublishReview["发布结果通道"]
+        RowIdentity["审核、列表、跳转与浮层共用行号列识别，缺少行号时按位置"]
         PhoneReviewJump["手机审核页跳转目标表或行"]
+        BottomRefresh["合并同一帧内的表格和审核通知"]
         BottomViz["底部可视化面板刷新与编辑"]
         OverlayCoord["全屏浮层调度弹幕与弹窗"]
 
         DbNotify --> DerivedTrigger
-        DbNotify --> ReviewService
-        DbNotify --> BottomViz
-        ReviewService --> CheckChangedSnap
+        DbNotify --> Replacement
+        Replacement -->|"合并变更后按表更新"| SerialQueue
+        DerivedTrigger -->|"有待回填字段"| SerialQueue
+        DbNotify --> MergeReviewSnapshot --> ReviewService
+        RowIdentity -.-> ReviewService
+        RowIdentity -.-> RenderGeneric
+        RowIdentity -.-> PhoneReviewJump
+        RowIdentity -.-> OverlayCoord
+        ReviewFloor --> ReviewService
+        DbNotify --> BottomRefresh --> BottomViz
+        ReviewService --> ReviewState
+        ReviewState --> CheckChangedSnap
         CheckChangedSnap -->|"不完整"| HoldPending
         CheckChangedSnap -->|"完整"| PublishReview
-        PublishReview --> PhoneReviewJump
-        PublishReview --> BottomViz
+        ReviewState --> PhoneReviewJump
+        ReviewState --> BottomRefresh
         PublishReview --> OverlayCoord
     end
 

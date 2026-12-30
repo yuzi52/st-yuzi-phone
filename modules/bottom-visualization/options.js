@@ -16,12 +16,12 @@ export function createBottomOptions(scope, root) {
     }
     scope.registerCleanup(clear);
     return {
-        update(raw, enabled) {
+        update(raw, enabled, sheetKeys) {
             if (scope.isDisposed()) return;
             if (!enabled || isManagedTauriTavernChatSurface()) { clear(); return; }
             const latest = getInlineMessageTarget();
             if (!latest || sameMessage(latest, blocked)) { clear(); return; }
-            const texts = getOptionTexts(raw);
+            const texts = getOptionTexts(raw, sheetKeys);
             if (!texts.length) { clear(); return; }
             if (!node) {
                 node = document.createElement('section'); node.className = 'yuzi-bottom-options';

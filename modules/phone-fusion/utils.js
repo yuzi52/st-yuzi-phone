@@ -1,18 +1,16 @@
 import { t } from '../i18n/index.js';
+import { isRecord } from '../utils/value-coercion.js';
+
 export function extractSheets(template) {
-    if (!template || typeof template !== 'object') return [];
+    if (!isRecord(template)) return [];
     return Object.keys(template)
-        .filter(k => k.startsWith('sheet_'))
-        .map(k => ({
-            key: k,
-            name: template[k]?.name || k,
-            cols: Array.isArray(template[k]?.content?.[0]) ? template[k].content[0].length : 0,
+        .filter(key => key.startsWith('sheet_'))
+        .map(key => ({
+            key,
+            name: template[key]?.name || key,
+            cols: Array.isArray(template[key]?.content?.[0]) ? template[key].content[0].length : 0,
         }))
-        .sort((a, b) => {
-            const ao = template[a.key]?.orderNo ?? Infinity;
-            const bo = template[b.key]?.orderNo ?? Infinity;
-            return ao - bo;
-        });
+        .sort((a, b) => (template[a.key]?.orderNo ?? Infinity) - (template[b.key]?.orderNo ?? Infinity));
 }
 
 export function pickJsonFile(callback, onError, runtime = null) {
@@ -33,21 +31,15 @@ export function pickJsonFile(callback, onError, runtime = null) {
         : (...args) => window.setTimeout(...args);
 
     const cleanupInput = () => {
-        if (input.parentNode) {
-            input.remove();
-        }
+        if (input.parentNode) input.remove();
     };
     runtime?.registerCleanup?.(cleanupInput);
 
-    const handleWindowFocus = () => {
+    addListener(window, 'focus', () => {
         setManagedTimeout(() => {
-            if (!input.files?.length) {
-                cleanupInput();
-            }
+            if (!input.files?.length) cleanupInput();
         }, 300);
-    };
-
-    addListener(window, 'focus', handleWindowFocus, { once: true });
+    }, { once: true });
 
     addListener(input, 'change', () => {
         const file = input.files?.[0];
@@ -55,25 +47,20 @@ export function pickJsonFile(callback, onError, runtime = null) {
             cleanupInput();
             return;
         }
-
         const reader = new FileReader();
         reader.onload = () => {
             try {
-                const text = typeof reader.result === 'string' ? reader.result : '';
-                const obj = JSON.parse(text);
-                callback(obj, file.name);
+                callback(JSON.parse(typeof reader.result === 'string' ? reader.result : ''), file.name);
             } catch (error) {
                 onError?.(t`模板文件解析失败：${file.name}`, error);
             } finally {
                 cleanupInput();
             }
         };
-
         reader.onerror = () => {
             onError?.(t`模板文件读取失败：${file.name}`, reader.error || null);
             cleanupInput();
         };
-
         reader.readAsText(file);
     }, { once: true });
 

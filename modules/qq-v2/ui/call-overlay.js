@@ -16,24 +16,11 @@ import {
     patchConversationPresence,
 } from './client-store.js';
 import { recordActiveOnlineTouch } from './pacing-engine.js';
-import { mountPlatformTemporaryOverlay } from './platform-chat-core.js';
+import { asText } from '../../utils/value-coercion.js';
+import { el, mountPlatformTemporaryOverlay } from './platform-shell-kit.js';
 
 let closeActiveTranscriptModal = null;
 let activeCallDispose = null;
-
-function el(tag, className = '', attrs = {}) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [k, v] of Object.entries(attrs)) {
-        if (v !== undefined && v !== null) node.setAttribute(k, String(v));
-    }
-    return node;
-}
-
-function asText(v, max = 0) {
-    const s = String(v ?? '').trim();
-    return max > 0 ? s.slice(0, max) : s;
-}
 
 export function formatCallDuration(sec = 0) {
     const total = Math.max(0, Math.trunc(Number(sec) || 0));
@@ -53,9 +40,9 @@ export function parseCallBubbleMessage(content = '') {
     return { mode, label: match[1], detail, callId, isMissed };
 }
 
-function nowClock() {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+function storyClock(storyTime) {
+    const match = /(?:^|[T\s])([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?:$|\s)/u.exec(asText(storyTime));
+    return match ? `${match[1].padStart(2, '0')}:${match[2]}` : '';
 }
 
 const PLATFORM_CALL_THEME = Object.freeze({
@@ -159,7 +146,8 @@ export function openCallTranscriptModal({ hostEl, scopeId, callId, fallbackLabel
         record.transcript.forEach((line) => {
             const item = el('div', `yuzi-ux-transcript-item${line.isSelf ? ' is-self' : ''}`);
             const who = el('div', 'yuzi-ux-transcript-who');
-            who.textContent = `${line.isSelf ? '我' : line.sender} · ${line.time || ''}`;
+            const time = storyClock(record.storyTime) || (line.time?.startsWith('+') ? line.time : '');
+            who.textContent = [line.isSelf ? '我' : line.sender, time].filter(Boolean).join(' · ');
             const txt = el('div', 'yuzi-ux-transcript-txt');
             txt.textContent = line.text;
             item.append(who, txt);
@@ -335,7 +323,7 @@ export function launchVoiceVideoCall({
     activeCallDispose = dispose;
 
     const appendSubtitle = (sender, text, isSelf = false) => {
-        const time = nowClock();
+        const time = storyClock(storyTime) || `+${formatCallDuration(elapsedSec)}`;
         transcript.push({ sender, isSelf, text, time });
         const row = el('div', `yuzi-ux-call-line${isSelf ? ' is-self' : ''}`);
         const who = el('span', 'yuzi-ux-call-line-who');
@@ -434,7 +422,7 @@ export function launchVoiceVideoCall({
                 facade,
                 conversationId: conversation.conversationId,
                 mode,
-                transcript,
+                transcript: transcript.slice(0, -1),
                 userLine: line,
                 cameraOn,
             });

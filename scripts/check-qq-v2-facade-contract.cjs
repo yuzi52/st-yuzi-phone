@@ -52,7 +52,10 @@ async function main() {
         },
         async listConversations(input) {
             calls.push(['listConversations', input]);
-            return [privateConversation, groupConversation];
+            // 旧运行时只认识 scopeId，会一并返回陪聊。
+            return [privateConversation, groupConversation, {
+                ...privateConversation, conversationId: 'companion', assistantCharacterId: 'assistant-1',
+            }];
         },
         async getConversation(input) {
             calls.push(['getConversation', input]);
@@ -107,7 +110,7 @@ async function main() {
         async getRequestState(input) { calls.push(['getRequestState', input]); return { phase: 'idle' }; },
         async getUnreadState(input) {
             calls.push(['getUnreadState', input]);
-            return { total: 11, byConversationId: { 'private-1': 2, 'group-1': 9 } };
+            return { total: 18, byConversationId: { 'private-1': 2, 'group-1': 9, removed: 7 } };
         },
         async getProactiveState(input) {
             calls.push(['getProactiveState', input]);
@@ -233,7 +236,7 @@ async function main() {
 
     calls.length = 0;
     const conversations = await facade.query.conversations();
-    assert.deepEqual(calls, [['listConversations', { scopeId: 'scope-alpha' }]]);
+    assert.deepEqual(calls, [['listConversations', { scopeId: 'scope-alpha', assistant: false }]]);
     assert.deepEqual(conversations.conversations.map((conversation) => ({
         conversationId: conversation.conversationId,
         kind: conversation.kind,
@@ -242,6 +245,13 @@ async function main() {
         { conversationId: 'private-1', kind: 'private', title: 'Ali' },
         { conversationId: 'group-1', kind: 'group', title: 'Hidden group' },
     ]);
+    const companions = await facade.query.assistantConversations();
+    assert.deepEqual(companions.conversations.map(c => c.conversationId), ['companion']);
+    assert.equal(companions.conversations[0].assistantCharacterId, 'assistant-1');
+    const noScope = createQQV2Facade({ runtime: { ...runtime, getSnapshot: () => ({ context: {} }) } });
+    assert.deepEqual(await noScope.query.assistantConversations(), {
+        ok: false, status: 'unavailable', reason: 'capability-unavailable', capability: 'currentScope',
+    });
 
     const privateProfile = await facade.query.conversation({ conversationId: 'private-1' });
     assert.equal(privateProfile.conversation.signature, 'Hello there');
@@ -273,10 +283,13 @@ async function main() {
         status: 'ready',
         unread: { total: 11, display: '11', byConversationId: { 'private-1': 2, 'group-1': 9 } },
     });
-    assert.deepEqual(calls, [
-        ['getUnreadState', { scopeId: 'scope-alpha' }],
-        ['listConversations', { scopeId: 'scope-alpha' }],
-    ]);
+    assert.deepEqual(calls.map(([method, input]) => [method, input.scopeId]), [
+        ['getUnreadState', 'scope-alpha'],
+        ['listConversations', 'scope-alpha'],
+    ], '旧运行时缺平台信息时只补查当前聊天，排除已删除会话');
+    const withPlatforms = (await facade.query.unread({ includePlatforms: true })).unread;
+    assert.deepEqual(withPlatforms.platformById, { 'private-1': 'qq', 'group-1': 'qq' });
+    assert.ok(Object.isFrozen(withPlatforms.platformById));
 
     calls.length = 0;
     assert.deepEqual(await facade.query.proactiveState(), {

@@ -1,92 +1,31 @@
 import { getSheetKeys } from '../phone-core/data-api.js';
-import {
-    getTheaterSceneDefinition,
-    getTheaterSceneDefinitions,
-} from './config.js';
-import {
-    buildTheaterTableIndex,
-    getCellByHeader,
-    mapTheaterRows,
-    normalizeText,
-    resolveRowIdentity,
-    splitSemicolonText,
-} from './core/table-index.js';
-import {
-    buildTheaterDeleteKey,
-    parseTheaterDeleteKey,
-} from './core/delete-key.js';
+import { getTheaterSceneDefinition, THEATER_SCENE_DEFINITIONS } from './config.js';
+import { buildTheaterTableIndex, getCellByHeader, mapTheaterRows, normalizeText, resolveRowIdentity, splitSemicolonText } from './core/table-index.js';
+import { buildTheaterDeleteKey, parseTheaterDeleteKey } from './core/delete-key.js';
 
 export {
-    buildTheaterTableIndex,
-    getCellByHeader,
-    mapTheaterRows,
-    normalizeText,
-    resolveRowIdentity,
-    splitSemicolonText,
+    buildTheaterTableIndex, getCellByHeader, mapTheaterRows, normalizeText, resolveRowIdentity, splitSemicolonText,
 } from './core/table-index.js';
+export { buildTheaterDeleteKey, parseTheaterDeleteKey } from './core/delete-key.js';
 
-export {
-    buildTheaterDeleteKey,
-    parseTheaterDeleteKey,
-} from './core/delete-key.js';
+const SCENE_HELPERS = Object.freeze({
+    buildTheaterDeleteKey, getCellByHeader, mapTheaterRows, normalizeText, parseTheaterDeleteKey, resolveRowIdentity, splitSemicolonText,
+});
 
 export function resolveTheaterSceneTables(rawData, sceneDefinition, options = {}) {
     const index = options.index || buildTheaterTableIndex(rawData);
     const scene = sceneDefinition || null;
     if (!scene) {
-        return {
-            available: false,
-            missingPrimary: true,
-            index,
-            scene: null,
-            tables: {},
-            primaryTable: null,
-            childSheetKeys: [],
-            rowCount: 0,
-        };
+        return { available: false, missingPrimary: true, index, scene: null, tables: {}, primaryTable: null, childSheetKeys: [], rowCount: 0 };
     }
-
-    const tables = {};
-    Object.entries(scene.tableNames || scene.tables || {}).forEach(([role, tableName]) => {
-        tables[role] = index.tableByName.get(normalizeText(tableName)) || null;
-    });
-
+    const tables = Object.fromEntries(
+        Object.entries(scene.tableNames || scene.tables || {}).map(([role, name]) => [role, index.tableByName.get(normalizeText(name)) || null]),
+    );
     const primaryTableName = normalizeText(scene.primaryTableName || tables[scene.primaryTableRole]?.tableName);
     const primaryTable = primaryTableName ? index.tableByName.get(primaryTableName) || null : null;
-    const childSheetKeys = (scene.childTableNames || [])
-        .map(tableName => index.tableByName.get(normalizeText(tableName))?.sheetKey || '')
-        .filter(Boolean);
+    const childSheetKeys = (scene.childTableNames || []).map(name => index.tableByName.get(normalizeText(name))?.sheetKey || '').filter(Boolean);
     const rowCount = Object.values(tables).reduce((sum, table) => sum + (table?.rowCount || 0), 0);
-
-    return {
-        available: !!primaryTable,
-        missingPrimary: !primaryTable,
-        index,
-        scene,
-        tables,
-        primaryTable,
-        childSheetKeys,
-        rowCount,
-    };
-}
-
-function buildAvailableSceneProjection(resolved) {
-    return Object.freeze({
-        ...resolved.scene,
-        primarySheetKey: resolved.primaryTable?.sheetKey || '',
-        rowCount: resolved.rowCount,
-        childSheetKeys: Object.freeze([...resolved.childSheetKeys]),
-    });
-}
-
-function buildSceneSheetProjection(scene, resolved, table) {
-    return Object.freeze({
-        ...scene,
-        sourceTableName: table.tableName,
-        sourceSheetKey: table.sheetKey,
-        rowCount: resolved.rowCount,
-        childSheetKeys: Object.freeze([...resolved.childSheetKeys]),
-    });
+    return { available: !!primaryTable, missingPrimary: !primaryTable, index, scene, tables, primaryTable, childSheetKeys, rowCount };
 }
 
 export function buildTheaterSceneCatalog(rawData) {
@@ -95,42 +34,34 @@ export function buildTheaterSceneCatalog(rawData) {
     const groupedTheaterSheetKeys = new Set();
     const sceneBySheetKey = new Map();
 
-    getTheaterSceneDefinitions().forEach((scene) => {
+    for (const scene of THEATER_SCENE_DEFINITIONS) {
         const resolved = resolveTheaterSceneTables(rawData, scene, { index });
-        if (!resolved.available) return;
-
-        availableScenes.push(buildAvailableSceneProjection(resolved));
+        if (!resolved.available) continue;
+        const childSheetKeys = Object.freeze([...resolved.childSheetKeys]);
+        availableScenes.push(Object.freeze({
+            ...resolved.scene, primarySheetKey: resolved.primaryTable?.sheetKey || '', rowCount: resolved.rowCount, childSheetKeys,
+        }));
         resolved.childSheetKeys.forEach(sheetKey => groupedTheaterSheetKeys.add(sheetKey));
         Object.values(resolved.tables).forEach((table) => {
             if (!table?.sheetKey) return;
-            sceneBySheetKey.set(table.sheetKey, buildSceneSheetProjection(scene, resolved, table));
+            sceneBySheetKey.set(table.sheetKey, Object.freeze({
+                ...scene, sourceTableName: table.tableName, sourceSheetKey: table.sheetKey, rowCount: resolved.rowCount, childSheetKeys,
+            }));
         });
-    });
+    }
 
-    return Object.freeze({
-        index,
-        availableScenes: Object.freeze(availableScenes),
-        groupedTheaterSheetKeys,
-        sceneBySheetKey,
-    });
+    return Object.freeze({ index, availableScenes: Object.freeze(availableScenes), groupedTheaterSheetKeys, sceneBySheetKey });
 }
 
 export function resolveTheaterNavigationSheetKey(rawData, viewModel, requestedSheetKey) {
-    const tables = viewModel?.tables && typeof viewModel.tables === 'object'
-        ? viewModel.tables
-        : {};
-    const sceneSheetKeys = new Set(Object.values(tables)
-        .map(table => normalizeText(table?.sheetKey))
-        .filter(Boolean));
+    const { scene, tables = {} } = viewModel || {};
+    const sceneSheetKeys = new Set(scene?.childSheetKeys || Object.values(tables).map(t => normalizeText(t?.sheetKey)).filter(Boolean));
     const requested = normalizeText(requestedSheetKey);
     if (requested && sceneSheetKeys.has(requested)) return requested;
-
-    const primaryRole = normalizeText(viewModel?.scene?.primaryTableRole);
-    const primarySheetKey = normalizeText(tables[primaryRole]?.sheetKey);
+    const primarySheetKey = normalizeText(scene?.primarySheetKey || tables[scene?.primaryTableRole]?.sheetKey);
     if (primarySheetKey && sceneSheetKeys.has(primarySheetKey)) return primarySheetKey;
-
-    return getSheetKeys(rawData)
-        .find(sheetKey => sceneSheetKeys.has(normalizeText(sheetKey))) || '';
+    if (!sceneSheetKeys.size) return '';
+    return getSheetKeys(rawData).find(sheetKey => sceneSheetKeys.has(normalizeText(sheetKey))) || '';
 }
 
 export function getAvailableTheaterScenes(rawData) {
@@ -142,14 +73,11 @@ export function getGroupedTheaterSheetKeys(rawData) {
 }
 
 export function resolveTheaterSceneBySheetKey(rawData, sheetKey) {
-    return buildTheaterSceneCatalog(rawData)
-        .sceneBySheetKey
-        .get(normalizeText(sheetKey)) || null;
+    return buildTheaterSceneCatalog(rawData).sceneBySheetKey.get(normalizeText(sheetKey)) || null;
 }
 
 function buildEditableTableEntries(scene, tables = {}) {
-    const editableTables = Array.isArray(scene?.editableTables) ? scene.editableTables : [];
-    return editableTables.map((entry) => {
+    return (Array.isArray(scene?.editableTables) ? scene.editableTables : []).map((entry) => {
         const role = normalizeText(entry?.role);
         const table = role ? tables[role] || null : null;
         const tableName = normalizeText(table?.tableName || scene?.tables?.[role]);
@@ -165,49 +93,31 @@ function buildEditableTableEntries(scene, tables = {}) {
     });
 }
 
-export function buildTheaterSceneViewModel(rawData, sceneId) {
+export function buildTheaterSceneViewModel(rawData, sceneId, sheetKeys) {
     const scene = getTheaterSceneDefinition(sceneId);
     const index = buildTheaterTableIndex(rawData, {
+        sheetKeys,
         rowTableNames: new Set(Object.values(scene?.tableNames || scene?.tables || {}).map(normalizeText)),
     });
     const resolved = resolveTheaterSceneTables(rawData, scene, { index });
+    const tables = resolved.tables || {};
+    const base = {
+        scene,
+        title: scene?.title || '小剧场',
+        subtitle: scene?.subtitle || '',
+        emptyText: scene?.emptyText || '暂无内容',
+        editableTables: buildEditableTableEntries(scene, tables),
+        tables,
+    };
     if (!scene || !resolved.available) {
-        return {
-            available: false,
-            scene,
-            title: scene?.title || '小剧场',
-            subtitle: scene?.subtitle || '',
-            emptyText: scene?.emptyText || '暂无内容',
-            rowCount: 0,
-            childSheetKeys: [],
-            editableTables: buildEditableTableEntries(scene, resolved.tables || {}),
-            tables: resolved.tables || {},
-            content: {},
-        };
+        return { available: false, ...base, rowCount: 0, childSheetKeys: [], content: {} };
     }
-
-    const helpers = Object.freeze({
-        buildTheaterDeleteKey,
-        getCellByHeader,
-        mapTheaterRows,
-        normalizeText,
-        parseTheaterDeleteKey,
-        resolveRowIdentity,
-        splitSemicolonText,
-    });
-
-    const content = scene.buildViewModel(resolved, helpers) || {};
-
+    const helpers = SCENE_HELPERS;
     return {
         available: true,
-        scene,
-        title: scene.title,
-        subtitle: scene.subtitle,
-        emptyText: scene.emptyText,
+        ...base,
         rowCount: resolved.rowCount,
         childSheetKeys: [...resolved.childSheetKeys],
-        editableTables: buildEditableTableEntries(scene, resolved.tables),
-        tables: resolved.tables,
-        content,
+        content: scene.buildViewModel(resolved, helpers) || {},
     };
 }

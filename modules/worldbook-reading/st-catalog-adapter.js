@@ -1,8 +1,14 @@
 import {
     getCurrentCharacterWorldbooks,
+    getCurrentChatWorldbook,
+    getWorldbookNames,
     getWorldbook,
 } from '../integration/tavern-helper-bridge.js';
-import { onWorldInfoUpdated } from '../integration/event-bridge.js';
+import { onChatChanged, onWorldInfoUpdated } from '../integration/event-bridge.js';
+import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
+import { resolveChatScope } from '../integration/chat-identity.js';
+import { t } from '../i18n/index.js';
+import { normalizeReadingSource, resolveReadingBooks, uniqueBookNames } from './sources.js';
 import {
     getPhoneSettings,
     normalizeWorldbookReadingSelectionSettings,
@@ -11,53 +17,59 @@ import {
 } from '../settings.js';
 import { createWorldbookReadingCatalog } from './catalog.js';
 
-function characterWorldbookRefs(binding) {
-    const refs = [];
-    const seen = new Set();
-    const append = (name, sourceRole) => {
-        const safeName = String(name ?? '').trim();
-        if (!safeName || seen.has(safeName)) return;
-        seen.add(safeName);
-        refs.push(Object.freeze({ name: safeName, sourceRole }));
-    };
-
-    append(binding?.primary, 'primary');
-    for (const name of Array.isArray(binding?.additional) ? binding.additional : []) {
-        append(name, 'additional');
-    }
-    return refs;
-}
-
 export function createSillyTavernWorldbookReadingCatalog(overrides = {}) {
     const deps = {
         getCurrentCharacterWorldbooks,
+        getCurrentChatWorldbook,
+        getWorldbookNames,
+        getContext: getFreshSillyTavernContext,
         getWorldbook,
         getPhoneSettings,
         savePhoneSetting,
+        onChatChanged,
         onWorldInfoUpdated,
         ...overrides,
     };
 
+    const currentChatKey = (expected, session) => {
+        const chatKey = resolveChatScope(deps.getContext())?.scopeId || '';
+        if ((expected !== undefined && chatKey !== expected) || session?.isCurrent?.() === false
+            || (session?.scopeId && session.scopeId !== chatKey.slice(0, 512))) {
+            throw new Error(t('聊天已切换，请重新选择世界书'));
+        }
+        return chatKey;
+    };
     return createWorldbookReadingCatalog({
         source: {
             async load(request = {}) {
-                const binding = await deps.getCurrentCharacterWorldbooks({
-                    strict: true,
-                    silent: true,
-                    request,
-                });
-                const refs = characterWorldbookRefs(binding);
-                return Promise.all(refs.map(async (ref) => ({
-                    ...ref,
-                    entries: await deps.getWorldbook(ref.name, {
-                        strict: true,
-                        silent: true,
-                        request,
-                    }),
-                })));
+                const chatKey = currentChatKey(undefined, request.scopeSession);
+                const readingSource = normalizeReadingSource(deps.getPhoneSettings()?.worldbookReadingSources?.[chatKey]);
+                const options = { strict: true, silent: true, request };
+                const result = await resolveReadingBooks(readingSource, deps, options);
+                currentChatKey(chatKey, request.scopeSession);
+                return { chatKey, readingSource, ...result };
+            },
+            async listBookNames() {
+                return uniqueBookNames(await deps.getWorldbookNames({ strict: true, silent: true }));
+            },
+            setSource(chatKey, choice) {
+                if (!chatKey) throw new Error(t('请先打开一个酒馆聊天'));
+                currentChatKey(chatKey);
+                const sources = { ...deps.getPhoneSettings()?.worldbookReadingSources };
+                const next = normalizeReadingSource(choice);
+                if (next.mode !== choice?.mode) throw new Error(t('请至少选择一本世界书'));
+                if (next.mode === 'character') delete sources[chatKey];
+                else sources[chatKey] = next;
+                if (!deps.savePhoneSetting('worldbookReadingSources', sources)) {
+                    throw new Error(t('保存世界书读取来源失败'));
+                }
             },
             async subscribe(listener) {
-                return deps.onWorldInfoUpdated(listener);
+                const [offBooks, offChat] = await Promise.all([
+                    deps.onWorldInfoUpdated(listener),
+                    deps.onChatChanged(() => listener({ chatChanged: true })),
+                ]);
+                return () => { offBooks?.(); offChat?.(); };
             },
         },
         preferences: {

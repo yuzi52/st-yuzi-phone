@@ -80,7 +80,7 @@ export function createTableUpdateReviewSession(options = {}) {
         if (!hasPreAiSnapshot
             && sessionState.sessionId === nextSessionId
             && sessionState.baselineSnapshot) {
-            sessionState = { ...sessionState, receivingOpen: true, lastReason: reason };
+            sessionState = { ...sessionState, lastReason: reason };
             return cloneSessionState(sessionState);
         }
         const baselineSnapshot = hasPreAiSnapshot

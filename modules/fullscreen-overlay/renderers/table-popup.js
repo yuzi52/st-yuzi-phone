@@ -1,34 +1,25 @@
 import { t } from '../../i18n/index.js';
 import { createTablePopupCard } from './table-popup-card.js';
+import { FULLSCREEN_OVERLAY_DEFAULTS, TABLE_POPUP_MODEL_ID } from '../settings.js';
 import {
-    FULLSCREEN_OVERLAY_DEFAULTS,
-    TABLE_POPUP_MODEL_ID,
-    normalizeFullscreenOverlaySettings,
-} from '../settings.js';
+    FULLSCREEN_SAFE_BOTTOM_PERCENT,
+    SAFE_TOP_PERCENT,
+    createRendererController,
+    normalizeModelRuntimeSettings,
+    readViewport,
+    setCssVars,
+    toUnitRandom,
+} from './renderer-kit.js';
 
 export const TABLE_POPUP_RENDERER_ID = TABLE_POPUP_MODEL_ID;
-export const DEFAULT_TABLE_POPUP_RUNTIME_SETTINGS =
-    FULLSCREEN_OVERLAY_DEFAULTS.models[TABLE_POPUP_MODEL_ID];
+export const DEFAULT_TABLE_POPUP_RUNTIME_SETTINGS = FULLSCREEN_OVERLAY_DEFAULTS.models[TABLE_POPUP_MODEL_ID];
 
 const SAFE_MARGIN_PX = 12;
-const SAFE_TOP_PERCENT = 8;
-const FULLSCREEN_SAFE_BOTTOM_PERCENT = 92;
 const POSITION_ATTEMPTS = 8;
 const ENTRY_HANDOFF_MS = 180;
 
 export function normalizeTablePopupRuntimeSettings(value = {}) {
-    const hasModelEnvelope = Boolean(
-        value
-        && typeof value === 'object'
-        && !Array.isArray(value)
-        && value.models,
-    );
-    const overlaySettings = normalizeFullscreenOverlaySettings({
-        models: {
-            [TABLE_POPUP_MODEL_ID]: hasModelEnvelope ? value.models[TABLE_POPUP_MODEL_ID] : value,
-        },
-    });
-    return overlaySettings.models[TABLE_POPUP_MODEL_ID];
+    return normalizeModelRuntimeSettings(TABLE_POPUP_MODEL_ID, value);
 }
 
 function normalizeItems(batch) {
@@ -42,158 +33,32 @@ function normalizeItems(batch) {
                 senderName: String(source.senderName || '').trim(),
                 avatarAssetId: String(source.avatarAssetId || '').trim(),
                 text: String(source.text || '').trim(),
-                cells: (Array.isArray(source.cells) ? source.cells : [])
-                    .map((cell, index) => ({
-                        label: String(cell?.label ?? '').trim() || t`字段 ${index + 1}`,
-                        value: String(cell?.value ?? ''),
-                    })),
+                cells: (Array.isArray(source.cells) ? source.cells : []).map((cell, index) => ({
+                    label: String(cell?.label ?? '').trim() || t`字段 ${index + 1}`,
+                    value: String(cell?.value ?? ''),
+                })),
             };
         })
-        .filter(item => (
-            item.kind === 'message-notification'
-                ? Boolean(item.text)
-                : item.cells.length > 0
-        ));
-}
-
-function toUnitRandom(random) {
-    const value = Number(random());
-    return Number.isFinite(value)
-        ? Math.max(0, Math.min(1 - Number.EPSILON, value))
-        : 0;
+        .filter(item => (item.kind === 'message-notification' ? Boolean(item.text) : item.cells.length > 0));
 }
 
 function overlaps(left, right) {
-    return !(
-        left.right <= right.left
-        || left.left >= right.right
-        || left.bottom <= right.top
-        || left.top >= right.bottom
-    );
+    return !(left.right <= right.left || left.left >= right.right || left.bottom <= right.top || left.top >= right.bottom);
+}
+
+function releaseSilently(releaseFn) {
+    if (!releaseFn) return;
+    try { Promise.resolve(releaseFn()).catch(() => {}); } catch {}
 }
 
 export function createTablePopupRenderer(options = {}) {
-    const layerRuntime = options.layerRuntime;
-    const getSettings = options.getSettings;
-    if (!layerRuntime || typeof layerRuntime.mount !== 'function') {
-        throw new TypeError('createTablePopupRenderer requires layerRuntime');
-    }
-    if (typeof getSettings !== 'function') {
-        throw new TypeError('createTablePopupRenderer requires getSettings');
-    }
-
+    const ctrl = createRendererController(options, 'createTablePopupRenderer');
     const documentRef = options.documentRef || globalThis.document;
-    const setTimeoutFn = options.setTimeoutFn || globalThis.setTimeout;
-    const clearTimeoutFn = options.clearTimeoutFn || globalThis.clearTimeout;
-    const nowFn = options.nowFn || Date.now;
     const random = options.random || Math.random;
-    const acquireMediaRender = typeof options.acquireMediaRender === 'function'
-        ? options.acquireMediaRender
-        : null;
-    const onNotificationClick = typeof options.onNotificationClick === 'function'
-        ? options.onNotificationClick
-        : null;
+    const acquireMediaRender = typeof options.acquireMediaRender === 'function' ? options.acquireMediaRender : null;
+    const onNotificationClick = typeof options.onNotificationClick === 'function' ? options.onNotificationClick : null;
     const onError = typeof options.onError === 'function' ? options.onError : () => {};
     const activeRecords = new Set();
-    const managedTimers = new Set();
-    const stateWaiters = new Set();
-    let generation = 0;
-    let paused = false;
-    let disposed = false;
-
-    const getLayer = () => layerRuntime.getElement?.() || layerRuntime.mount();
-
-    const notifyStateChange = () => {
-        for (const resolve of [...stateWaiters]) {
-            stateWaiters.delete(resolve);
-            resolve(true);
-        }
-    };
-
-    const createManagedTimer = (callback, delayMs, onCancel = null) => {
-        const timer = {
-            id: null,
-            remainingMs: Math.max(0, Number(delayMs) || 0),
-            startedAt: 0,
-            cancelled: false,
-            schedule() {
-                if (timer.cancelled || paused || disposed || timer.id !== null) return;
-                timer.startedAt = nowFn();
-                timer.id = setTimeoutFn(() => {
-                    timer.id = null;
-                    managedTimers.delete(timer);
-                    if (!timer.cancelled) callback();
-                }, timer.remainingMs);
-            },
-            pause() {
-                if (timer.id === null) return;
-                clearTimeoutFn(timer.id);
-                timer.id = null;
-                timer.remainingMs = Math.max(0, timer.remainingMs - (nowFn() - timer.startedAt));
-            },
-            cancel() {
-                if (timer.cancelled) return;
-                timer.cancelled = true;
-                if (timer.id !== null) clearTimeoutFn(timer.id);
-                timer.id = null;
-                managedTimers.delete(timer);
-                onCancel?.();
-            },
-        };
-        managedTimers.add(timer);
-        timer.schedule();
-        return timer;
-    };
-
-    const waitForDelay = (delayMs, signal, playGeneration) => new Promise((resolve) => {
-        if (disposed || generation !== playGeneration || signal?.aborted) {
-            resolve(false);
-            return;
-        }
-        let settled = false;
-        const finish = (value) => {
-            if (settled) return;
-            settled = true;
-            signal?.removeEventListener?.('abort', abort);
-            resolve(value);
-        };
-        const abort = () => {
-            timer.cancel();
-            finish(false);
-        };
-        const timer = createManagedTimer(
-            () => finish(true),
-            delayMs,
-            () => finish(false),
-        );
-        signal?.addEventListener?.('abort', abort, { once: true });
-    });
-
-    const waitForStateChange = (signal, playGeneration) => new Promise((resolve) => {
-        if (disposed || generation !== playGeneration || signal?.aborted) {
-            resolve(false);
-            return;
-        }
-        const finish = (value) => {
-            stateWaiters.delete(wake);
-            signal?.removeEventListener?.('abort', abort);
-            resolve(value);
-        };
-        const wake = () => finish(true);
-        const abort = () => finish(false);
-        stateWaiters.add(wake);
-        signal?.addEventListener?.('abort', abort, { once: true });
-    });
-
-    const readViewport = () => {
-        const view = documentRef?.defaultView || globalThis;
-        return {
-            width: Math.max(1, Number(view?.visualViewport?.width ?? view?.innerWidth) || 390),
-            height: Math.max(1, Number(view?.visualViewport?.height ?? view?.innerHeight) || 844),
-        };
-    };
-
-    const createCard = (item, settings, viewport) => createTablePopupCard(documentRef, item, settings, viewport);
 
     const findPlacement = (width, height, settings, viewport) => {
         const safeWidth = Math.max(1, viewport.width - (SAFE_MARGIN_PX * 2));
@@ -204,51 +69,22 @@ export function createTablePopupRenderer(options = {}) {
         const maxLeft = Math.max(SAFE_MARGIN_PX, viewport.width - renderedWidth - SAFE_MARGIN_PX);
         const safeTop = Math.max(SAFE_MARGIN_PX, viewport.height * (SAFE_TOP_PERCENT / 100));
         const screenMaxTop = Math.max(safeTop, viewport.height - renderedHeight - SAFE_MARGIN_PX);
-        const areaBottomPercent = settings.areaPercent === 100
-            ? FULLSCREEN_SAFE_BOTTOM_PERCENT
-            : settings.areaPercent;
-        const areaBottom = viewport.height * (areaBottomPercent / 100);
+        const areaBottom = viewport.height * ((settings.areaPercent === 100 ? FULLSCREEN_SAFE_BOTTOM_PERCENT : settings.areaPercent) / 100);
         const fitsArea = renderedHeight <= Math.max(1, areaBottom - safeTop);
-        const maxTop = fitsArea
-            ? Math.max(safeTop, Math.min(screenMaxTop, areaBottom - renderedHeight))
-            : Math.max(safeTop, Math.min(screenMaxTop, areaBottom - SAFE_MARGIN_PX));
+        const maxTop = Math.max(safeTop, Math.min(screenMaxTop, areaBottom - (fitsArea ? renderedHeight : SAFE_MARGIN_PX)));
 
         if (settings.placementMode === 'center') {
-            const left = Math.max(
-                SAFE_MARGIN_PX,
-                Math.min(maxLeft, (viewport.width - renderedWidth) / 2),
-            );
+            const left = Math.max(SAFE_MARGIN_PX, Math.min(maxLeft, (viewport.width - renderedWidth) / 2));
             const top = settings.areaPercent === 25
                 ? SAFE_MARGIN_PX
-                : Math.max(
-                    safeTop,
-                    Math.min(
-                        screenMaxTop,
-                        safeTop + ((areaBottom - safeTop - renderedHeight) / 2),
-                    ),
-                );
-            return {
-                left,
-                top,
-                fitScale,
-                rect: {
-                    left,
-                    top,
-                    right: left + renderedWidth,
-                    bottom: top + renderedHeight,
-                },
-            };
+                : Math.max(safeTop, Math.min(screenMaxTop, safeTop + ((areaBottom - safeTop - renderedHeight) / 2)));
+            return { left, top, fitScale, rect: { left, top, right: left + renderedWidth, bottom: top + renderedHeight } };
         }
 
         for (let attempt = 0; attempt < POSITION_ATTEMPTS; attempt += 1) {
             const left = SAFE_MARGIN_PX + ((maxLeft - SAFE_MARGIN_PX) * toUnitRandom(random));
             const top = safeTop + ((maxTop - safeTop) * toUnitRandom(random));
-            const rect = {
-                left,
-                top,
-                right: left + renderedWidth,
-                bottom: top + renderedHeight,
-            };
+            const rect = { left, top, right: left + renderedWidth, bottom: top + renderedHeight };
             if ([...activeRecords].every(record => !overlaps(rect, record.rect))) {
                 return { left, top, fitScale, rect };
             }
@@ -258,13 +94,14 @@ export function createTablePopupRenderer(options = {}) {
 
     const tryEmit = (item, batch, settings, appearance) => {
         if (activeRecords.size >= settings.maxConcurrent) return null;
-        const layer = getLayer();
+        const layer = ctrl.getLayer();
         if (!layer) return null;
-        const viewport = readViewport();
-        const card = createCard(item, settings, viewport);
-        const element = card.element;
+        const viewport = readViewport(documentRef);
+        const card = createTablePopupCard(documentRef, item, settings, viewport);
+        const { element } = card;
         appearance?.apply(element, card.avatar);
         layer.appendChild(element);
+
         const measured = element.getBoundingClientRect?.() || {};
         const width = Math.max(1, Number(measured.width) || Math.min(viewport.width * 0.88, 560));
         const height = Math.max(1, Number(measured.height) || 120);
@@ -274,35 +111,18 @@ export function createTablePopupRenderer(options = {}) {
             return null;
         }
 
-        element.style.setProperty(
-            '--yuzi-phone-fullscreen-overlay-popup-left',
-            `${placement.left}px`,
-        );
-        element.style.setProperty(
-            '--yuzi-phone-fullscreen-overlay-popup-top',
-            `${placement.top}px`,
-        );
-        element.style.setProperty(
-            '--yuzi-phone-fullscreen-overlay-popup-fit-scale',
-            String(placement.fitScale),
-        );
-        element.style.setProperty(
-            '--yuzi-phone-fullscreen-overlay-popup-enter-scale',
-            String(placement.fitScale * 0.96),
-        );
-        element.style.setProperty(
-            '--yuzi-phone-fullscreen-overlay-popup-exit-scale',
-            String(placement.fitScale * 0.98),
-        );
+        setCssVars(element, {
+            '--yuzi-phone-fullscreen-overlay-popup-left': `${placement.left}px`,
+            '--yuzi-phone-fullscreen-overlay-popup-top': `${placement.top}px`,
+            '--yuzi-phone-fullscreen-overlay-popup-fit-scale': placement.fitScale,
+            '--yuzi-phone-fullscreen-overlay-popup-enter-scale': placement.fitScale * 0.96,
+            '--yuzi-phone-fullscreen-overlay-popup-exit-scale': placement.fitScale * 0.98,
+        });
         element.setAttribute?.('data-source-id', String(batch?.sourceId || ''));
         element.setAttribute?.('data-sheet-key', String(batch?.sheetKey || ''));
 
-        const isClickableNotification = item.kind === 'message-notification'
-            && Boolean(onNotificationClick)
-            && Boolean(item.conversationId);
-        let handleNotificationActivate = null;
-        let handleNotificationKeyDown = null;
-
+        let onActivate = null;
+        let onKeyDown = null;
         const record = {
             element,
             rect: placement.rect,
@@ -314,74 +134,53 @@ export function createTablePopupRenderer(options = {}) {
                 record.finished = true;
                 record.timer?.cancel();
                 appearance?.dispose();
-                if (record.releaseMedia) {
-                    try {
-                        Promise.resolve(record.releaseMedia()).catch(() => {});
-                    } catch {}
-                    record.releaseMedia = null;
-                }
-                if (handleNotificationActivate) {
-                    element.removeEventListener?.('click', handleNotificationActivate);
-                    handleNotificationActivate = null;
-                }
-                if (handleNotificationKeyDown) {
-                    element.removeEventListener?.('keydown', handleNotificationKeyDown);
-                    handleNotificationKeyDown = null;
-                }
+                releaseSilently(record.releaseMedia);
+                record.releaseMedia = null;
+                if (onActivate) element.removeEventListener?.('click', onActivate);
+                if (onKeyDown) element.removeEventListener?.('keydown', onKeyDown);
+                onActivate = onKeyDown = null;
                 element.removeEventListener?.('animationend', record.finish);
                 element.remove();
                 activeRecords.delete(record);
-                notifyStateChange();
+                ctrl.notifyStateChange();
             },
         };
-        if (isClickableNotification) {
+
+        if (item.kind === 'message-notification' && onNotificationClick && item.conversationId) {
             element.classList?.add?.('is-clickable');
             element.setAttribute?.('role', 'button');
             element.setAttribute?.('tabindex', '0');
             element.setAttribute?.('title', t('点击查看会话'));
-            handleNotificationActivate = (event) => {
+            onActivate = (event) => {
                 if (record.finished) return;
                 event?.preventDefault?.();
                 event?.stopPropagation?.();
-                try {
-                    onNotificationClick(item);
-                } catch (error) {
-                    onError(error, {
-                        action: 'notification.click',
-                        sourceId: batch?.sourceId,
-                    });
-                }
+                try { onNotificationClick(item); }
+                catch (error) { onError(error, { action: 'notification.click', sourceId: batch?.sourceId }); }
                 record.finish();
             };
-            handleNotificationKeyDown = (event) => {
-                if (event?.key !== 'Enter' && event?.key !== ' ') return;
-                handleNotificationActivate?.(event);
+            onKeyDown = (event) => {
+                if (event?.key === 'Enter' || event?.key === ' ') onActivate?.(event);
             };
-            element.addEventListener?.('click', handleNotificationActivate);
-            element.addEventListener?.('keydown', handleNotificationKeyDown);
+            element.addEventListener?.('click', onActivate);
+            element.addEventListener?.('keydown', onKeyDown);
         }
+
         activeRecords.add(record);
         element.addEventListener?.('animationend', record.finish);
-        record.timer = createManagedTimer(record.finish, settings.durationMs);
+        record.timer = ctrl.createManagedTimer(record.finish, settings.durationMs);
+
         if (card.avatar && item.avatarAssetId && acquireMediaRender) {
             Promise.resolve(acquireMediaRender(item.avatarAssetId)).then((render) => {
                 if (!render?.url) return;
                 const release = typeof render.release === 'function' ? render.release : null;
-                if (record.finished) {
-                    try {
-                        Promise.resolve(release?.()).catch(() => {});
-                    } catch {}
-                    return;
-                }
+                if (record.finished) return releaseSilently(release);
                 record.releaseMedia = release;
                 const image = documentRef.createElement('img');
                 image.alt = '';
                 image.src = render.url;
                 card.avatar.replaceChildren?.(image);
-            }).catch((error) => onError(error, {
-                action: 'notification-avatar.load',
-                sourceId: batch?.sourceId,
-            }));
+            }).catch(error => onError(error, { action: 'notification-avatar.load', sourceId: batch?.sourceId }));
         }
         return record;
     };
@@ -392,96 +191,58 @@ export function createTablePopupRenderer(options = {}) {
             try { appearance = await options.prepareAppearance(item, batch); }
             catch (error) { onError(error, { action: 'notification-appearance.load', sourceId: batch?.sourceId }); }
         }
-        while (!disposed && generation === playGeneration && !signal?.aborted) {
-            if (paused) {
-                if (!await waitForStateChange(signal, playGeneration)) break;
-                continue;
+        while (!ctrl.isDisposed() && ctrl.getGeneration() === playGeneration && !signal?.aborted) {
+            if (!ctrl.isPaused()) {
+                const settings = normalizeTablePopupRuntimeSettings(options.getSettings());
+                const record = tryEmit(item, batch, settings, appearance);
+                if (record) return { record, settings };
             }
-            const settings = normalizeTablePopupRuntimeSettings(getSettings());
-            const record = tryEmit(item, batch, settings, appearance);
-            if (record) return { record, settings };
-            if (!await waitForStateChange(signal, playGeneration)) break;
+            if (!await ctrl.waitForStateChange(signal, playGeneration)) break;
         }
         appearance?.dispose();
         return null;
     };
 
-    const play = async (batch, context = {}) => {
-        if (disposed) return { status: 'disposed', emittedCount: 0 };
-        const items = normalizeItems(batch);
-        const signal = context.signal;
-        const playGeneration = generation;
-        let emittedCount = 0;
-
-        for (let index = 0; index < items.length; index += 1) {
-            const emission = await waitForEmission(
-                items[index],
-                batch,
-                signal,
-                playGeneration,
-            );
-            if (!emission) break;
-            emittedCount += 1;
-            if (index < items.length - 1) {
-                const intervalCompleted = await waitForDelay(
-                    emission.settings.intervalMs,
-                    signal,
-                    playGeneration,
-                );
-                if (!intervalCompleted) break;
-            }
-        }
-
-        if (emittedCount === items.length && items.length > 0) {
-            await waitForDelay(ENTRY_HANDOFF_MS, signal, playGeneration);
-        }
-        let status = 'completed';
-        if (disposed) status = 'disposed';
-        else if (generation !== playGeneration) status = 'cleared';
-        else if (signal?.aborted) status = 'replaced';
-        return { status, emittedCount };
-    };
-
     const clear = () => {
-        if (disposed) return;
-        generation += 1;
-        for (const timer of [...managedTimers]) timer.cancel();
+        if (ctrl.isDisposed()) return;
+        ctrl.bumpGeneration();
+        ctrl.cancelAllTimers();
         for (const record of [...activeRecords]) record.finish();
-        notifyStateChange();
-    };
-
-    const pause = () => {
-        if (disposed || paused) return;
-        paused = true;
-        getLayer()?.setAttribute?.('data-yuzi-phone-overlay-paused', 'true');
-        for (const timer of [...managedTimers]) timer.pause();
-    };
-
-    const resume = () => {
-        if (disposed || !paused) return;
-        paused = false;
-        getLayer()?.removeAttribute?.('data-yuzi-phone-overlay-paused');
-        for (const timer of [...managedTimers]) timer.schedule();
-        notifyStateChange();
-    };
-
-    const dispose = () => {
-        if (disposed) return;
-        clear();
-        disposed = true;
-        notifyStateChange();
+        ctrl.notifyStateChange();
     };
 
     return Object.freeze({
         id: TABLE_POPUP_RENDERER_ID,
-        play,
+        async play(batch, context = {}) {
+            if (ctrl.isDisposed()) return { status: 'disposed', emittedCount: 0 };
+            const items = normalizeItems(batch);
+            const { signal } = context;
+            const playGeneration = ctrl.getGeneration();
+            let emittedCount = 0;
+
+            for (let index = 0; index < items.length; index += 1) {
+                const emission = await waitForEmission(items[index], batch, signal, playGeneration);
+                if (!emission) break;
+                emittedCount += 1;
+                if (index < items.length - 1 && !await ctrl.waitForDelay(emission.settings.intervalMs, signal, playGeneration)) break;
+            }
+            if (emittedCount === items.length && items.length > 0) {
+                await ctrl.waitForDelay(ENTRY_HANDOFF_MS, signal, playGeneration);
+            }
+            return { status: ctrl.resolvePlayStatus(playGeneration, signal), emittedCount };
+        },
         clear,
-        pause,
-        resume,
-        refreshSettings: notifyStateChange,
-        dispose,
+        pause: ctrl.pause,
+        resume: ctrl.resume,
+        refreshSettings: ctrl.notifyStateChange,
+        dispose() {
+            if (ctrl.isDisposed()) return;
+            clear();
+            ctrl.markDisposed();
+            ctrl.notifyStateChange();
+        },
         getActiveCount: () => activeRecords.size,
-        isPaused: () => paused,
-        isDisposed: () => disposed,
+        isPaused: ctrl.isPaused,
+        isDisposed: ctrl.isDisposed,
     });
 }

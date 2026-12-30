@@ -53,9 +53,23 @@ flowchart TD
         ChatChanged --> BgBarrier
         ChatChanged --> HomeWait
         ChatChanged --> SwitchQQScope
+        ChatChanged --> ReloadReading["读取世界书页打开时关闭旧选书面板，重新加载当前存档的目录"]
         BgBarrier -->|"二段更新或超时"| ResumeBg
         HomeWait -->|"二段更新且在主屏"| RerenderHome
         SwitchQQScope --> RefreshQQRoute
+    end
+
+    subgraph TableImages["表格生图请求生命周期"]
+        ImageSession["聊天级生图会话信号"]
+        ImageRequest["表格生图编排与生成器"]
+        ImageSave["存图前检查有效性，上传已开始则等待结果"]
+        ImageRollback["取消后清理请求独占的新图片"]
+        ImageSession -->|"允许表格切页后继续"| ImageRequest
+        ChatChanged -->|"取消旧请求并换代"| ImageSession
+        StopBg -->|"取消旧请求并暂停接单"| ImageSession
+        StartBg -->|"恢复接单"| ImageSession
+        ImageRequest --> ImageSave
+        ImageSave -->|"上传期间取消"| ImageRollback
     end
 
     subgraph PhoneActivation["手机显隐与激活"]
@@ -69,16 +83,25 @@ flowchart TD
         NeedRender{"需刷新或无活跃页？"}
         RenderCurrent["按当前路由重渲并同帧提交"]
         KeepCurrent["恢复时钟并保持现存页面"]
+        HomeRuntime["释放主屏表更新订阅、刷新任务与读表重试"]
+        PatchHome["可见主屏合并表更新，原位更新状态栏与图标"]
 
         TogglePhone --> TargetVisible
         TargetVisible -->|"隐藏"| DeactivateShell
         TargetVisible -->|"显示"| ShellMounted
         ShellMounted -->|"首次"| BuildShell
         BuildShell --> RenderHome
+        BuildShell --> ResizeShell["拖动手机边缘缩放"]
+        ResizeShell -->|"yuzi-phone-resize-start"| SaveChatAnchor["QQ 收起临时层并记住阅读位置"]
+        ResizeShell -->|"yuzi-phone-resize-end"| RestoreChatAnchor["QQ 按最终尺寸重测草稿并恢复同一聊天的阅读位置"]
+        SaveChatAnchor -.-> RestoreChatAnchor
+        RenderHome -->|"挂载期间"| PatchHome
         ShellMounted -->|"复用"| ApplyAppearance
         ApplyAppearance --> NeedRender
         NeedRender -->|"是"| RenderCurrent
         NeedRender -->|"否"| KeepCurrent
+        RenderCurrent -->|"替换或取消主屏页面时"| HomeRuntime
+        DestroyShell --> HomeRuntime
     end
 
     click BgBarrier href "./impl/seq-derived-fields.mmd" "下钻派生字段与切聊二段屏障时序"

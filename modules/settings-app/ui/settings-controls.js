@@ -1,30 +1,17 @@
 import { showSettingsOptionSheet } from './settings-layer.js';
 
-// 设置分组列表控件桥：界面只换外观，数据仍走原生 select / input 及其既有监听。
-// - 选择行  [data-settings-select="<select id>"]  → 底部单选面板，选中后写回 select 并派发 change
-// - 分段控件 .phone-ios-seg[data-settings-seg="<select id>"] → 写回 select 并派发 change
-// - 步进器  .phone-ios-stepper[data-settings-stepper="<input id>"] → 写回 input 并派发 input + change
-// 规范见 docs/phone-ui-variables.md「设置分组列表」。
+const STEP_SELECTOR = '.phone-ios-stepper[data-settings-stepper] .phone-ios-stepper-btn';
+const findById = (container, id) => (id ? container.querySelector(`#${CSS.escape(id)}`) : null);
+const dispatch = (target, ...types) => types.forEach(type => target.dispatchEvent(new Event(type, { bubbles: true })));
 
-function findById(container, id) {
-    if (!id) return null;
-    return container.querySelector(`#${CSS.escape(id)}`);
-}
-
-function dispatch(target, ...types) {
-    types.forEach(type => target.dispatchEvent(new Event(type, { bubbles: true })));
-}
-
-function readOption(option) {
-    return {
-        value: option.value,
-        label: option.dataset.label || option.textContent.trim(),
-        sub: option.dataset.sub || '',
-        badge: option.dataset.badge || '',
-        selected: option.selected,
-        disabled: option.disabled || option.parentElement?.disabled === true,
-    };
-}
+const readOption = option => ({
+    value: option.value,
+    label: option.dataset.label || option.textContent.trim(),
+    sub: option.dataset.sub || '',
+    badge: option.dataset.badge || '',
+    selected: option.selected,
+    disabled: option.disabled || option.parentElement?.disabled === true,
+});
 
 function collectOptionGroups(selectEl) {
     const groups = [];
@@ -35,10 +22,7 @@ function collectOptionGroups(selectEl) {
             return;
         }
         if (child.tagName !== 'OPTION') return;
-        if (!loose) {
-            loose = { header: '', options: [] };
-            groups.push(loose);
-        }
+        if (!loose) { loose = { header: '', options: [] }; groups.push(loose); }
         loose.options.push(readOption(child));
     });
     return groups;
@@ -51,33 +35,22 @@ function syncSelectRow(row, selectEl) {
 }
 
 function syncSegment(seg, selectEl) {
-    seg.querySelectorAll('[data-value]').forEach((button) => {
-        button.setAttribute('aria-pressed', String(button.dataset.value === selectEl.value));
-    });
-}
-
-function formatStepperValue(value, unit) {
-    const rounded = Math.round(Number(value) * 1000) / 1000;
-    return `${Number.isFinite(rounded) ? rounded : ''}${unit || ''}`;
+    seg.querySelectorAll('[data-value]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.value === selectEl.value)));
 }
 
 function syncStepper(stepper, inputEl) {
     const output = stepper.querySelector('.phone-ios-stepper-value');
-    if (output) output.textContent = formatStepperValue(inputEl.value, stepper.dataset.unit);
+    const rounded = Math.round(Number(inputEl.value) * 1000) / 1000;
+    if (output) output.textContent = `${Number.isFinite(rounded) ? rounded : ''}${stepper.dataset.unit || ''}`;
     const value = Number(inputEl.value);
     const [minus, plus] = stepper.querySelectorAll('.phone-ios-stepper-btn');
     if (minus) minus.disabled = inputEl.disabled || value <= Number(inputEl.min);
     if (plus) plus.disabled = inputEl.disabled || value >= Number(inputEl.max);
 }
 
-/**
- * 在容器上用事件委托绑定分组列表控件；动态渲染的行同样生效。
- * @returns {Function} cleanup
- */
 export function bindSettingsGroupedControls(container, runtime = null, canInteract = () => true) {
     if (!container || typeof container.addEventListener !== 'function') return () => {};
 
-    const stepSelector = '.phone-ios-stepper[data-settings-stepper] .phone-ios-stepper-btn';
     let hold = null, repeatTimer = null, suppressedClick = null;
     const step = (button, commit = true) => {
         if (!canInteract() || !container.contains(button) || button.disabled) return null;
@@ -93,22 +66,28 @@ export function bindSettingsGroupedControls(container, runtime = null, canIntera
         dispatch(input, ...(commit ? ['input', 'change'] : ['input']));
         return input;
     };
-    // Opt-in: input previews each repeat; change commits once when the gesture ends.
+
+    const toggleHoldListeners = (add) => {
+        const fn = add ? 'addEventListener' : 'removeEventListener';
+        document[fn]('pointerup', onPointerEnd, true);
+        document[fn]('pointercancel', onPointerEnd, true);
+        document[fn]('pointermove', onPointerMove, add ? { capture: true, passive: true } : true);
+        document[fn]('visibilitychange', onVisibility);
+        window[fn]('blur', finishHold);
+    };
     const finishHold = (cancelled = false) => {
         if (!hold) return;
-        clearTimeout(repeatTimer); repeatTimer = null;
-        const current = hold; hold = null;
-        document.removeEventListener('pointerup', onPointerEnd, true);
-        document.removeEventListener('pointercancel', onPointerEnd, true);
-        document.removeEventListener('pointermove', onPointerMove, true);
-        document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('blur', finishHold);
+        clearTimeout(repeatTimer);
+        repeatTimer = null;
+        const current = hold;
+        hold = null;
+        toggleHoldListeners(false);
         if (current.input || cancelled) suppressedClick = { button: current.button, until: Date.now() + 700 };
         if (current.input) dispatch(current.input, 'change');
     };
-    const onPointerEnd = event => { if (event.pointerId === hold?.pointerId) finishHold(event.type === 'pointercancel'); };
+    const onPointerEnd = (event) => { if (event.pointerId === hold?.pointerId) finishHold(event.type === 'pointercancel'); };
     const onVisibility = () => { if (document.hidden) finishHold(true); };
-    const onPointerMove = event => {
+    const onPointerMove = (event) => {
         if (!hold || event.pointerId !== hold.pointerId) return;
         const rect = hold.button.getBoundingClientRect();
         if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10
@@ -122,22 +101,16 @@ export function bindSettingsGroupedControls(container, runtime = null, canIntera
         hold.input = input;
         repeatTimer = setTimeout(repeat, 90);
     };
-    const onPointerDown = event => {
+    const onPointerDown = (event) => {
         if (hold || event.button !== 0 || event.isPrimary === false || !canInteract()) return;
-        const button = event.target?.closest?.(stepSelector);
+        const button = event.target?.closest?.(STEP_SELECTOR);
         if (!button || !container.contains(button) || button.disabled || !button.closest('[data-settings-repeat]')) return;
         suppressedClick = null;
         hold = { button, pointerId: event.pointerId, x: event.clientX, y: event.clientY, input: null };
-        document.addEventListener('pointerup', onPointerEnd, true);
-        document.addEventListener('pointercancel', onPointerEnd, true);
-        document.addEventListener('pointermove', onPointerMove, { capture: true, passive: true });
-        document.addEventListener('visibilitychange', onVisibility);
-        window.addEventListener('blur', finishHold);
+        toggleHoldListeners(true);
         repeatTimer = setTimeout(repeat, 350);
     };
-    const onContextMenu = event => {
-        if (hold && hold.button.contains(event.target)) event.preventDefault();
-    };
+    const onContextMenu = (event) => { if (hold && hold.button.contains(event.target)) event.preventDefault(); };
 
     container.querySelectorAll('.phone-ios-seg[data-settings-seg]').forEach((seg) => {
         const selectEl = findById(container, seg.dataset.settingsSeg);
@@ -170,7 +143,6 @@ export function bindSettingsGroupedControls(container, runtime = null, canIntera
             });
             return;
         }
-
         const segButton = event.target?.closest?.('.phone-ios-seg[data-settings-seg] [data-value]');
         if (segButton && container.contains(segButton)) {
             const seg = segButton.closest('.phone-ios-seg');
@@ -181,11 +153,12 @@ export function bindSettingsGroupedControls(container, runtime = null, canIntera
             dispatch(selectEl, 'change');
             return;
         }
-
-        const stepButton = event.target?.closest?.(stepSelector);
+        const stepButton = event.target?.closest?.(STEP_SELECTOR);
         if (stepButton && container.contains(stepButton)) {
             if (event.detail !== 0 && suppressedClick?.button === stepButton && Date.now() <= suppressedClick.until) {
-                suppressedClick = null; event.preventDefault(); return;
+                suppressedClick = null;
+                event.preventDefault();
+                return;
             }
             step(stepButton);
         }
@@ -193,22 +166,17 @@ export function bindSettingsGroupedControls(container, runtime = null, canIntera
 
     const onInput = (event) => {
         if (!event.target?.id) return;
-        const stepper = container.querySelector(`.phone-ios-stepper[data-settings-stepper="${CSS.escape(event.target.id)}"]`);
+        const escaped = CSS.escape(event.target.id);
+        const stepper = container.querySelector(`.phone-ios-stepper[data-settings-stepper="${escaped}"]`);
         if (stepper) syncStepper(stepper, event.target);
-        const seg = container.querySelector(`.phone-ios-seg[data-settings-seg="${CSS.escape(event.target.id)}"]`);
+        const seg = container.querySelector(`.phone-ios-seg[data-settings-seg="${escaped}"]`);
         if (seg) syncSegment(seg, event.target);
     };
-    container.addEventListener('pointerdown', onPointerDown);
-    container.addEventListener('contextmenu', onContextMenu);
-    container.addEventListener('click', onClick);
-    container.addEventListener('input', onInput);
-    container.addEventListener('change', onInput);
+
+    const listeners = [['pointerdown', onPointerDown], ['contextmenu', onContextMenu], ['click', onClick], ['input', onInput], ['change', onInput]];
+    listeners.forEach(([type, handler]) => container.addEventListener(type, handler));
     return () => {
         finishHold();
-        container.removeEventListener('pointerdown', onPointerDown);
-        container.removeEventListener('contextmenu', onContextMenu);
-        container.removeEventListener('click', onClick);
-        container.removeEventListener('input', onInput);
-        container.removeEventListener('change', onInput);
+        listeners.forEach(([type, handler]) => container.removeEventListener(type, handler));
     };
 }

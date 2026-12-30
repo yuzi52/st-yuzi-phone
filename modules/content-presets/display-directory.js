@@ -1,38 +1,13 @@
-import { buildTableNavigationCatalog } from '../table-navigation/catalog.js';
-import { createTableSnapshot } from './snapshot.js';
-import {
-    hasDisplayCapability,
-    matchesPresetItem,
-} from './matcher.js';
+import { listPhysicalPresetTables } from './snapshot.js';
+import { hasDisplayCapability, matchesPresetItem } from './matcher.js';
 
 export const CONTENT_PRESET_DISPLAY_SOURCE_ID = 'content-preset-display';
-
-function text(value) {
-    return String(value ?? '').trim();
-}
-
-function displayKey(presetId, displayId) {
-    const preset = text(presetId);
-    const display = text(displayId);
-    if (!preset || !display) return '';
-    return `${CONTENT_PRESET_DISPLAY_SOURCE_ID}:${encodeURIComponent(preset)}:${encodeURIComponent(display)}`;
-}
+const text = value => String(value ?? '').trim();
 
 export function contentPresetDisplayModelId(presetId, displayId) {
-    return displayKey(presetId, displayId);
-}
-
-function physicalTables(rawData) {
-    return buildTableNavigationCatalog(rawData).map(entry => {
-        const snapshot = createTableSnapshot(rawData, entry.sheetKey, { includeRows: false });
-        return Object.freeze({
-            sheetKey: entry.sheetKey,
-            table: Object.freeze({
-                tableName: snapshot?.tableName || entry.tableName,
-                headers: snapshot?.rawHeaders || [],
-            }),
-        });
-    });
+    const preset = text(presetId);
+    const display = text(displayId);
+    return preset && display ? `${CONTENT_PRESET_DISPLAY_SOURCE_ID}:${encodeURIComponent(preset)}:${encodeURIComponent(display)}` : '';
 }
 
 function resolveTargetSheetKeys(display, tables) {
@@ -46,33 +21,9 @@ function resolveTargetSheetKeys(display, tables) {
     return sheetKeys;
 }
 
-function activeBindingFor(bindings, sheetKey, presetId) {
-    const binding = bindings.get(sheetKey);
-    return text(binding?.presetId) === text(presetId) ? binding : null;
-}
-
-function definition(presetId, display, targetSheetKeys) {
-    const modelId = displayKey(presetId, display.id);
-    return Object.freeze({
-        modelId,
-        presetId: text(presetId),
-        displayId: text(display.id),
-        display,
-        targetSheetKeys: Object.freeze([...targetSheetKeys]),
-    });
-}
-
-/**
- * Derives runtime-visible custom display sources from already-applied popup
- * sources. This is deliberately separate from persisted bindings: the binding
- * only records a preset source; this directory decides which declared styles
- * are currently valid against real tables and all combination dependencies.
- */
 export function buildActiveContentPresetDisplayDirectory(rawData, popupByTable = new Map()) {
-    const bindings = popupByTable instanceof Map
-        ? popupByTable
-        : new Map(Object.entries(popupByTable || {}));
-    const tables = bindings.size > 0 ? physicalTables(rawData) : [];
+    const bindings = popupByTable instanceof Map ? popupByTable : new Map(Object.entries(popupByTable || {}));
+    const tables = bindings.size > 0 ? listPhysicalPresetTables(rawData) : [];
     const singleBySheetKey = new Map();
     const virtualSources = [];
     const byModelId = new Map();
@@ -81,21 +32,22 @@ export function buildActiveContentPresetDisplayDirectory(rawData, popupByTable =
         const presetId = text(binding?.presetId);
         if (!presetId) continue;
         for (const display of Array.isArray(binding?.displays) ? binding.displays : []) {
-            const modelId = displayKey(presetId, display?.id);
+            const modelId = contentPresetDisplayModelId(presetId, display?.id);
             if (!modelId || byModelId.has(modelId)) continue;
             const targetSheetKeys = resolveTargetSheetKeys(display, tables);
             if (!targetSheetKeys || !targetSheetKeys.includes(originSheetKey)) continue;
-            if (!targetSheetKeys.every(sheetKey => activeBindingFor(bindings, sheetKey, presetId))) continue;
-            const entry = definition(presetId, display, targetSheetKeys);
+            if (!targetSheetKeys.every(key => text(bindings.get(key)?.presetId) === presetId)) continue;
+
+            const entry = Object.freeze({
+                modelId, presetId, displayId: text(display.id), display, targetSheetKeys: Object.freeze([...targetSheetKeys]),
+            });
             byModelId.set(modelId, entry);
             if (targetSheetKeys.length === 1) {
-                const sheetKey = targetSheetKeys[0];
-                const values = singleBySheetKey.get(sheetKey) || [];
-                values.push(entry);
-                singleBySheetKey.set(sheetKey, values);
+                const list = singleBySheetKey.get(targetSheetKeys[0]) || [];
+                list.push(entry);
+                singleBySheetKey.set(targetSheetKeys[0], list);
                 continue;
             }
-
             virtualSources.push(Object.freeze({
                 sheetKey: modelId,
                 tableName: text(display.name) || text(display.id),
@@ -109,12 +61,6 @@ export function buildActiveContentPresetDisplayDirectory(rawData, popupByTable =
         }
     }
 
-    for (const [sheetKey, values] of singleBySheetKey) {
-        singleBySheetKey.set(sheetKey, Object.freeze([...values]));
-    }
-    return Object.freeze({
-        singleBySheetKey,
-        virtualSources: Object.freeze(virtualSources),
-        byModelId,
-    });
+    for (const [sheetKey, list] of singleBySheetKey) singleBySheetKey.set(sheetKey, Object.freeze([...list]));
+    return Object.freeze({ singleBySheetKey, virtualSources: Object.freeze(virtualSources), byModelId });
 }

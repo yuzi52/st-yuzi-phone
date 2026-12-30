@@ -4,8 +4,35 @@
   overflow: hidden;
   font-family: var(--yuzi-phone-font-family,sans-serif);
 }
-.yuzi-phone-theater-builtin [hidden] {
+.yuzi-phone-theater-builtin [hidden],
+.yuzi-theater-square [hidden],
+.yuzi-theater-forum [hidden] {
   display: none !important;
+}
+.yuzi-theater-square,
+.yuzi-theater-forum,
+.yuzi-theater-diary,
+.yuzi-theater-live,
+:is(.yuzi-theater-square, .yuzi-theater-forum, .yuzi-theater-diary, .yuzi-theater-live) * {
+  box-sizing: border-box;
+}
+:is(.yuzi-theater-square, .yuzi-theater-forum, .yuzi-theater-diary, .yuzi-theater-live) button,
+.yuzi-theater-square input {
+  font: inherit;
+}
+:is(.yuzi-theater-square, .yuzi-theater-forum, .yuzi-theater-diary, .yuzi-theater-live) svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.yuzi-theater-forum svg,
+.yuzi-theater-live svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.8;
 }
 .yuzi-phone-theater-builtin [data-image-canvas]:not([data-image-canvas=background]) {
   position: relative;

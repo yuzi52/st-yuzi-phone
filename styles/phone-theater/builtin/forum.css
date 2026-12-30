@@ -1,6 +1,3 @@
-.yuzi-theater-forum-top {
-  padding-top: 0;
-}
 .yuzi-theater-forum-feed {
   min-height: 0 !important;
   overflow: hidden !important;
@@ -31,22 +28,11 @@
   min-height: 0 !important;
   overflow: hidden !important;
 }
-.yuzi-theater-forum-cover {
-  position: relative !important;
-  display: grid !important;
-  flex: 0 0 auto !important;
-  aspect-ratio: 4/3 !important;
-  min-height: 150px !important;
-  max-height: none !important;
-  overflow: hidden !important;
-  align-content: center !important;
-}
+.yuzi-theater-forum-cover,
 .yuzi-theater-forum-hero {
   position: relative !important;
   display: grid !important;
   flex: 0 0 auto !important;
-  min-height: 220px !important;
-  aspect-ratio: 16/10 !important;
   max-height: none !important;
   overflow: hidden !important;
   align-content: center !important;
@@ -96,27 +82,6 @@
   --yuzi-phone-theater-muted:#96999f;
   --yuzi-phone-theater-line:#303238;
 }
-.yuzi-theater-forum,
-.yuzi-theater-forum * {
-  box-sizing: border-box;
-}
-.yuzi-theater-forum [hidden] {
-  display: none !important;
-}
-.yuzi-theater-forum button {
-  font: inherit;
-}
-.yuzi-theater-forum svg {
-  display: block;
-  width: 21px;
-  height: 21px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
 .yuzi-theater-forum-feed {
   display: flex;
   min-width: 0;
@@ -127,7 +92,6 @@
 .yuzi-theater-forum-top {
   z-index: 5;
   flex: none;
-  padding-top: 0;
   border-bottom: 1px solid var(--yuzi-phone-theater-line);
   background: var(--yuzi-phone-theater-surface);
 }
@@ -230,17 +194,14 @@
   margin: 0 0 10px;
   padding: 0;
   break-inside: avoid;
-  overflow: hidden;
   border: 1px solid var(--yuzi-phone-theater-line);
   border-radius: 8px;
   background: var(--yuzi-phone-theater-surface);
   color: inherit;
   text-align: left;
-  cursor: pointer;
 }
 .yuzi-theater-forum-cover {
   display: grid;
-  min-height: 112px;
   place-items: center;
   background: var(--yuzi-phone-theater-soft);
   color: var(--yuzi-phone-theater-muted);
@@ -287,14 +248,12 @@
   height: 14px;
 }
 .yuzi-theater-forum-bottom {
-  position: absolute;
   z-index: 6;
   right: 0;
   bottom: 0;
   left: 0;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  height: 48px;
   border-top: 1px solid var(--yuzi-phone-theater-line);
   background: var(--yuzi-phone-theater-surface);
 }
@@ -347,7 +306,6 @@
   overflow-y: auto;
   scroll-behavior: smooth;
   background: var(--yuzi-phone-theater-bg);
-  padding-top: 44px;
 }
 .yuzi-theater-forum-detail-author {
   display: flex;
@@ -378,7 +336,6 @@
 }
 .yuzi-theater-forum-hero {
   display: grid;
-  min-height: 148px;
   flex: none;
   place-items: center;
   background: var(--yuzi-phone-theater-soft);
@@ -420,7 +377,6 @@
 }
 .yuzi-theater-forum-comments {
   border-top: 1px solid var(--yuzi-phone-theater-line);
-  padding-bottom: 18px;
 }
 .yuzi-theater-forum-comments h3 {
   margin: 0 0 12px;
@@ -454,8 +410,6 @@
   grid-template-columns: minmax(100px, 1fr) auto;
   align-items: center;
   gap: 7px;
-  height: 58px;
-  min-height: 58px;
   padding: 7px 8px;
   border-top: 1px solid var(--yuzi-phone-theater-line);
   background: color-mix(in srgb, var(--yuzi-phone-theater-surface) 94%, transparent);

@@ -42,7 +42,6 @@
     line-height: 1.55;
 }
 
-.phone-fullscreen-overlay-source-list,
 .phone-fullscreen-overlay-color-list {
     display: flex;
     flex-direction: column;
@@ -125,7 +124,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--phone-fullscreen-overlay-accent, var(--yuzi-phone-fullscreen-overlay-accent));
+    color: var(--yuzi-phone-fullscreen-overlay-accent);
     font: inherit;
     font-size: 10px;
     line-height: 1.35;
@@ -135,7 +134,7 @@
 }
 
 .phone-fullscreen-overlay-source-model:disabled {
-    color: var(--phone-fullscreen-overlay-text-secondary, var(--yuzi-phone-fullscreen-overlay-text-secondary));
+    color: var(--yuzi-phone-fullscreen-overlay-text-secondary);
     cursor: default;
 }
 
@@ -245,14 +244,6 @@
     display: none;
 }
 
-.phone-fullscreen-overlay-parameter-select {
-    width: 104px;
-    min-width: 104px;
-    height: 30px;
-    padding: 4px 8px;
-    font-size: 11px;
-}
-
 .phone-fullscreen-overlay-parameter-unit {
     min-width: 18px;
     color: var(--yuzi-phone-fullscreen-overlay-text-secondary);
@@ -338,27 +329,6 @@
     text-transform: uppercase;
 }
 
-.phone-fullscreen-overlay-action-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-}
-
-.phone-fullscreen-overlay-action-grid .phone-settings-btn {
-    justify-content: center;
-    min-height: 38px;
-}
-
-.phone-fullscreen-overlay-primary-action {
-    border-color: color-mix(in srgb, var(--yuzi-phone-fullscreen-overlay-accent) 28%, transparent);
-    background: color-mix(in srgb, var(--yuzi-phone-fullscreen-overlay-accent) 10%, transparent);
-    color: var(--yuzi-phone-fullscreen-overlay-accent);
-}
-
-/*
- * SillyTavern 深色美化可能为原生 input/select/option 注入黑底黑字。
- * 继续复用设置页既有 class 与 --yuzi-settings-* token，并用页面作用域兜底。
- */
 .phone-fullscreen-overlay-settings-page .phone-settings-input,
 .phone-fullscreen-overlay-settings-page .phone-settings-select {
     border-color: var(--yuzi-settings-border-strong, rgba(58, 55, 49, 0.12)) !important;
@@ -394,10 +364,6 @@
     .phone-fullscreen-overlay-source-side {
         flex-direction: row;
         align-items: center;
-    }
-
-    .phone-fullscreen-overlay-action-grid {
-        grid-template-columns: minmax(0, 1fr);
     }
 
     .phone-fullscreen-overlay-color-row {

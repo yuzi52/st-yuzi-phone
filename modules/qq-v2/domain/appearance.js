@@ -31,6 +31,24 @@ export function outfitChatBackground(state, person) {
     const outfit = matchingOutfits(state, person)[0];
     return state.sharedResources?.imageLibraryAssets?.[outfit?.chatBackground]?.library === 'chat-background' ? outfit.chatBackground : '';
 }
+// 新导入的素材可能补齐当前聊天的外观。只读检查不得抽取随机套装。
+export function needsScopeAppearance(state, scope) {
+    const assets = state.sharedResources?.imageLibraryAssets;
+    if (!assets) return false;
+    const self = scope.selfProfile;
+    if (!self.avatarFrameAssetId || !self.bubbleAssetId) {
+        const available = Object.values(assets);
+        if (!self.avatarFrameAssetId && available.some(asset => asset?.library === 'avatar-frame')) return true;
+        if (!self.bubbleAssetId && available.some(asset => asset?.library === 'bubble')) return true;
+    }
+    if (!state.sharedResources.imageLibraryOutfits) return false;
+    const needsProfile = person => !person.profileBackgroundAssetId
+        && matchingOutfits(state, person).some(outfit => assets[outfit.profileBackground]);
+    return needsProfile(self) || Object.values(scope.people).some(needsProfile)
+        || Object.values(scope.conversations).some(c => c.kind === 'private' && !c.backgroundAssetId
+            && outfitChatBackground(state, scope.people[c.personId] || {}));
+}
+
 export function fillScopeAppearance(state, scope, random) {
     assignPersonAppearance(state, scope.selfProfile, random);
     // Existing NPCs keep their frame and bubble choices, including empty slots.

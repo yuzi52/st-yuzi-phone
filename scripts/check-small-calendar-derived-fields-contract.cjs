@@ -40,13 +40,16 @@ async function main() {
     ['状态标签', '当前状态', '乐子强度', '主推角色/阵营', '正在直播', '正常滚动', "'Stage'", '>Stage<'].forEach((needle) => {
         assertNotIncludes(liveSource, needle, `直播页不得继续包含旧字段或假兜底：${needle}`);
     });
-    ['剧情弹幕串', '推角弹幕串', '对线弹幕串', '弹幕热议'].forEach((needle) => {
+    ['剧情弹幕串', '推角弹幕串', '对线弹幕串'].forEach((needle) => {
         assertIncludes(liveSource, needle, `直播页必须保留弹幕合同：${needle}`);
     });
 
-    ['INLINE_POSTSCRIPT_PATTERN', 'parseDiaryPostscriptBody', 'splitDiaryLineByPostscripts', 'phone-theater-diary-secret'].forEach((needle) => {
+    ['INLINE_POSTSCRIPT_PATTERN', 'parseDiaryPostscriptBody', 'splitDiaryLineByPostscripts'].forEach((needle) => {
         assertIncludes(diarySource, needle, `小日记必须保留行内 PS/PPS 和秘密标记能力：${needle}`);
     });
+    const diaryPage = read(path.join(ROOT, 'modules', 'phone-theater', 'builtin', 'diary.js'));
+    assertIncludes(diaryPage, "el('del'", '内置日记保留秘密标记');
+    assertIncludes(diaryPage, 'PS|PPS', '内置日记支持 PS/PPS');
     assertIncludes(diarySource, 'POSTSCRIPT_PATTERN', '小日记必须继续兼容行首 PS/PPS');
 
     assert.deepStrictEqual(
@@ -134,7 +137,7 @@ async function main() {
     ].forEach((needle) => {
         assertIncludes(serviceSource, needle, `共享派生服务必须包含小日历调度合同：${needle}`);
     });
-    assertIncludes(serviceSource, "typeof config.resolveContext === 'function'", '共享派生服务必须支持异步 context resolver');
+    assertIncludes(serviceSource, 'shouldPause: () => runtime.fillActive || !isCurrent(generation)', '解析候选表时必须检查填表状态与服务代次');
     assertIncludes(serviceSource, 'await config.resolveContext(deps, {', '共享派生服务必须等待 context resolver 完成并传入暂停检查');
 
     const readyCalls = [];

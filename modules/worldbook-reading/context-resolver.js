@@ -1,21 +1,6 @@
 import { renderShujukuTemplate } from './shujuku-template-renderer.js';
-
-function asArray(value) {
-    return Array.isArray(value) ? value : [];
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-function isDisabled(entry) {
-    return entry?.disable === true || entry?.enabled === false;
-}
-
-function isQQProjection(entry) {
-    return entry?.extensions?.yuziPhoneQQV2?.version === 2
-        || String(entry?.comment ?? '').startsWith('YuziQQ｜');
-}
+import { entryEnabled, isQQProjection } from './catalog.js';
+import { asArray, asObject, asText } from '../utils/value-coercion.js';
 
 function normalizeWorldbookEntry(entry) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
@@ -116,89 +101,65 @@ function escapeRegex(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function matchesKey(entry, key, scanText, getLowerScanText) {
-    const keyRegex = parseSlashRegex(key);
-    if (keyRegex) {
-        keyRegex.lastIndex = 0;
-        return keyRegex.test(scanText);
-    }
-
+function buildEntryMatcher(entry, keys, secondaryKeys) {
     const caseSensitive = entry?.caseSensitive === true || entry?.case_sensitive === true;
-    const haystack = caseSensitive ? scanText : getLowerScanText();
-    const needle = caseSensitive ? key : key.toLocaleLowerCase();
     const matchWholeWords = entry?.matchWholeWords === true || entry?.match_whole_words === true;
-    if (!matchWholeWords || /\s/u.test(needle)) {
-        return haystack.includes(needle);
-    }
-    return new RegExp(`(?:^|\\W)(${escapeRegex(needle)})(?:$|\\W)`, 'u').test(haystack);
-}
-
-function matchesAnyKey(entry, keys, scanText, getLowerScanText) {
-    return keys.some((key) => matchesKey(entry, key, scanText, getLowerScanText));
-}
-
-function matchesEntryKeys(entry, scanText, getLowerScanText) {
-    if (!matchesAnyKey(entry, entryKeys(entry), scanText, getLowerScanText)) return false;
-    const secondaryKeys = secondaryEntryKeys(entry);
-    if (!isSelectiveEntry(entry) || secondaryKeys.length === 0) return true;
-
-    const matches = key => matchesKey(entry, key, scanText, getLowerScanText);
-    switch (selectiveLogic(entry)) {
-        case 1:
-            return !secondaryKeys.every(matches);
-        case 2:
-            return !secondaryKeys.some(matches);
-        case 3:
-            return secondaryKeys.every(matches);
-        case 0:
-        default:
-            return secondaryKeys.some(matches);
-    }
+    const compile = key => {
+        const regex = parseSlashRegex(key);
+        if (regex) return ({ text }) => {
+            regex.lastIndex = 0;
+            return regex.test(text);
+        };
+        const needle = caseSensitive ? key : key.toLocaleLowerCase();
+        const word = matchWholeWords && !/\s/u.test(needle)
+            ? new RegExp(`(?:^|\\W)(${escapeRegex(needle)})(?:$|\\W)`, 'u') : null;
+        return ({ text, getLowerText }) => {
+            const haystack = caseSensitive ? text : getLowerText();
+            return word ? word.test(haystack) : haystack.includes(needle);
+        };
+    };
+    const primary = keys.map(compile);
+    const secondary = isSelectiveEntry(entry) ? secondaryKeys.map(compile) : [];
+    const logic = secondary.length ? selectiveLogic(entry) : 0;
+    return scan => {
+        const matches = test => test(scan);
+        if (!primary.some(matches)) return false;
+        if (!secondary.length) return true;
+        if (logic === 1) return !secondary.every(matches);
+        if (logic === 2) return !secondary.some(matches);
+        if (logic === 3) return secondary.every(matches);
+        return secondary.some(matches);
+    };
 }
 
 function hostMessageText(message) {
-    return String(message?.content ?? message?.mes ?? '').trim();
+    if (!message || typeof message !== 'object') return '';
+    if (message.role === 'system' || message.isSystem === true || message.is_system === true) return '';
+    if (message.isHidden === true || message.is_hidden === true) return '';
+    if (message.extra?.type === 'narrator' || message[Symbol.for('ignore')] === true) return '';
+    if (message.isSuccessful === false || message.is_successful === false) return '';
+    return asText(message.content ?? message.mes);
 }
 
-function isEligibleHostMessage(message) {
-    if (!message || typeof message !== 'object') return false;
-    if (!hostMessageText(message)) return false;
-    if (message.role === 'system' || message.isSystem === true || message.is_system === true) return false;
-    if (message.isHidden === true || message.is_hidden === true) return false;
-    if (message.extra?.type === 'narrator') return false;
-    if (message[Symbol.for('ignore')] === true) return false;
-    if (message.isSuccessful === false || message.is_successful === false) return false;
-    return true;
-}
-
-function latestMessageTexts(messages, limit, isVisible, readText) {
+function latestMessageTexts(messages, limit, readText) {
     const source = asArray(messages);
     const texts = [];
     for (let index = source.length - 1; index >= 0 && texts.length < limit; index -= 1) {
-        if (isVisible(source[index])) texts.push(readText(source[index]));
+        const text = readText(source[index]);
+        if (text) texts.push(text);
     }
     return texts.reverse();
 }
 
-function latestHostMessageTexts(messages) {
-    return latestMessageTexts(messages, 2, isEligibleHostMessage, hostMessageText);
-}
-
 function conversationMessageText(message) {
     if (typeof message === 'string') return message.trim();
-    return String(message?.content ?? message?.text ?? message?.mes ?? '').trim();
-}
-
-function isVisibleConversationMessage(message) {
-    if (typeof message === 'string') return message.trim().length > 0;
-    if (!message || typeof message !== 'object') return false;
-    if (message.deleted === true || message.isDeleted === true || message.deletedAt) return false;
-    return conversationMessageText(message).length > 0;
+    if (!message || typeof message !== 'object' || message.deleted === true || message.isDeleted === true || message.deletedAt) return '';
+    return asText(message.content ?? message.text ?? message.mes);
 }
 
 function latestConversationMessageTexts(conversations) {
     return asArray(conversations).flatMap((conversation) => latestMessageTexts(
-        conversation?.messages, 3, isVisibleConversationMessage, conversationMessageText,
+        conversation?.messages, 3, conversationMessageText,
     ));
 }
 
@@ -220,7 +181,7 @@ async function loadCandidateEntries({ catalog, loadWorldbooks, readSelection, re
     return asArray(worldbooks).flatMap((worldbook) => {
         const bookName = String(worldbook?.name ?? '').trim();
         return asArray(worldbook?.entries)
-            .filter((entry) => !isDisabled(entry) && isSelected(selection, bookName, entry?.uid))
+            .filter((entry) => entryEnabled(entry) && isSelected(selection, bookName, entry?.uid))
             .map((entry) => ({ bookName, entry: normalizeWorldbookEntry(entry) }));
     });
 }
@@ -228,7 +189,7 @@ async function loadCandidateEntries({ catalog, loadWorldbooks, readSelection, re
 function candidateDedupeKey(candidate) {
     const bookName = String(candidate?.bookName ?? '').trim();
     const uid = String(candidate?.entry?.uid ?? '').trim();
-    return bookName && uid ? `${bookName}\u0000${uid}` : candidate;
+    return bookName && uid ? `${bookName}\u0000${uid}` : null;
 }
 
 const KNOWN_DECORATORS = new Set([
@@ -257,47 +218,39 @@ function parseEntryDecorators(content) {
         const space = line.indexOf(' ');
         const name = space === -1 ? line : line.slice(0, space);
         if (!KNOWN_DECORATORS.has(name)) break;
-        decorators.push(Object.freeze({
+        decorators.push({
             name,
             argument: space === -1 ? '' : line.slice(space + 1),
-        }));
+        });
         cursor = lineEnd === -1 ? text.length : lineEnd + 1;
     }
 
-    return Object.freeze({
-        decorators: Object.freeze(decorators),
-        content: text.slice(cursor),
-    });
+    return { decorators, content: text.slice(cursor) };
 }
 
 async function preprocessEntryCandidates(candidates, templateRuntime, mvuRuntime, request) {
     let contextPromise = null;
-    const getContext = async () => {
-        if (!contextPromise) {
-            contextPromise = typeof templateRuntime?.prepareContext === 'function'
-                ? Promise.resolve().then(async () => {
-                    const context = await templateRuntime.prepareContext();
-                    if (context && typeof context === 'object'
-                        && typeof mvuRuntime?.readLatestStatData === 'function') {
-                        try {
-                            const statData = await mvuRuntime.readLatestStatData(request);
-                            if (statData !== undefined && statData !== null) context.mvu = statData;
-                        } catch {
-                            // MVU is optional; ordinary EJS continues with its base context.
-                        }
-                    }
-                    return context;
-                })
-                : Promise.reject(new Error('EJS context is unavailable'));
+    async function prepareContext() {
+        const context = await templateRuntime.prepareContext();
+        if (context && typeof context === 'object' && typeof mvuRuntime?.readLatestStatData === 'function') {
+            try {
+                const statData = await mvuRuntime.readLatestStatData(request);
+                if (statData != null) context.mvu = statData;
+            } catch {
+                // MVU is optional; ordinary EJS continues with its base context.
+            }
         }
-        return contextPromise;
-    };
+        return context;
+    }
+    const getContext = () => (contextPromise ??= prepareContext());
     const result = [];
 
     for (const candidate of candidates) {
-        const parsed = parseEntryDecorators(candidate?.entry?.content);
+        const entry = candidate.entry;
+        if (isQQProjection(entry)) continue;
+        const parsed = parseEntryDecorators(entry?.content);
         const decoratorNames = new Set(parsed.decorators.map(({ name }) => name));
-        const comment = String(candidate?.entry?.comment ?? '');
+        const comment = String(entry?.comment ?? '');
         const special = decoratorNames.has('@@initial_variables')
             || decoratorNames.has('@@only_preload')
             || decoratorNames.has('@@generate_before')
@@ -324,8 +277,8 @@ async function preprocessEntryCandidates(candidates, templateRuntime, mvuRuntime
             }
         }
         let processedContent = parsed.content;
-        let processedKeys = entryKeys(candidate.entry);
-        let processedSecondaryKeys = secondaryEntryKeys(candidate.entry);
+        let processedKeys = entryKeys(entry);
+        let processedSecondaryKeys = secondaryEntryKeys(entry);
         if (decoratorNames.has('@@preprocessing')) {
             try {
                 if (typeof templateRuntime?.evalTemplate !== 'function') continue;
@@ -339,31 +292,28 @@ async function preprocessEntryCandidates(candidates, templateRuntime, mvuRuntime
                 processedContent = String(rendered[0]);
                 processedKeys = rendered
                     .slice(1, 1 + processedKeys.length)
-                    .map((value) => String(value));
+                    .map(value => asText(value)).filter(Boolean);
                 processedSecondaryKeys = rendered
-                    .slice(1 + processedKeys.length)
-                    .map((value) => String(value));
+                    .slice(rendered.length - processedSecondaryKeys.length)
+                    .map(value => asText(value)).filter(Boolean);
             } catch {
                 continue;
             }
         }
+        const always = decoratorNames.has('@@activate') || isConstantEntry(entry);
         result.push({
-            ...candidate,
-            entry: {
-                ...candidate.entry,
-                content: processedContent,
-                key: processedKeys,
-                keysecondary: processedSecondaryKeys,
-            },
-            decorators: parsed.decorators,
-            forceActivate: decoratorNames.has('@@activate'),
+            dedupeKey: candidateDedupeKey(candidate),
+            content: processedContent,
+            excludeRecursion: entry?.excludeRecursion === true || entry?.exclude_recursion === true,
+            preventRecursion: entry?.preventRecursion === true || entry?.prevent_recursion === true,
+            matches: always ? null : buildEntryMatcher(entry, processedKeys, processedSecondaryKeys),
         });
     }
 
-    return Object.freeze({
+    return {
         candidates: result,
         async renderFinal(candidate) {
-            const content = String(candidate?.entry?.content ?? '').trim();
+            const content = asText(candidate.content);
             if (!content || typeof templateRuntime?.evalTemplate !== 'function') return content;
             try {
                 const context = await getContext();
@@ -375,7 +325,7 @@ async function preprocessEntryCandidates(candidates, templateRuntime, mvuRuntime
                 return content;
             }
         },
-    });
+    };
 }
 
 export function createWorldbookContextResolver({
@@ -407,30 +357,26 @@ export function createWorldbookContextResolver({
             );
             const candidates = templateSession.candidates;
             const scanText = [
-                ...latestHostMessageTexts(request.hostMessages),
+                ...latestMessageTexts(request.hostMessages, 2, hostMessageText),
                 ...asArray(request.people),
                 ...latestConversationMessageTexts(request.conversations),
             ].join('\n');
-            const activated = new Set();
             const activatedKeys = new Set();
             const activatedCandidates = [];
             let recursiveScanText = scanText;
 
             for (let round = 0; round <= 10; round += 1) {
                 let lowerScanText;
-                const getLowerScanText = () => (lowerScanText ??= recursiveScanText.toLocaleLowerCase());
+                const scan = {
+                    text: recursiveScanText,
+                    getLowerText: () => (lowerScanText ??= recursiveScanText.toLocaleLowerCase()),
+                };
                 const newlyActivated = [];
                 for (const candidate of candidates) {
-                    if (activated.has(candidate)) continue;
-                    const dedupeKey = candidateDedupeKey(candidate);
+                    const dedupeKey = candidate.dedupeKey ?? candidate;
                     if (activatedKeys.has(dedupeKey)) continue;
-                    const entry = candidate.entry;
-                    if (isQQProjection(entry)) continue;
-                    if (round > 0 && (entry?.excludeRecursion === true || entry?.exclude_recursion === true)) continue;
-                    if (candidate.forceActivate !== true
-                        && !isConstantEntry(entry)
-                        && !matchesEntryKeys(entry, recursiveScanText, getLowerScanText)) continue;
-                    activated.add(candidate);
+                    if (round > 0 && candidate.excludeRecursion) continue;
+                    if (candidate.matches && !candidate.matches(scan)) continue;
                     activatedKeys.add(dedupeKey);
                     newlyActivated.push(candidate);
                     activatedCandidates.push(candidate);
@@ -438,8 +384,8 @@ export function createWorldbookContextResolver({
 
                 if (newlyActivated.length === 0) break;
                 const recursionTexts = newlyActivated
-                    .filter(({ entry }) => entry?.preventRecursion !== true && entry?.prevent_recursion !== true)
-                    .map(({ entry }) => String(entry?.content ?? '').trim())
+                    .filter(candidate => !candidate.preventRecursion)
+                    .map(candidate => asText(candidate.content))
                     .filter(Boolean);
                 if (recursionTexts.length === 0) break;
                 recursiveScanText = [recursiveScanText, ...recursionTexts].filter(Boolean).join('\n');
@@ -450,12 +396,13 @@ export function createWorldbookContextResolver({
                 const content = await templateSession.renderFinal(candidate);
                 if (content) ejsContents.push(content);
             }
-            if (ejsContents.length === 0) return '';
+            const source = ejsContents.join('\n\n');
+            if (!source.includes('<') && !source.includes('{[')) return source;
 
             const shujukuSession = typeof shujukuRuntime === 'function'
                 ? await shujukuRuntime(request)
                 : shujukuRuntime;
-            const content = await renderShujukuTemplate(ejsContents.join('\n\n'), {
+            const content = await renderShujukuTemplate(source, {
                 ...asObject(shujukuSession),
                 seedContent: scanText,
             });

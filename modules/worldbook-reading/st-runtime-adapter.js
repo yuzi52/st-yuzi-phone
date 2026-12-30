@@ -1,19 +1,10 @@
+import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
+
 function globalValue(name) {
     try {
         return typeof globalThis !== 'undefined' ? globalThis[name] : undefined;
     } catch {
         return undefined;
-    }
-}
-
-function readContextFromHost() {
-    try {
-        const direct = globalValue('getContext');
-        if (typeof direct === 'function') return direct();
-        const sillyTavern = globalValue('SillyTavern');
-        return typeof sillyTavern?.getContext === 'function' ? sillyTavern.getContext() : null;
-    } catch {
-        return null;
     }
 }
 
@@ -55,7 +46,7 @@ export function createSillyTavernWorldbookReadingRuntimes(overrides = {}) {
         getEjsTemplate: () => globalValue('EjsTemplate'),
         getMvu: () => globalValue('Mvu'),
         getAutoCardUpdaterApi: () => globalValue('AutoCardUpdaterAPI'),
-        getContext: readContextFromHost,
+        getContext: getFreshSillyTavernContext,
         ...overrides,
     };
 

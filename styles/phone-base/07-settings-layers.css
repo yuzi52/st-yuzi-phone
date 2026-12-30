@@ -4,26 +4,37 @@
    规则：视觉值只读 --yuzi-settings-* token，见 docs/phone-ui-variables.md「设置公共弹层」
    ======================================== */
 
-.phone-ios-layer {
+.phone-ios-layer,
+.phone-confirm-dialog-overlay {
     position: absolute;
     inset: 0;
     z-index: var(--yuzi-settings-layer-z-index);
     display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    box-sizing: border-box;
     background: var(--yuzi-settings-layer-scrim);
     opacity: 0;
     transition: opacity var(--yuzi-settings-layer-transition) var(--yuzi-settings-layer-easing);
 }
 
-.phone-ios-layer.is-visible {
+.phone-ios-layer {
+    flex-direction: column;
+    justify-content: flex-end;
+    box-sizing: border-box;
+}
+
+.phone-ios-layer.is-visible,
+.phone-confirm-dialog-overlay.phone-confirm-dialog-show {
     opacity: 1;
 }
 
-.phone-ios-sheet {
+.phone-ios-sheet,
+.phone-ios-action-sheet {
     display: flex;
     flex-direction: column;
+    transform: translateY(100%);
+    transition: transform var(--yuzi-settings-layer-transition) var(--yuzi-settings-layer-easing);
+}
+
+.phone-ios-sheet {
     max-height: var(--yuzi-settings-sheet-max-height);
     padding-bottom: var(--yuzi-settings-sheet-padding-bottom);
     box-sizing: border-box;
@@ -31,11 +42,10 @@
     background: var(--yuzi-settings-group-page);
     color: var(--yuzi-settings-text-primary);
     box-shadow: var(--yuzi-settings-sheet-shadow);
-    transform: translateY(100%);
-    transition: transform var(--yuzi-settings-layer-transition) var(--yuzi-settings-layer-easing);
 }
 
-.phone-ios-layer.is-visible .phone-ios-sheet {
+.phone-ios-layer.is-visible .phone-ios-sheet,
+.phone-ios-layer.is-visible .phone-ios-action-sheet {
     transform: translateY(0);
 }
 
@@ -118,7 +128,11 @@
 }
 
 .phone-ios-option:active,
-.phone-ios-option:focus-visible {
+.phone-ios-option:focus-visible,
+.phone-ios-action-btn:active,
+.phone-ios-action-btn:focus-visible,
+.phone-confirm-dialog-btn:active,
+.phone-confirm-dialog-btn:focus-visible {
     outline: none;
     background: var(--yuzi-settings-group-fill);
 }
@@ -144,16 +158,8 @@
 
 /* 操作菜单（action sheet）：图标来源选择等 */
 .phone-ios-action-sheet {
-    display: flex;
-    flex-direction: column;
     gap: var(--yuzi-settings-action-sheet-gap);
     margin: 0 var(--yuzi-settings-action-sheet-inset) var(--yuzi-settings-action-sheet-bottom);
-    transform: translateY(100%);
-    transition: transform var(--yuzi-settings-layer-transition) var(--yuzi-settings-layer-easing);
-}
-
-.phone-ios-layer.is-visible .phone-ios-action-sheet {
-    transform: translateY(0);
 }
 
 .phone-ios-action-group {
@@ -197,12 +203,6 @@
     background: var(--yuzi-settings-group-separator);
 }
 
-.phone-ios-action-btn:active,
-.phone-ios-action-btn:focus-visible {
-    outline: none;
-    background: var(--yuzi-settings-group-fill);
-}
-
 .phone-ios-action-btn.is-danger {
     color: var(--yuzi-settings-group-danger);
 }
@@ -213,19 +213,8 @@
 
 /* 居中确认框：全局 showConfirmDialog / showAlertDialog 共用 */
 .phone-confirm-dialog-overlay {
-    position: absolute;
-    inset: 0;
-    z-index: var(--yuzi-settings-layer-z-index);
-    display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--yuzi-settings-layer-scrim);
-    opacity: 0;
-    transition: opacity var(--yuzi-settings-layer-transition) var(--yuzi-settings-layer-easing);
-}
-
-.phone-confirm-dialog-overlay.phone-confirm-dialog-show {
-    opacity: 1;
 }
 
 .phone-confirm-dialog {
@@ -277,12 +266,6 @@
 
 .phone-confirm-dialog-btn + .phone-confirm-dialog-btn {
     border-left: var(--yuzi-settings-row-divider-width) solid var(--yuzi-settings-group-separator);
-}
-
-.phone-confirm-dialog-btn:active,
-.phone-confirm-dialog-btn:focus-visible {
-    outline: none;
-    background: var(--yuzi-settings-group-fill);
 }
 
 .phone-confirm-dialog-confirm {

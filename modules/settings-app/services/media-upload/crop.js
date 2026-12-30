@@ -1,212 +1,102 @@
 import { t } from '../../../i18n/index.js';
-import {
-    clampNumber,
-    loadImage,
-    normalizeCoverage,
-    normalizeCropRect,
-} from './core.js';
-import {
-    getPhoneTemporaryLayerHost,
-    mountPhoneTemporaryLayer,
-} from '../../../phone-core/shell-temporary-layer-host.js';
+import { clampNumber, loadImage, normalizeCoverage, normalizeCropRect } from './core.js';
+import { getPhoneTemporaryLayerHost, mountPhoneTemporaryLayer } from '../../../phone-core/shell-temporary-layer-host.js';
 
 export function mountPhoneImageCropOverlay(overlay, onClose = null) {
     if (!getPhoneTemporaryLayerHost()) return null;
     return mountPhoneTemporaryLayer(overlay, onClose);
 }
 
+const centeredRect = (w, h) => normalizeCropRect({ x: (1 - w) / 2, y: (1 - h) / 2, w, h });
+
 function buildInitialCropRect(preset, naturalWidth, naturalHeight, coverage = 0.78) {
     const safePreset = String(preset || '').trim();
     const safeCoverage = normalizeCoverage(coverage);
-
-    const buildCenteredAspectRect = (aspectRatio, frameCoverage = safeCoverage) => {
+    const centeredAspect = (aspectRatio, frameCoverage = safeCoverage) => {
         const ratio = Number(aspectRatio);
         if (!Number.isFinite(ratio) || ratio <= 0 || naturalWidth <= 0 || naturalHeight <= 0) {
-            const fallbackSize = clampNumber(frameCoverage, 0.5, 0.92, 0.72);
-            return normalizeCropRect({
-                x: (1 - fallbackSize) / 2,
-                y: (1 - fallbackSize) / 2,
-                w: fallbackSize,
-                h: fallbackSize,
-            });
+            const s = clampNumber(frameCoverage, 0.5, 0.92, 0.72);
+            return centeredRect(s, s);
         }
-
-        const targetCoverage = clampNumber(frameCoverage, 0.52, 0.94, 0.78);
-        const maxWByCoverage = targetCoverage;
-        const maxHByCoverage = targetCoverage;
+        const cap = clampNumber(frameCoverage, 0.52, 0.94, 0.78);
         const imageRatio = naturalWidth / naturalHeight;
-
-        let w = maxWByCoverage;
-        let h = (w * imageRatio) / ratio;
-        if (h > maxHByCoverage) {
-            h = maxHByCoverage;
-            w = (h * ratio) / imageRatio;
-        }
-
-        return normalizeCropRect({ x: (1 - w) / 2, y: (1 - h) / 2, w, h });
+        let w = cap, h = (w * imageRatio) / ratio;
+        if (h > cap) { h = cap; w = (h * ratio) / imageRatio; }
+        return centeredRect(w, h);
     };
 
-    if (safePreset === 'icon' || safePreset === 'button-cover' || safePreset === 'toggle-cover') {
+    if (['icon', 'button-cover', 'toggle-cover'].includes(safePreset)) {
         const size = clampNumber(safeCoverage, 0.5, 0.92, 0.72);
-        return normalizeCropRect({
-            x: (1 - size) / 2,
-            y: (1 - size) / 2,
-            w: size,
-            h: size,
-        });
+        return centeredRect(size, size);
     }
-
-    if (safePreset === 'toggle-cover-circle') {
-        return buildCenteredAspectRect(1, 0.8);
-    }
-
-    if (safePreset === 'toggle-cover-rounded') {
-        return buildCenteredAspectRect(2.6, 0.88);
-    }
-
+    if (safePreset === 'toggle-cover-circle') return centeredAspect(1, 0.8);
+    if (safePreset === 'toggle-cover-rounded') return centeredAspect(2.6, 0.88);
     if (safePreset === 'background') {
         const isPortrait = naturalHeight > naturalWidth;
-        const w = isPortrait ? 0.88 : 0.92;
-        const h = isPortrait ? 0.84 : 0.78;
-        return normalizeCropRect({
-            x: (1 - w) / 2,
-            y: (1 - h) / 2,
-            w,
-            h,
-        });
+        return centeredRect(isPortrait ? 0.88 : 0.92, isPortrait ? 0.84 : 0.78);
     }
-
-    const w = clampNumber(safeCoverage, 0.52, 0.9, 0.78);
-    const h = clampNumber(safeCoverage, 0.52, 0.9, 0.78);
-    return normalizeCropRect({
-        x: (1 - w) / 2,
-        y: (1 - h) / 2,
-        w,
-        h,
-    });
+    const size = clampNumber(safeCoverage, 0.52, 0.9, 0.78);
+    return centeredRect(size, size);
 }
 
 function computeNextCropRect(startRect, dragType, dx, dy, constraints = {}) {
     const minW = clampNumber(constraints.minW, 0.02, 0.95, 0.08);
     const minH = clampNumber(constraints.minH, 0.02, 0.95, 0.08);
-    const safeStart = normalizeCropRect(startRect, { minW, minH });
-
-    let left = safeStart.x;
-    let top = safeStart.y;
-    let right = safeStart.x + safeStart.w;
-    let bottom = safeStart.y + safeStart.h;
-
+    const s = normalizeCropRect(startRect, { minW, minH });
     if (dragType === 'move') {
-        const width = safeStart.w;
-        const height = safeStart.h;
-        left = clampNumber(left + dx, 0, Math.max(0, 1 - width), left);
-        top = clampNumber(top + dy, 0, Math.max(0, 1 - height), top);
-        return { x: left, y: top, w: width, h: height };
+        return {
+            x: clampNumber(s.x + dx, 0, Math.max(0, 1 - s.w), s.x),
+            y: clampNumber(s.y + dy, 0, Math.max(0, 1 - s.h), s.y),
+            w: s.w,
+            h: s.h,
+        };
     }
+    const type = String(dragType);
+    let left = s.x + (type.includes('w') ? dx : 0);
+    let right = s.x + s.w + (type.includes('e') ? dx : 0);
+    let top = s.y + (type.includes('n') ? dy : 0);
+    let bottom = s.y + s.h + (type.includes('s') ? dy : 0);
 
-    if (String(dragType).includes('w')) left += dx;
-    if (String(dragType).includes('e')) right += dx;
-    if (String(dragType).includes('n')) top += dy;
-    if (String(dragType).includes('s')) bottom += dy;
-
-    if (right - left < minW) {
-        if (String(dragType).includes('w')) {
-            left = right - minW;
-        } else {
-            right = left + minW;
-        }
-    }
-
-    if (bottom - top < minH) {
-        if (String(dragType).includes('n')) {
-            top = bottom - minH;
-        } else {
-            bottom = top + minH;
-        }
-    }
-
-    left = Math.max(0, left);
-    top = Math.max(0, top);
-    right = Math.min(1, right);
-    bottom = Math.min(1, bottom);
-
-    if (right - left < minW) {
-        if (String(dragType).includes('w')) {
-            left = Math.max(0, right - minW);
-        } else {
-            right = Math.min(1, left + minW);
-        }
-    }
-
-    if (bottom - top < minH) {
-        if (String(dragType).includes('n')) {
-            top = Math.max(0, bottom - minH);
-        } else {
-            bottom = Math.min(1, top + minH);
-        }
-    }
-
-    return normalizeCropRect({
-        x: left,
-        y: top,
-        w: right - left,
-        h: bottom - top,
-    }, { minW, minH });
+    const clampAxis = (start, end, minSpan, adjustStart) => {
+        if (end - start < minSpan) { if (adjustStart) start = end - minSpan; else end = start + minSpan; }
+        start = Math.max(0, start); end = Math.min(1, end);
+        if (end - start < minSpan) { if (adjustStart) start = Math.max(0, end - minSpan); else end = Math.min(1, start + minSpan); }
+        return [start, end];
+    };
+    [left, right] = clampAxis(left, right, minW, type.includes('w'));
+    [top, bottom] = clampAxis(top, bottom, minH, type.includes('n'));
+    return normalizeCropRect({ x: left, y: top, w: right - left, h: bottom - top }, { minW, minH });
 }
 
 function buildCropDataUrl(sourceImage, cropRect) {
     const naturalWidth = Number(sourceImage?.naturalWidth || sourceImage?.width || 0);
     const naturalHeight = Number(sourceImage?.naturalHeight || sourceImage?.height || 0);
-    if (naturalWidth <= 0 || naturalHeight <= 0) {
-        throw new Error(t("图片尺寸无效，无法裁剪"));
-    }
-
-    const safeRect = normalizeCropRect(cropRect, {
-        minW: Math.max(0.02, 24 / naturalWidth),
-        minH: Math.max(0.02, 24 / naturalHeight),
-    });
-
-    const sx = Math.max(0, Math.round(safeRect.x * naturalWidth));
-    const sy = Math.max(0, Math.round(safeRect.y * naturalHeight));
+    if (naturalWidth <= 0 || naturalHeight <= 0) throw new Error(t("图片尺寸无效，无法裁剪"));
+    const safeRect = normalizeCropRect(cropRect, { minW: Math.max(0.02, 24 / naturalWidth), minH: Math.max(0.02, 24 / naturalHeight) });
     const sw = Math.max(1, Math.round(safeRect.w * naturalWidth));
     const sh = Math.max(1, Math.round(safeRect.h * naturalHeight));
-
     const canvas = document.createElement('canvas');
-    canvas.width = sw;
-    canvas.height = sh;
+    canvas.width = sw; canvas.height = sh;
     const ctx = canvas.getContext('2d', { alpha: true });
-    if (!ctx) {
-        throw new Error(t("无法创建裁剪画布"));
-    }
-
-    ctx.drawImage(sourceImage, sx, sy, sw, sh, 0, 0, sw, sh);
+    if (!ctx) throw new Error(t("无法创建裁剪画布"));
+    ctx.drawImage(sourceImage, Math.max(0, Math.round(safeRect.x * naturalWidth)), Math.max(0, Math.round(safeRect.y * naturalHeight)), sw, sh, 0, 0, sw, sh);
     return canvas.toDataURL('image/png');
 }
 
 export async function compressDataUrl(rawDataUrl, { maxWidth = 1440, maxHeight = 1440, quality = 0.82 } = {}) {
     const img = await loadImage(rawDataUrl);
-    const srcW = Number(img.naturalWidth || img.width || 0);
-    const srcH = Number(img.naturalHeight || img.height || 0);
+    const srcW = Number(img.naturalWidth || img.width || 0), srcH = Number(img.naturalHeight || img.height || 0);
     if (srcW <= 0 || srcH <= 0) return rawDataUrl;
-
     const ratio = Math.min(1, maxWidth / srcW, maxHeight / srcH);
-    const targetW = Math.max(1, Math.round(srcW * ratio));
-    const targetH = Math.max(1, Math.round(srcH * ratio));
-
     const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
+    canvas.width = Math.max(1, Math.round(srcW * ratio));
+    canvas.height = Math.max(1, Math.round(srcH * ratio));
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return rawDataUrl;
-
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const webp = canvas.toDataURL('image/webp', clampNumber(quality, 0.5, 0.92, 0.82));
-    if (typeof webp === 'string' && webp.startsWith('data:image/webp')) {
-        return webp;
-    }
-
-    return canvas.toDataURL('image/jpeg', clampNumber(quality, 0.5, 0.9, 0.82));
+    return typeof webp === 'string' && webp.startsWith('data:image/webp')
+        ? webp : canvas.toDataURL('image/jpeg', clampNumber(quality, 0.5, 0.9, 0.82));
 }
 
 export function createCropRuntimeAdapter(runtime) {
@@ -215,13 +105,11 @@ export function createCropRuntimeAdapter(runtime) {
     return {
         addEventListener(target, type, handler, options) {
             if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') return () => {};
-            if (safeRuntime?.addEventListener) {
-                return safeRuntime.addEventListener(target, type, handler, options);
-            }
+            if (safeRuntime?.addEventListener) return safeRuntime.addEventListener(target, type, handler, options);
             target.addEventListener(type, handler, options);
-            const cleanup = () => target.removeEventListener(type, handler, options);
-            cleanups.push(cleanup);
-            return cleanup;
+            const off = () => target.removeEventListener(type, handler, options);
+            cleanups.push(off);
+            return off;
         },
         setTimeout(callback, delay) {
             if (safeRuntime?.setTimeout) return safeRuntime.setTimeout(callback, delay);
@@ -245,9 +133,7 @@ export function createCropRuntimeAdapter(runtime) {
             return !!safeRuntime?.isDisposed?.();
         },
         cleanupAll() {
-            cleanups.splice(0).forEach((cleanup) => {
-                try { cleanup(); } catch {}
-            });
+            cleanups.splice(0).forEach((cleanup) => { try { cleanup(); } catch {} });
         },
     };
 }
@@ -264,63 +150,40 @@ export async function openImageCropDialog(rawDataUrl, options = {}) {
     const showFullImageButton = options.showCropFullImageButton !== false;
     const fullImageButtonText = String(options.cropFullImageButtonText || t("全图")).trim() || t("全图");
 
+    const handlesHtml = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+        .map(h => `<span class="phone-image-crop-handle" data-handle="${h}"></span>`).join('');
     const overlay = document.createElement('div');
     overlay.className = 'phone-image-crop-overlay';
-    overlay.innerHTML = `
-        <div class="phone-image-crop-dialog" role="dialog" aria-modal="true">
-            <div class="phone-image-crop-head">
-                <div class="phone-image-crop-title"></div>
-                <div class="phone-image-crop-desc"></div>
+    overlay.innerHTML = `<div class="phone-image-crop-dialog" role="dialog" aria-modal="true">
+        <div class="phone-image-crop-head"><div class="phone-image-crop-title"></div><div class="phone-image-crop-desc"></div></div>
+        <div class="phone-image-crop-stage-wrap"><div class="phone-image-crop-stage">
+            <img class="phone-image-crop-image" alt="${t`待裁剪图片`}">
+            <div class="phone-image-crop-box">
+                <div class="phone-image-crop-grid">
+                    <span class="phone-image-crop-guideline is-vertical is-one"></span><span class="phone-image-crop-guideline is-vertical is-two"></span>
+                    <span class="phone-image-crop-guideline is-horizontal is-one"></span><span class="phone-image-crop-guideline is-horizontal is-two"></span>
+                </div>
+                ${handlesHtml}
             </div>
-            <div class="phone-image-crop-stage-wrap">
-                <div class="phone-image-crop-stage">
-                    <img class="phone-image-crop-image" alt="${t`待裁剪图片`}">
-                    <div class="phone-image-crop-box">
-                        <div class="phone-image-crop-grid">
-                            <span class="phone-image-crop-guideline is-vertical is-one"></span>
-                            <span class="phone-image-crop-guideline is-vertical is-two"></span>
-                            <span class="phone-image-crop-guideline is-horizontal is-one"></span>
-                            <span class="phone-image-crop-guideline is-horizontal is-two"></span>
-                        </div>
-                        <span class="phone-image-crop-handle" data-handle="nw"></span>
-                        <span class="phone-image-crop-handle" data-handle="n"></span>
-                        <span class="phone-image-crop-handle" data-handle="ne"></span>
-                        <span class="phone-image-crop-handle" data-handle="e"></span>
-                        <span class="phone-image-crop-handle" data-handle="se"></span>
-                        <span class="phone-image-crop-handle" data-handle="s"></span>
-                        <span class="phone-image-crop-handle" data-handle="sw"></span>
-                        <span class="phone-image-crop-handle" data-handle="w"></span>
-                    </div>
-                </div>
+        </div></div>
+        <div class="phone-image-crop-meta"></div>
+        <div class="phone-image-crop-actions">
+            <div class="phone-image-crop-actions-secondary">
+                <button type="button" class="phone-settings-btn phone-image-crop-reset">${t`重置`}</button>
+                ${showFullImageButton ? '<button type="button" class="phone-settings-btn phone-image-crop-full"></button>' : ''}
             </div>
-            <div class="phone-image-crop-meta"></div>
-            <div class="phone-image-crop-actions">
-                <div class="phone-image-crop-actions-secondary">
-                    <button type="button" class="phone-settings-btn phone-image-crop-reset">${t`重置`}</button>
-                    ${showFullImageButton ? '<button type="button" class="phone-settings-btn phone-image-crop-full"></button>' : ''}
-                </div>
-                <div class="phone-image-crop-actions-main">
-                    <button type="button" class="phone-settings-btn phone-image-crop-cancel">${t`取消`}</button>
-                    <button type="button" class="phone-settings-btn phone-settings-btn-primary phone-image-crop-confirm">${t`确认裁剪`}</button>
-                </div>
+            <div class="phone-image-crop-actions-main">
+                <button type="button" class="phone-settings-btn phone-image-crop-cancel">${t`取消`}</button>
+                <button type="button" class="phone-settings-btn phone-settings-btn-primary phone-image-crop-confirm">${t`确认裁剪`}</button>
             </div>
         </div>
-    `;
+    </div>`;
 
-    const titleEl = overlay.querySelector('.phone-image-crop-title');
-    const descEl = overlay.querySelector('.phone-image-crop-desc');
-    const imageEl = overlay.querySelector('.phone-image-crop-image');
-    const stageEl = overlay.querySelector('.phone-image-crop-stage');
-    const boxEl = overlay.querySelector('.phone-image-crop-box');
-    const metaEl = overlay.querySelector('.phone-image-crop-meta');
-    const resetBtn = overlay.querySelector('.phone-image-crop-reset');
-    const fullBtn = overlay.querySelector('.phone-image-crop-full');
-    const cancelBtn = overlay.querySelector('.phone-image-crop-cancel');
-    const confirmBtn = overlay.querySelector('.phone-image-crop-confirm');
-    const handleEls = Array.from(overlay.querySelectorAll('.phone-image-crop-handle'));
-
-    if (titleEl) titleEl.textContent = title;
-    if (descEl) descEl.textContent = description;
+    const q = sel => overlay.querySelector(sel);
+    const imageEl = q('.phone-image-crop-image'), stageEl = q('.phone-image-crop-stage');
+    const boxEl = q('.phone-image-crop-box'), metaEl = q('.phone-image-crop-meta'), fullBtn = q('.phone-image-crop-full');
+    if (q('.phone-image-crop-title')) q('.phone-image-crop-title').textContent = title;
+    if (q('.phone-image-crop-desc')) q('.phone-image-crop-desc').textContent = description;
     if (fullBtn) fullBtn.textContent = fullImageButtonText;
     if (imageEl instanceof HTMLImageElement) imageEl.src = rawDataUrl;
 
@@ -332,189 +195,101 @@ export async function openImageCropDialog(rawDataUrl, options = {}) {
     };
 
     let cropRect = buildInitialCropRect(preset, naturalWidth, naturalHeight, initialCoverage);
-    let displayRect = null;
-    let dragState = null;
-    let resolvePromise;
-    let isClosed = false;
-    let unmountOverlay = () => {};
+    let displayRect = null, dragState = null, resolvePromise, isClosed = false, unmountOverlay = () => {};
     const isDialogActive = () => !isClosed && !runtime.isDisposed();
+
+    const renderCropBox = () => {
+        if (!isDialogActive() || !(boxEl instanceof HTMLElement) || !(metaEl instanceof HTMLElement) || !displayRect) return;
+        Object.assign(boxEl.style, {
+            left: `${displayRect.left + cropRect.x * displayRect.width}px`,
+            top: `${displayRect.top + cropRect.y * displayRect.height}px`,
+            width: `${cropRect.w * displayRect.width}px`,
+            height: `${cropRect.h * displayRect.height}px`,
+        });
+        metaEl.textContent = t`裁剪区域：${Math.max(1, Math.round(cropRect.w * naturalWidth))} × ${Math.max(1, Math.round(cropRect.h * naturalHeight))}px`;
+    };
 
     const syncDisplayRect = () => {
         if (!isDialogActive()) return;
         if (!(stageEl instanceof HTMLElement) || !(imageEl instanceof HTMLImageElement)) return;
-        const stageBox = stageEl.getBoundingClientRect();
-        const imageBox = imageEl.getBoundingClientRect();
+        const stageBox = stageEl.getBoundingClientRect(), imageBox = imageEl.getBoundingClientRect();
         if (imageBox.width <= 0 || imageBox.height <= 0) return;
-
-        displayRect = {
-            left: imageBox.left - stageBox.left,
-            top: imageBox.top - stageBox.top,
-            width: imageBox.width,
-            height: imageBox.height,
-        };
+        displayRect = { left: imageBox.left - stageBox.left, top: imageBox.top - stageBox.top, width: imageBox.width, height: imageBox.height };
         renderCropBox();
     };
 
-    const renderCropBox = () => {
-        if (!isDialogActive()) return;
-        if (!(boxEl instanceof HTMLElement) || !(metaEl instanceof HTMLElement) || !displayRect) return;
-
-        boxEl.style.left = `${displayRect.left + cropRect.x * displayRect.width}px`;
-        boxEl.style.top = `${displayRect.top + cropRect.y * displayRect.height}px`;
-        boxEl.style.width = `${cropRect.w * displayRect.width}px`;
-        boxEl.style.height = `${cropRect.h * displayRect.height}px`;
-
-        const pixelWidth = Math.max(1, Math.round(cropRect.w * naturalWidth));
-        const pixelHeight = Math.max(1, Math.round(cropRect.h * naturalHeight));
-        metaEl.textContent = t`裁剪区域：${pixelWidth} × ${pixelHeight}px`;
-    };
-
-    const stopDragging = () => {
-        dragState = null;
-        overlay.classList.remove('is-dragging');
-    };
-
+    const stopDragging = () => { dragState = null; overlay.classList.remove('is-dragging'); };
     const startDragging = (type, event) => {
-        if (!isDialogActive()) return;
-        if (!displayRect) return;
-        dragState = {
-            type,
-            startX: event.clientX,
-            startY: event.clientY,
-            startRect: { ...cropRect },
-        };
+        if (!isDialogActive() || !displayRect) return;
+        dragState = { type, startX: event.clientX, startY: event.clientY, startRect: { ...cropRect } };
         overlay.classList.add('is-dragging');
         event.preventDefault();
     };
-
-    const handlePointerMove = (event) => {
-        if (!isDialogActive()) return;
-        if (!dragState || !displayRect) return;
-        const dx = (event.clientX - dragState.startX) / Math.max(1, displayRect.width);
-        const dy = (event.clientY - dragState.startY) / Math.max(1, displayRect.height);
-        cropRect = computeNextCropRect(dragState.startRect, dragState.type, dx, dy, constraints);
-        renderCropBox();
-    };
-
     const closeDialog = (result) => {
         if (isClosed) return;
         isClosed = true;
-        stopDragging();
-        runtime.cleanupAll();
-        unmountOverlay();
-
+        stopDragging(); runtime.cleanupAll(); unmountOverlay();
         overlay.classList.remove('is-visible');
-        try {
-            overlay.remove();
-        } catch {}
+        try { overlay.remove(); } catch {}
         resolvePromise(result);
     };
 
-    const handleKeydown = (event) => {
-        if (!isDialogActive()) return;
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            closeDialog(null);
-        }
-    };
-
     runtime.addEventListener(boxEl, 'pointerdown', (event) => {
-        const target = event.target;
-        if (target instanceof HTMLElement && target.closest('.phone-image-crop-handle')) return;
+        const handle = event.target instanceof HTMLElement ? event.target.closest('.phone-image-crop-handle') : null;
+        if (handle) { const type = String(handle.dataset.handle || '').trim(); if (type) { event.stopPropagation(); startDragging(type, event); } return; }
         startDragging('move', event);
     });
-
-    handleEls.forEach((handle) => {
-        runtime.addEventListener(handle, 'pointerdown', (event) => {
-            const type = String(handle.dataset.handle || '').trim();
-            if (!type) return;
-            event.stopPropagation();
-            startDragging(type, event);
-        });
-    });
-
-    runtime.addEventListener(resetBtn, 'click', () => {
+    runtime.addEventListener(q('.phone-image-crop-reset'), 'click', () => {
         if (!isDialogActive()) return;
         cropRect = buildInitialCropRect(preset, naturalWidth, naturalHeight, initialCoverage);
         renderCropBox();
     });
-
-    if (fullBtn) {
-        runtime.addEventListener(fullBtn, 'click', () => {
-            if (!isDialogActive()) return;
-            cropRect = normalizeCropRect({ x: 0, y: 0, w: 1, h: 1 }, constraints);
-            renderCropBox();
-        });
-    }
-
-    runtime.addEventListener(cancelBtn, 'click', () => closeDialog(null));
-    runtime.addEventListener(overlay, 'click', (event) => {
-        if (event.target === overlay) {
-            closeDialog(null);
-        }
-    });
-
-    runtime.addEventListener(confirmBtn, 'click', () => {
+    if (fullBtn) runtime.addEventListener(fullBtn, 'click', () => {
         if (!isDialogActive()) return;
-        try {
-            const croppedDataUrl = buildCropDataUrl(sourceImage, cropRect);
-            closeDialog(croppedDataUrl);
-        } catch (error) {
-            closeDialog(Promise.reject(error));
-        }
+        cropRect = normalizeCropRect({ x: 0, y: 0, w: 1, h: 1 }, constraints);
+        renderCropBox();
+    });
+    runtime.addEventListener(q('.phone-image-crop-cancel'), 'click', () => closeDialog(null));
+    runtime.addEventListener(overlay, 'click', e => { if (e.target === overlay) closeDialog(null); });
+    runtime.addEventListener(q('.phone-image-crop-confirm'), 'click', () => {
+        if (!isDialogActive()) return;
+        try { closeDialog(buildCropDataUrl(sourceImage, cropRect)); }
+        catch (error) { closeDialog(Promise.reject(error)); }
     });
 
-    const resultPromise = new Promise((resolve) => {
-        resolvePromise = resolve;
-    });
-
+    const resultPromise = new Promise((resolve) => { resolvePromise = resolve; });
     if (runtime.isDisposed()) return null;
+    unmountOverlay = mountPhoneImageCropOverlay(overlay, () => { if (!isClosed) closeDialog(null); });
+    if (!unmountOverlay) { runtime.cleanupAll(); return null; }
 
-    unmountOverlay = mountPhoneImageCropOverlay(overlay, () => {
-        if (!isClosed) closeDialog(null);
+    runtime.addEventListener(window, 'pointermove', (event) => {
+        if (!isDialogActive() || !dragState || !displayRect) return;
+        cropRect = computeNextCropRect(
+            dragState.startRect, dragState.type,
+            (event.clientX - dragState.startX) / Math.max(1, displayRect.width),
+            (event.clientY - dragState.startY) / Math.max(1, displayRect.height),
+            constraints,
+        );
+        renderCropBox();
     });
-    if (!unmountOverlay) {
-        runtime.cleanupAll();
-        return null;
-    }
-
-    runtime.addEventListener(window, 'pointermove', handlePointerMove);
     runtime.addEventListener(window, 'pointerup', stopDragging);
-    runtime.addEventListener(window, 'keydown', handleKeydown);
+    runtime.addEventListener(window, 'keydown', (e) => { if (isDialogActive() && e.key === 'Escape') { e.preventDefault(); closeDialog(null); } });
     runtime.addEventListener(window, 'resize', syncDisplayRect);
-    runtime.registerCleanup(() => {
-        unmountOverlay();
-        overlay.remove();
-    });
+    runtime.registerCleanup(() => { unmountOverlay(); overlay.remove(); });
 
+    const scheduleSync = () => {
+        runtime.requestAnimationFrame(syncDisplayRect);
+        runtime.setTimeout(() => { if (isDialogActive()) syncDisplayRect(); }, 30);
+    };
     runtime.requestAnimationFrame(() => {
         if (!isDialogActive()) return;
         overlay.classList.add('is-visible');
         syncDisplayRect();
-        runtime.setTimeout(() => {
-            if (!isDialogActive()) return;
-            syncDisplayRect();
-        }, 30);
+        runtime.setTimeout(() => { if (isDialogActive()) syncDisplayRect(); }, 30);
     });
-
     if (imageEl instanceof HTMLImageElement) {
-        if (imageEl.complete) {
-            runtime.requestAnimationFrame(syncDisplayRect);
-        } else {
-            runtime.addEventListener(imageEl, 'load', () => {
-                if (!isDialogActive()) return;
-                runtime.requestAnimationFrame(syncDisplayRect);
-                runtime.setTimeout(() => {
-                    if (!isDialogActive()) return;
-                    syncDisplayRect();
-                }, 30);
-            }, { once: true });
-        }
+        if (imageEl.complete) runtime.requestAnimationFrame(syncDisplayRect);
+        else runtime.addEventListener(imageEl, 'load', () => { if (isDialogActive()) scheduleSync(); }, { once: true });
     }
-
-    const result = await resultPromise;
-    if (result && typeof result.then === 'function') {
-        return result;
-    }
-    return result;
+    return await resultPromise;
 }

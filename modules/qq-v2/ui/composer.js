@@ -1,3 +1,5 @@
+import { isScrollContainerNearBottom } from '../../phone-core/stable-scroll-anchor.js';
+
 function asText(value) {
     return String(value ?? '');
 }
@@ -88,6 +90,7 @@ export function createComposerAutoHeightController({
     cancelFrame = (frameId) => globalThis.cancelAnimationFrame(frameId),
     getComputedStyle = (element) => globalThis.getComputedStyle(element),
     measureContentHeight,
+    getMessageStream,
 } = {}) {
     let disposed = false;
     let frameId = null;
@@ -119,7 +122,10 @@ export function createComposerAutoHeightController({
         const nextOverflow = contentHeight > maxHeight ? 'auto' : 'hidden';
 
         if (Math.abs(nextHeight - currentHeight) >= 0.5) {
+            const stream = getMessageStream?.();
+            const followLatest = isScrollContainerNearBottom(stream);
             input.style.height = `${nextHeight}px`;
+            if (followLatest) stream.scrollTop = stream.scrollHeight;
         }
         if (computedStyle?.overflowY !== nextOverflow) {
             input.style.overflowY = nextOverflow;
@@ -157,7 +163,7 @@ export function normalizeComposerSubmission(value) {
 export function shouldSubmitComposerKey(event = {}) {
     return event.key === 'Enter'
         && event.shiftKey !== true
-        && event.isComposing !== true;
+        && event.isComposing !== true && event.keyCode !== 229;
 }
 
 /** The composer has one action slot; the existing stop control always wins. */

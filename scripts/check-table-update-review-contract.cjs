@@ -19,7 +19,6 @@ const FILES = {
     snapshot: 'modules/table-update-review/snapshot.js',
     navigationIntent: 'modules/table-update-review/navigation-intent.js',
     viewerRuntime: 'modules/table-viewer/generic-runtime.js',
-    reviewIntentResolver: 'modules/table-viewer/review-intent-resolver.js',
 };
 
 function read(relativePath) {
@@ -38,6 +37,39 @@ function appearsBefore(content, firstSnippet, secondSnippet) {
 
 function check(results, fileKey, description, ok) {
     results.push({ file: FILES[fileKey], description, ok });
+}
+
+async function verifyRowTargets() {
+    const assert = require('node:assert/strict');
+    const { normalizeTableSnapshot } = await import('../modules/table-update-review/snapshot.js');
+    const { diffSnapshots } = await import('../modules/table-update-review/diff-engine.js');
+    const { setReviewState, resetReviewState } = await import('../modules/table-update-review/store.js');
+    const { createGenericListProjection } = await import('../modules/table-viewer/list-page-renderer.js');
+    const { resolveReviewIntentTargetRowIndex: jump } = await import('../modules/table-viewer/review-intent-resolver.js');
+    const { selectTableRows } = await import('../modules/fullscreen-overlay/sources/generic-table.js');
+    const sheetKey = 'sheet_story';
+    for (const name of ['row_id', 'ROW_ID', ' Row_Id ', '行号']) {
+        const headers = ['名称', name];
+        const snapshot = title => normalizeTableSnapshot({
+            [sheetKey]: { content: [headers, [title, 'a  b'], ['乙', 'b']] },
+        });
+        const diff = diffSnapshots(snapshot('甲'), snapshot('改名'));
+        setReviewState(diff);
+        const rows = [['乙', 'b'], ['改名', 'a  b']];
+        const options = { sheetKey, headers, rows, state: { onlyShowReviewUpdates: true } };
+        const { updatedRowIds: rowIds, updatedRowIndexes: rowIndexes, changes } = diff.tables[0];
+        assert.deepEqual(rowIds, ['a  b'], name);
+        assert.deepEqual(createGenericListProjection(options).read().filteredRows.map(r => r.rowIndex), [1], name);
+        assert.equal(jump(changes[0], options).rowIndex, 1, '移动过的行按原行号跳转');
+        const selected = selectTableRows({ headers, rows, rowSelection: { rowIds, rowIndexes } }, { strictRowId: true });
+        assert.deepEqual(selected.map(r => r.rowIndex), [1], name);
+        resetReviewState();
+    }
+    const options = { headers: ['行号', 'row_id'], rows: [['a', 'b'], ['b', 'a']] };
+    assert.deepEqual(jump({ rowId: 'a', rowIndex: 0 }, options), { found: true, rowIndex: 1, matchedBy: 'rowId' });
+    assert.deepEqual(jump({ rowIndex: 0 }, options), { found: true, rowIndex: 0, matchedBy: 'rowIndex' });
+    assert.equal(jump({ rowId: 'gone', rowIndex: 0 }, options).found, false, '旧行消失不得跳到占位的新行');
+    assert.equal(jump({ changeType: 'delete', rowIndex: 0 }, options).found, false);
 }
 
 async function main() {
@@ -160,8 +192,9 @@ async function main() {
     check(results, 'interactions', '审核导航不保留 table-generic 旁路或无 attempt 导航', !has(contents.interactions, 'TABLE_GENERIC_ROUTE_PREFIX')
         && !has(contents.interactions, 'navigate(target.route);'));
 
-    check(results, 'service', '审核服务使用 subscribeTableUpdate 订阅表格更新', has(contents.service, "import { subscribeTableUpdate } from '../phone-core/callbacks.js';")
-        && has(contents.service, 'const unsubscribe = subscribeTableUpdate((event) => {'));
+    check(results, 'service', '审核服务使用 subscribeTableUpdate 订阅表格更新', /import\s*\{[^}]*\bsubscribeTableUpdate\b[^}]*\}\s*from '\.\.\/phone-core\/callbacks\.js'/.test(contents.service)
+        && has(contents.service, 'deps.subscribeTableUpdate(handleTableUpdate)')
+        && /const defaultDeps[^]*?\bsubscribeTableUpdate,/.test(contents.service));
     check(results, 'service', '审核服务不得使用全局 registerTableUpdateListener', !has(contents.service, 'registerTableUpdateListener'));
     check(results, 'service', '审核服务订阅 generation/message/chat 事件并交给 session 编排', has(contents.service, 'onGenerationStarted')
         && has(contents.service, 'onMessageReceived')
@@ -225,13 +258,7 @@ async function main() {
         && has(contents.navigationIntent, 'pendingIntent = null;')
         && has(contents.navigationIntent, 'return { ...intent };'));
 
-    check(results, 'reviewIntentResolver', 'viewer resolver 按 delete none、rowId 优先、rowIndex fallback 定位详情行', has(contents.reviewIntentResolver, 'export function resolveReviewIntentTargetRowIndex')
-        && has(contents.reviewIntentResolver, "changeType === 'delete'")
-        && has(contents.reviewIntentResolver, "matchedBy: 'rowId'")
-        && has(contents.reviewIntentResolver, "matchedBy: 'rowIndex'")
-        && has(contents.reviewIntentResolver, "if (targetRowId) {")
-        && has(contents.reviewIntentResolver, "return buildResolvedResult(-1, 'none');\n    }\n\n    const fallbackRowIndex")
-        && appearsBefore(contents.reviewIntentResolver, "return buildResolvedResult(-1, 'none');\n    }\n\n    const fallbackRowIndex", "matchedBy: 'rowIndex'"));
+    await verifyRowTargets();
     check(results, 'viewerRuntime', 'generic runtime 消费审核 intent 后进入详情页而不是自动开启本楼过滤', has(contents.viewerRuntime, 'resolveReviewIntentTargetRowIndex')
         && has(contents.viewerRuntime, 'state.enterDetailMode(rowIndex)')
         && !has(contents.viewerRuntime, "state.set('onlyShowReviewUpdates', true);"));

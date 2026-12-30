@@ -1,9 +1,4 @@
-import { resolveRowIdentity } from '../table-update-review/snapshot.js';
-
-function normalizeRowIndex(value) {
-    const rowIndex = Number(value);
-    return Number.isInteger(rowIndex) && rowIndex >= 0 ? rowIndex : -1;
-}
+import { getReviewRowIdColumn } from '../utils/table-column-metadata.js';
 
 function buildResolvedResult(rowIndex, matchedBy) {
     return {
@@ -18,32 +13,15 @@ export function resolveReviewIntentTargetRowIndex(intent = {}, context = {}) {
     if (changeType === 'delete') return buildResolvedResult(-1, 'delete');
 
     const rows = Array.isArray(context.rows) ? context.rows : [];
-    const headers = Array.isArray(context.headers) ? context.headers : [];
-    const rawHeaders = Array.isArray(context.rawHeaders) ? context.rawHeaders : [];
-    const targetRowId = String(intent?.rowId || '').trim();
+    const targetRowId = String(intent?.rowId ?? '').trim();
 
     if (targetRowId) {
-        const rowIndex = rows.findIndex((row, index) => {
-            if (!Array.isArray(row)) return false;
-            const identity = resolveRowIdentity(row, headers, rawHeaders, index);
-            return String(identity.rowId || '').trim() === targetRowId;
-        });
-        if (rowIndex >= 0) {
-            return {
-                ...buildResolvedResult(rowIndex, 'rowId'),
-                matchedBy: 'rowId',
-            };
-        }
-        return buildResolvedResult(-1, 'none');
+        const { readId } = getReviewRowIdColumn(context.headers, context.rawHeaders);
+        const index = rows.findIndex(row => Array.isArray(row) && readId(row) === targetRowId);
+        return buildResolvedResult(index, index < 0 ? 'none' : 'rowId');
     }
 
-    const fallbackRowIndex = normalizeRowIndex(intent?.rowIndex);
-    if (fallbackRowIndex >= 0 && Array.isArray(rows[fallbackRowIndex])) {
-        return {
-            ...buildResolvedResult(fallbackRowIndex, 'rowIndex'),
-            matchedBy: 'rowIndex',
-        };
-    }
-
-    return buildResolvedResult(-1, 'none');
+    const index = Number(intent?.rowIndex);
+    return Number.isInteger(index) && index >= 0 && Array.isArray(rows[index])
+        ? buildResolvedResult(index, 'rowIndex') : buildResolvedResult(-1, 'none');
 }

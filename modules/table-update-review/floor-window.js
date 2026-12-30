@@ -36,6 +36,11 @@ function resolveEventFloorId(payload) {
     return normalizeFloorId(payload);
 }
 
+export function resolveReviewFloorId(payload) {
+    const floorId = resolveEventFloorId(payload);
+    return floorId >= 0 ? floorId : currentWindow.floorId;
+}
+
 function getFallbackFloorId() {
     return normalizeFloorId(getLastMessageId());
 }

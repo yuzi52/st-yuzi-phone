@@ -69,6 +69,9 @@ export function createImageGenerationOrchestrator(options = {}) {
                 naturalPrompt,
             );
         }
+        const signal = input.signal;
+        const cancelled = prompt => failedResult('cancelled', { code: 'image-generation-cancelled' }, naturalPrompt, prompt);
+        if (signal?.aborted) return cancelled(naturalPrompt);
 
         const timeoutMs = optionalTimeout(input.timeoutMs);
         const translationConfig = input.translation && typeof input.translation === 'object'
@@ -91,7 +94,7 @@ export function createImageGenerationOrchestrator(options = {}) {
                 if (deadline !== null) {
                     translationInput.timeoutMs = Math.max(0, deadline - Number(now()));
                 }
-                if (input.signal) translationInput.signal = input.signal;
+                if (signal) translationInput.signal = signal;
                 translation = await translateImagePrompt(translationInput);
             } catch (error) {
                 translation = {
@@ -130,9 +133,7 @@ export function createImageGenerationOrchestrator(options = {}) {
             }
         }
 
-        if (input.signal?.aborted) {
-            return failedResult('cancelled', { code: 'image-generation-cancelled' }, naturalPrompt, prompt);
-        }
+        if (signal?.aborted) return cancelled(prompt);
 
         const generationInput = {
             prompt,
@@ -149,6 +150,7 @@ export function createImageGenerationOrchestrator(options = {}) {
                 : {}),
             ...(text(input.folder) ? { folder: text(input.folder) } : {}),
             ...(text(input.filename) ? { filename: text(input.filename) } : {}),
+            ...(signal ? { signal } : {}),
         };
 
         let generationResult;

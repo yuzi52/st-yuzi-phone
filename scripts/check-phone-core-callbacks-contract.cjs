@@ -22,13 +22,6 @@ function check(results, fileKey, description, ok) {
     results.push({ file: FILES[fileKey], description, ok });
 }
 
-function extractFunction(source, startNeedle, nextNeedle) {
-    const start = source.indexOf(startNeedle);
-    const end = source.indexOf(nextNeedle, start);
-    if (start < 0 || end < 0) return '';
-    return source.slice(start, end);
-}
-
 function toModuleUrl(relativePath) {
     return pathToFileURL(path.join(ROOT, relativePath)).href;
 }
@@ -324,34 +317,21 @@ async function main() {
     );
 
     const results = [];
-    const subscribeTableUpdate = extractFunction(
-        contents.callbacks,
-        'export function subscribeTableUpdate(callback)',
-        'export function registerTableUpdateListener(callback)',
-    );
-    const subscribeTableFillStart = extractFunction(
-        contents.callbacks,
-        'export function subscribeTableFillStart(callback)',
-        'export function registerTableFillStartListener(callback)',
-    );
-
     check(results, 'callbacks', 'callbacks 使用 scoped logger', has(contents.callbacks, "const logger = Logger.withScope({ scope: 'phone-core/callbacks', feature: 'callbacks' });"));
     check(results, 'callbacks', 'callbacks 新增 shouldSkipSmartRefresh()', has(contents.callbacks, 'function shouldSkipSmartRefresh('));
     check(results, 'callbacks', 'callbacks 新增 dispatchSmartRefreshEvent()', has(contents.callbacks, 'function dispatchSmartRefreshEvent('));
-    check(results, 'callbacks', 'registerTableUpdateListener() 使用结构化注册日志', has(contents.callbacks, "action: 'table-update.register'"));
-    check(results, 'callbacks', 'unregisterTableUpdateListener() 使用结构化注销日志', has(contents.callbacks, "action: 'table-update.unregister'"));
-    check(results, 'callbacks', 'registerTableFillStartListener() 使用结构化注册日志', has(contents.callbacks, "action: 'table-fill-start.register'"));
-    check(results, 'callbacks', 'unregisterTableFillStartListener() 使用结构化注销日志', has(contents.callbacks, "action: 'table-fill-start.unregister'"));
+    for (const action of ['table-update', 'table-fill-start']) {
+        check(results, 'callbacks', action + ' 使用结构化注册和注销日志',
+            has(contents.callbacks, "action: '" + action + "'")
+            && has(contents.callbacks, "action: action + '.register'")
+            && has(contents.callbacks, "action: action + '.unregister'"));
+    }
     check(results, 'callbacks', 'initSmartRefreshListener() 输出 setup 日志', has(contents.callbacks, "action: 'smart-refresh.setup'"));
     check(results, 'callbacks', 'smart refresh 输出 skip 日志', has(contents.callbacks, "action: 'smart-refresh.skip'"));
     check(results, 'callbacks', 'smart refresh 输出 dispatch 日志', has(contents.callbacks, "action: 'smart-refresh.dispatch'"));
-    check(results, 'callbacks', 'subscribeTableUpdate() 失败路径返回 null', has(subscribeTableUpdate, 'return null;'));
-    check(results, 'callbacks', 'subscribeTableUpdate() 禁止返回假 disposer', !has(subscribeTableUpdate, 'return () => {};'));
-    check(results, 'callbacks', 'callbacks 使用共享 fill-start subscriber Set', has(contents.callbacks, 'const tableFillStartSubscribers = new Set();'));
-    check(results, 'callbacks', 'subscribeTableFillStart() 失败路径返回 null', has(subscribeTableFillStart, 'return null;'));
-    check(results, 'callbacks', 'subscribeTableFillStart() 禁止返回假 disposer', !has(subscribeTableFillStart, 'return () => {};'));
-    check(results, 'callbacks', 'fill-start native dispatcher 保留 API 与 callback 身份以避免重复注册', has(contents.callbacks, 'registeredTableFillStartApi === api')
-        && has(contents.callbacks, 'registeredTableFillStartNativeCallback'));
+    // 两种信号的注册失败、退订和回调身份由下方行为检查覆盖。
+    check(results, 'callbacks', '两类通知复用订阅实现', has(contents.callbacks, 'function createTableSignal(')
+        && has(contents.callbacks, 'const subscribers = new Set();'));
 
     check(results, 'lifecycle', 'lifecycle 继续导入 initSmartRefreshListener()', has(contents.lifecycle, 'initSmartRefreshListener'));
     check(results, 'lifecycle', 'lifecycle 继续在 initPhoneUI() 接线 smart refresh', has(contents.lifecycle, 'initSmartRefreshListener();'));

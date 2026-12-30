@@ -9,7 +9,7 @@ const FILES = {
     tableViewerRender: 'modules/table-viewer/render.js',
     theaterRender: 'modules/phone-theater/render.js',
     theaterInteractions: 'modules/phone-theater/interactions.js',
-    liveScene: 'modules/phone-theater/scenes/live.js',
+    liveScene: 'modules/phone-theater/builtin/live.js',
 };
 
 function read(relativePath) {
@@ -52,11 +52,14 @@ function main() {
     check(results, 'theaterInteractions', 'theater 容器 click 优先通过 lifecycle.addEventListener() 托管', has(contents.theaterInteractions, "container.__phoneTheaterClickCleanup = lifecycle.addEventListener(container, 'click', container.__phoneTheaterClickHandler);"));
     check(results, 'theaterInteractions', 'theater 容器 click fallback 保留显式 cleanup', has(contents.theaterInteractions, 'container.__phoneTheaterClickCleanup = () => {'));
 
-    check(results, 'liveScene', 'live scene bindInteractions 接收 context', has(contents.liveScene, 'function bindInteractions(container, context = {})'));
-    check(results, 'liveScene', 'live scene bindBarrageToggle 接收 context', has(contents.liveScene, 'function bindBarrageToggle(toggleButton, context = {})'));
-    check(results, 'liveScene', 'live scene 点击处理检查 isActive', has(contents.liveScene, "typeof context.isActive === 'function' && !context.isActive()"));
-    check(results, 'liveScene', 'live scene 点击处理检查 isDisposed', has(contents.liveScene, "typeof context.isDisposed === 'function' && context.isDisposed()"));
-    check(results, 'liveScene', 'live scene 优先通过 context.addEventListener() 托管弹幕按钮', has(contents.liveScene, "context.addEventListener(toggleButton, 'click', handleClick);"));
+    const live = contents.liveScene;
+    check(results, 'liveScene', '直播页通过宿主取消信号释放资源',
+        has(live, 'export function mount(context)') && has(live, "context.signal.addEventListener('abort', dispose, { once: true })")
+        && has(live, 'return dispose;'));
+    check(results, 'liveScene', '直播离页停止弹幕，不重复清理', /if \(disposed\) return;\s*disposed = true;\s*stopRotation\(\)/.test(live));
+    check(results, 'liveScene', '直播离页移除点击和可见性监听',
+        has(live, "page.removeEventListener('click', click)") && has(live, "document.removeEventListener('visibilitychange', visibilityChanged)"));
+    check(results, 'liveScene', '直播离页取消表格与手机显隐订阅', has(live, 'unsubscribeActivity?.()') && has(live, 'unsubscribe()'));
 
     const failed = results.filter(item => !item.ok);
     if (failed.length > 0) {

@@ -162,17 +162,6 @@ function splitExplicitNames(explicitNames) {
     });
 }
 
-function getTableRows(rawData, sheetKey, rowsBySheetKey) {
-    if (rowsBySheetKey.has(sheetKey)) return rowsBySheetKey.get(sheetKey);
-    const content = Array.isArray(rawData?.[sheetKey]?.content)
-        ? rawData[sheetKey].content
-        : [];
-    if (!Array.isArray(content[0])) return [];
-    const rows = content.slice(1).map(row => Array.isArray(row) ? row : []);
-    rowsBySheetKey.set(sheetKey, rows);
-    return rows;
-}
-
 function normalizePromptPart(value) {
     if (
         value === null
@@ -184,51 +173,28 @@ function normalizePromptPart(value) {
     return normalizeText(value);
 }
 
-function findCharacter(rawData, resolvedMappings, requestedName, rowsBySheetKey, source = 'explicit') {
-    const requestedKey = normalizeName(requestedName);
+function indexCharacters(rawData, resolvedMappings, requestedKeys) {
+    const characters = new Map();
+    if (requestedKeys?.size === 0) return characters;
     for (const mapping of resolvedMappings) {
-        if (
-            mapping.status === 'missing_sheet'
-            || mapping.status === 'missing_header_row'
-            || mapping.status === 'missing_name_column'
-            || mapping.nameColumn?.status !== 'available'
-        ) {
-            continue;
+        if (mapping.nameColumn.status !== 'available') continue;
+        const content = rawData[mapping.sheetKey].content;
+        for (let index = 1; index < content.length; index += 1) {
+            const row = content[index];
+            if (!Array.isArray(row)) continue;
+            const name = normalizeText(row[mapping.nameColumn.columnIndex]);
+            const key = normalizeName(name);
+            if (!key || characters.has(key) || (requestedKeys && !requestedKeys.has(key))) continue;
+            characters.set(key, { name, mapping, row, rowIndex: index - 1 });
+            if (characters.size === requestedKeys?.size) return characters;
         }
-        const rows = getTableRows(rawData, mapping.sheetKey, rowsBySheetKey);
-        const rowIndex = rows.findIndex(
-            row => normalizeName(row[mapping.nameColumn.columnIndex]) === requestedKey,
-        );
-        if (rowIndex < 0) continue;
-
-        const seenPromptColumnIndexes = new Set();
-        const promptParts = mapping.promptColumns
-            .filter((column) => {
-                if (
-                    column.status !== 'available'
-                    || seenPromptColumnIndexes.has(column.columnIndex)
-                ) {
-                    return false;
-                }
-                seenPromptColumnIndexes.add(column.columnIndex);
-                return true;
-            })
-            .sort((left, right) => left.columnIndex - right.columnIndex)
-            .map(column => normalizePromptPart(rows[rowIndex][column.columnIndex]))
-            .filter(Boolean);
-        return {
-            name: requestedName,
-            source,
-            matched: true,
-            mappingId: mapping.mappingId,
-            sheetKey: mapping.sheetKey,
-            rowIndex,
-            promptParts,
-        };
     }
+    return characters;
+}
 
-    return {
-        name: requestedName,
+function resolveCharacter(name, match, source) {
+    if (!match) return {
+        name,
         source,
         matched: false,
         mappingId: '',
@@ -236,50 +202,31 @@ function findCharacter(rawData, resolvedMappings, requestedName, rowsBySheetKey,
         rowIndex: -1,
         promptParts: [],
     };
+    const { mapping, row, rowIndex } = match;
+    const indexes = new Set(mapping.promptColumns.filter(column => column.status === 'available').map(column => column.columnIndex));
+    return {
+        name,
+        source,
+        matched: true,
+        mappingId: mapping.mappingId,
+        sheetKey: mapping.sheetKey,
+        rowIndex,
+        promptParts: [...indexes].sort((a, b) => a - b).map(index => normalizePromptPart(row[index])).filter(Boolean),
+    };
 }
 
-function collectKnownNames(rawData, resolvedMappings, rowsBySheetKey) {
-    const knownNames = [];
-    const seen = new Set();
-    resolvedMappings.forEach((mapping) => {
-        if (
-            mapping.status === 'missing_sheet'
-            || mapping.status === 'missing_header_row'
-            || mapping.status === 'missing_name_column'
-            || mapping.nameColumn?.status !== 'available'
-        ) {
-            return;
-        }
-        getTableRows(rawData, mapping.sheetKey, rowsBySheetKey).forEach((row) => {
-            const name = normalizeText(row[mapping.nameColumn.columnIndex]);
-            const key = normalizeName(name);
-            if (!key || seen.has(key)) return;
-            seen.add(key);
-            knownNames.push({ name, key });
-        });
-    });
-    return knownNames;
-}
-
-function scanDescriptionNames(description, knownNames, excludedKeys) {
-    const normalizedDescription = normalizeName(description);
-    if (!normalizedDescription) return [];
+function scanDescriptionKeys(description, charactersByName, excludedKeys) {
     const matches = [];
 
-    knownNames.forEach(({ name, key }) => {
+    for (const key of charactersByName.keys()) {
         let fromIndex = 0;
-        while (fromIndex <= normalizedDescription.length - key.length) {
-            const index = normalizedDescription.indexOf(key, fromIndex);
+        while (fromIndex <= description.length - key.length) {
+            const index = description.indexOf(key, fromIndex);
             if (index < 0) break;
-            matches.push({
-                name,
-                key,
-                index,
-                end: index + key.length,
-            });
-            fromIndex = index + Math.max(1, key.length);
+            fromIndex = index + key.length;
+            matches.push({ key, index, end: fromIndex });
         }
-    });
+    }
 
     matches.sort((left, right) => {
         if (left.index !== right.index) return left.index - right.index;
@@ -288,17 +235,14 @@ function scanDescriptionNames(description, knownNames, excludedKeys) {
 
     const selected = [];
     const selectedKeys = new Set(excludedKeys);
-    const selectedSpans = [];
-    matches.forEach((match) => {
-        const overlaps = selectedSpans.some(
-            span => match.index < span.end && match.end > span.index,
-        );
-        if (overlaps) return;
-        selectedSpans.push({ index: match.index, end: match.end });
-        if (selectedKeys.has(match.key)) return;
-        selected.push(match.name);
+    let lastEnd = 0;
+    for (const match of matches) {
+        if (match.index < lastEnd) continue;
+        lastEnd = match.end;
+        if (selectedKeys.has(match.key)) continue;
+        selected.push(match.key);
         selectedKeys.add(match.key);
-    });
+    }
     return selected;
 }
 
@@ -313,22 +257,19 @@ export function composeCharacterImagePrompt({
         ? rawData
         : {};
     const model = buildCharacterMappingModel(safeRawData, mappings);
-    const rowsBySheetKey = new Map();
-    const explicitCharacters = splitExplicitNames(explicitNames)
-        .map(name => findCharacter(safeRawData, model.resolvedMappings, name, rowsBySheetKey));
-    const explicitKeys = new Set(explicitCharacters.map(character => normalizeName(character.name)));
-    const scannedNames = scanDescription
-        ? scanDescriptionNames(
-            description,
-            collectKnownNames(safeRawData, model.resolvedMappings, rowsBySheetKey),
-            explicitKeys,
-        )
+    const names = splitExplicitNames(explicitNames);
+    const explicitKeys = new Set(names.map(normalizeName));
+    const scanText = scanDescription ? normalizeName(description) : '';
+    const charactersByName = indexCharacters(safeRawData, model.resolvedMappings, scanText ? null : explicitKeys);
+    const scannedKeys = scanText
+        ? scanDescriptionKeys(scanText, charactersByName, explicitKeys)
         : [];
     const characters = [
-        ...explicitCharacters,
-        ...scannedNames.map(
-            name => findCharacter(safeRawData, model.resolvedMappings, name, rowsBySheetKey, 'description'),
-        ),
+        ...names.map(name => resolveCharacter(name, charactersByName.get(normalizeName(name)), 'explicit')),
+        ...scannedKeys.map(key => {
+            const match = charactersByName.get(key);
+            return resolveCharacter(match.name, match, 'description');
+        }),
     ];
     const promptParts = characters.flatMap(character => [character.name, ...character.promptParts]);
     const safeDescription = normalizeText(description);

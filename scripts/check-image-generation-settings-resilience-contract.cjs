@@ -20,6 +20,8 @@ class FakeElement extends EventTarget {
         this.innerHTML = '';
         this.textContent = '';
     }
+
+    closest() { return null; } // 模拟控件没有父节点。
 }
 
 function createFakeContainer() {
@@ -34,9 +36,6 @@ function createFakeContainer() {
             html = String(value ?? '');
             elements = new Map([
                 ['.phone-nav-back', new FakeElement()],
-                ['#phone-image-generation-enabled', new FakeElement({
-                    checked: /id="phone-image-generation-enabled"[^>]*checked/u.test(html),
-                })],
                 ['#phone-image-generation-test-names', new FakeElement({
                     value: html.match(/id="phone-image-generation-test-names"[^>]*value="([^"]*)"/u)?.[1] ?? '',
                 })],
@@ -53,11 +52,15 @@ function createFakeContainer() {
                     value: html.match(/id="phone-image-generation-timeout"[^>]*value="([^"]*)"/u)?.[1] ?? '300',
                 })],
             ]);
+            const toggle = html.match(/<input\b[^>]*\bid="phone-image-generation-enabled"[^>]*>/u);
+            if (toggle) elements.set('#phone-image-generation-enabled', new FakeElement({
+                checked: /\schecked\b/u.test(toggle[0]),
+            }));
             const cards = [];
             const tableSelects = [];
             const nameSelects = [];
             const promptInputs = [];
-            const cardPattern = /<article class="phone-settings-card phone-image-generation-mapping-card"[\s\S]*?data-image-generation-mapping-id="([^"]*)" data-mapping-index="(\d+)">([\s\S]*?)<\/article>/gu;
+            const cardPattern = /<article [^>]*data-image-generation-mapping-id="([^"]*)" data-mapping-index="(\d+)">([\s\S]*?)<\/article>/gu;
             for (const match of html.matchAll(cardPattern)) {
                 const mappingId = match[1];
                 const mappingIndex = match[2];
@@ -77,7 +80,7 @@ function createFakeContainer() {
                     dataset: { mappingIndex },
                 });
                 const prompts = [];
-                const promptPattern = /<input type="checkbox" class="phone-settings-switch phone-image-generation-prompt-column"([\s\S]*?)>/gu;
+                const promptPattern = /<input\b([^>]*\bclass="[^"]*\bphone-image-generation-prompt-column\b[^"]*"[^>]*)>/gu;
                 for (const promptMatch of cardHtml.matchAll(promptPattern)) {
                     const attributes = promptMatch[1];
                     const dataset = {
@@ -123,7 +126,10 @@ function createFakeContainer() {
             return elements.get(selector) ?? null;
         },
         querySelectorAll(selector) {
-            return collections.get(selector) ?? [];
+            return selector.split(',').flatMap(part => {
+                const key = part.trim();
+                return elements.has(key) ? [elements.get(key)] : collections.get(key) ?? [];
+            });
         },
     };
     return container;
@@ -181,6 +187,8 @@ async function testLateInitialLoadCannotOverwriteANewerSavedConfig() {
     });
 
     page.mount();
+    // 首次读取尚未完成时，页面收到更新才会渲染可操作的控件。
+    page.update();
     const enabled = container.querySelector('#phone-image-generation-enabled');
     enabled.checked = true;
     enabled.dispatchEvent(new Event('change'));
@@ -435,16 +443,13 @@ async function testResolvedMappingsKeepRenamedColumnsUnavailable() {
     assert.match(html, /映射 1 · 当前不可用/u);
     assert.match(html, /姓名（当前不可用）/u);
     assert.match(html, /外貌（当前不可用）/u);
-    assert.doesNotMatch(
-        html,
-        /<option value="0" selected>代号<\/option>/u,
-        '同索引的新名字字段不能冒充原来的失效字段',
-    );
-    assert.doesNotMatch(
-        html,
-        /value="1" checked[^>]*>[\s\S]*?备注/u,
-        '同索引的新提示词字段不能冒充原来的失效字段',
-    );
+    const container = createFakeContainer();
+    container.innerHTML = html;
+    assert.equal(container.querySelectorAll('.phone-image-generation-name-column')[0].value,
+        'missing:0', '同索引的新名字字段不能冒充原来的失效字段');
+    const prompts = container.querySelectorAll('.phone-image-generation-prompt-column');
+    assert.equal(prompts.find(input => input.dataset.headerSnapshot === '备注')?.checked,
+        false, '同索引的新提示词字段不能冒充原来的失效字段');
 }
 
 async function testEmptyTableRefreshReplacesPreviouslyLoadedTables() {

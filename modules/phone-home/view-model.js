@@ -4,7 +4,7 @@ import { formatTableCountBadge, getHomeDockApps, getSheetRowCount, normalizeHidd
 import { getIconForSheet, getKakaoTalkAppIcon, getLineAppIcon, getQQAppIcon, getTextIcon, getWeChatAppIcon, getWhatsAppAppIcon } from './icons.js';
 import { formatQQHomeUnreadBadge, normalizeQQHomeUnreadTotal } from './qq-unread.js';
 import { VARIABLE_MANAGER_APP, getVariableManagerIcon } from '../variable-manager/index.js';
-import { KAKAOTALK_APP, LINE_APP, QQ_APP, WECHAT_APP, WHATSAPP_APP } from '../qq-v2/app-definition.js';
+import { MESSAGING_APPS } from '../qq-v2/app-definition.js';
 import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 import {
     TABLE_UPDATE_REVIEW_APP_ICON_TEXT,
@@ -12,6 +12,14 @@ import {
     TABLE_UPDATE_REVIEW_APP_NAME,
     TABLE_UPDATE_REVIEW_ROUTE,
 } from '../table-update-review/constants.js';
+
+const messagingIcons = {
+    qq: getQQAppIcon,
+    wechat: getWeChatAppIcon,
+    line: getLineAppIcon,
+    whatsapp: getWhatsAppAppIcon,
+    kakaotalk: getKakaoTalkAppIcon,
+};
 
 function buildTheaterAppIconHtml(scene, customIcon = '') {
     const name = String(scene?.name || '小剧场');
@@ -26,11 +34,6 @@ function buildTheaterAppIconHtml(scene, customIcon = '') {
 export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
     const hiddenTableApps = normalizeHiddenTableApps(phoneSettings?.hiddenTableApps);
     const hideTableCountBadge = !!phoneSettings?.hideTableCountBadge;
-    const qqUnreadTotal = normalizeQQHomeUnreadTotal(options?.qqUnreadTotal);
-    const wechatUnreadTotal = normalizeQQHomeUnreadTotal(options?.wechatUnreadTotal);
-    const lineUnreadTotal = normalizeQQHomeUnreadTotal(options?.lineUnreadTotal);
-    const whatsappUnreadTotal = normalizeQQHomeUnreadTotal(options?.whatsappUnreadTotal);
-    const kakaotalkUnreadTotal = normalizeQQHomeUnreadTotal(options?.kakaotalkUnreadTotal);
     const navigationContext = options.navigationContext
         || (rawData ? buildTableNavigationContext(rawData) : null);
     const tableCatalog = navigationContext?.catalog || [];
@@ -73,83 +76,19 @@ export function buildHomeScreenViewModel(rawData, phoneSettings, options = {}) {
         });
     }
 
-    if (!hiddenTableApps[QQ_APP.id]) {
-        const qqCustomIcon = phoneSettings?.appIcons?.[QQ_APP.id] || '';
-        const qqIconHtml = getQQAppIcon(qqCustomIcon);
+    for (const app of MESSAGING_APPS) {
+        if (hiddenTableApps[app.id]) continue;
+        const totalCount = normalizeQQHomeUnreadTotal(options.unreadByPlatform?.[app.platform]);
         apps.push({
-            key: QQ_APP.id,
-            name: QQ_APP.name,
-            iconHtml: qqIconHtml,
-            badgeText: formatQQHomeUnreadBadge(qqUnreadTotal),
-            totalCount: qqUnreadTotal,
-            isSystemApp: QQ_APP.isSystemApp,
-            route: QQ_APP.route,
+            key: app.id,
+            name: app.name,
+            iconHtml: messagingIcons[app.platform](phoneSettings?.appIcons?.[app.id]),
+            badgeText: formatQQHomeUnreadBadge(totalCount),
+            totalCount,
+            isSystemApp: app.isSystemApp,
+            route: app.route,
             sortOrder: Number.POSITIVE_INFINITY,
-            sortName: QQ_APP.name,
-        });
-    }
-
-    if (!hiddenTableApps[WECHAT_APP.id]) {
-        const wxCustomIcon = phoneSettings?.appIcons?.[WECHAT_APP.id] || '';
-        const wxIconHtml = getWeChatAppIcon(wxCustomIcon);
-        apps.push({
-            key: WECHAT_APP.id,
-            name: WECHAT_APP.name,
-            iconHtml: wxIconHtml,
-            badgeText: formatQQHomeUnreadBadge(wechatUnreadTotal),
-            totalCount: wechatUnreadTotal,
-            isSystemApp: WECHAT_APP.isSystemApp,
-            route: WECHAT_APP.route,
-            sortOrder: Number.POSITIVE_INFINITY,
-            sortName: WECHAT_APP.name,
-        });
-    }
-
-    if (!hiddenTableApps[LINE_APP.id]) {
-        const lineCustomIcon = phoneSettings?.appIcons?.[LINE_APP.id] || '';
-        const lineIconHtml = getLineAppIcon(lineCustomIcon);
-        apps.push({
-            key: LINE_APP.id,
-            name: LINE_APP.name,
-            iconHtml: lineIconHtml,
-            badgeText: formatQQHomeUnreadBadge(lineUnreadTotal),
-            totalCount: lineUnreadTotal,
-            isSystemApp: LINE_APP.isSystemApp,
-            route: LINE_APP.route,
-            sortOrder: Number.POSITIVE_INFINITY,
-            sortName: LINE_APP.name,
-        });
-    }
-
-    if (!hiddenTableApps[WHATSAPP_APP.id]) {
-        const waCustomIcon = phoneSettings?.appIcons?.[WHATSAPP_APP.id] || '';
-        const waIconHtml = getWhatsAppAppIcon(waCustomIcon);
-        apps.push({
-            key: WHATSAPP_APP.id,
-            name: WHATSAPP_APP.name,
-            iconHtml: waIconHtml,
-            badgeText: formatQQHomeUnreadBadge(whatsappUnreadTotal),
-            totalCount: whatsappUnreadTotal,
-            isSystemApp: WHATSAPP_APP.isSystemApp,
-            route: WHATSAPP_APP.route,
-            sortOrder: Number.POSITIVE_INFINITY,
-            sortName: WHATSAPP_APP.name,
-        });
-    }
-
-    if (!hiddenTableApps[KAKAOTALK_APP.id]) {
-        const ktCustomIcon = phoneSettings?.appIcons?.[KAKAOTALK_APP.id] || '';
-        const ktIconHtml = getKakaoTalkAppIcon(ktCustomIcon);
-        apps.push({
-            key: KAKAOTALK_APP.id,
-            name: KAKAOTALK_APP.name,
-            iconHtml: ktIconHtml,
-            badgeText: formatQQHomeUnreadBadge(kakaotalkUnreadTotal),
-            totalCount: kakaotalkUnreadTotal,
-            isSystemApp: KAKAOTALK_APP.isSystemApp,
-            route: KAKAOTALK_APP.route,
-            sortOrder: Number.POSITIVE_INFINITY,
-            sortName: KAKAOTALK_APP.name,
+            sortName: app.name,
         });
     }
 

@@ -1,169 +1,120 @@
 import { getPhoneSettings, subscribePhoneSettingsUpdates } from '../settings.js';
-import {
-    getTableData,
-    executeSqlMutationViaApi,
-} from '../phone-core/data-api.js';
-import {
-    subscribeTableFillStart,
-    subscribeTableUpdate,
-} from '../phone-core/callbacks.js';
-import { applyLiteralRulesToTableContent, validateReplacementRules } from './rules.js';
+import { getTableData, executeSqlMutationViaApi } from '../phone-core/data-api.js';
+import { subscribeTableFillStart, subscribeTableUpdate } from '../phone-core/callbacks.js';
+import { asArray, asObject, asText, clampInt, isRecord } from '../utils/value-coercion.js';
+import { applyLiteralRulesToTableContent, getValidReplacementRules, isIdentityHeader } from './rules.js';
 import { normalizeTableContentReplacementSettings } from './config.js';
 import { buildTableReplacementMutation } from './sql.js';
 
 const DEFAULT_DEBOUNCE_MS = 600;
 
-function isPlainObject(value) {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function normalizeSheetKey(value) {
-    return String(value ?? '').trim();
-}
-
-function normalizeTableName(value) {
-    return String(value ?? '').trim();
-}
-
 function isSheetEntry(sheetKey, sheet) {
-    return normalizeSheetKey(sheetKey).startsWith('sheet_')
-        && isPlainObject(sheet)
+    return asText(sheetKey).startsWith('sheet_')
+        && isRecord(sheet)
         && Array.isArray(sheet.content)
         && Array.isArray(sheet.content[0]);
 }
 
-function getSheetKeys(rawData) {
-    if (!isPlainObject(rawData)) return [];
-    return Object.keys(rawData).filter(sheetKey => isSheetEntry(sheetKey, rawData[sheetKey]));
+function getTrackedKeys(rawData, tracksSheet) {
+    if (!isRecord(rawData)) return [];
+    return Object.keys(rawData).filter(key => key.startsWith('sheet_')
+        && tracksSheet(key, asText(rawData[key]?.name)) && isSheetEntry(key, rawData[key]));
 }
 
 function getTableSignature(sheet) {
-    if (!isPlainObject(sheet)) return '';
+    if (!isRecord(sheet)) return '';
     try {
-        return JSON.stringify({
-            name: sheet.name ?? '',
-            content: Array.isArray(sheet.content) ? sheet.content : [],
-        });
+        return JSON.stringify({ name: sheet.name ?? '', content: asArray(sheet.content) });
     } catch {
         return '';
     }
 }
 
-function getTableSignatures(rawData) {
-    return new Map(getSheetKeys(rawData).map(sheetKey => [sheetKey, getTableSignature(rawData[sheetKey])]));
+function getTableSignatures(rawData, tracksSheet) {
+    return new Map(getTrackedKeys(rawData, tracksSheet).map(key => [key, getTableSignature(rawData[key])]));
 }
 
 function getChangedSheetKeys(previous, next) {
-    const keys = new Set([...previous.keys(), ...next.keys()]);
-    return Array.from(keys).filter(sheetKey => (previous.get(sheetKey) ?? '') !== (next.get(sheetKey) ?? ''));
+    return Array.from(new Set([...previous.keys(), ...next.keys()]))
+        .filter(sheetKey => (previous.get(sheetKey) ?? '') !== (next.get(sheetKey) ?? ''));
 }
 
 function getTextColumnIndexes(content) {
     if (!Array.isArray(content) || !Array.isArray(content[0])) return [];
     const rows = content.slice(1).filter(Array.isArray);
     if (rows.length === 0) return [];
-
-    return content[0].map((header, columnIndex) => {
-        const headerName = normalizeTableName(header).toLocaleLowerCase();
-        if (!headerName || headerName === 'row_id' || headerName === 'id' || headerName === '行号') return -1;
-        return rows.some(row => typeof row[columnIndex] === 'string') ? columnIndex : -1;
-    }).filter(columnIndex => columnIndex >= 0);
+    return content[0].reduce((indexes, header, columnIndex) => {
+        if (asText(header) && !isIdentityHeader(header) && rows.some(row => typeof row[columnIndex] === 'string')) {
+            indexes.push(columnIndex);
+        }
+        return indexes;
+    }, []);
 }
 
 function resolveTableEntry(rawData, sheetKey = '', tableNameSnapshot = '') {
-    if (!isPlainObject(rawData)) return null;
-    const directKey = normalizeSheetKey(sheetKey);
+    if (!isRecord(rawData)) return null;
+    const directKey = asText(sheetKey);
     if (directKey && isSheetEntry(directKey, rawData[directKey])) {
         return { sheetKey: directKey, sheet: rawData[directKey] };
     }
-
-    const expectedName = normalizeTableName(tableNameSnapshot);
+    const expectedName = asText(tableNameSnapshot);
     if (!expectedName) return null;
-    const match = Object.entries(rawData).find(([candidateKey, candidateSheet]) => (
-        isSheetEntry(candidateKey, candidateSheet)
-        && normalizeTableName(candidateSheet.name) === expectedName
+    const match = Object.entries(rawData).find(([key, sheet]) => (
+        isSheetEntry(key, sheet) && asText(sheet.name) === expectedName
     ));
     return match ? { sheetKey: match[0], sheet: match[1] } : null;
 }
 
 function getExplicitSheetKeys(event) {
-    if (!isPlainObject(event)) return [];
-    const candidates = [event.sheetKey, event.tableKey, event.key];
-    return candidates
-        .map(normalizeSheetKey)
-        .filter(Boolean);
-}
-
-function mergeSingleSheetEvent(readRawData, event) {
-    const explicitSheetKeys = getExplicitSheetKeys(event);
-    if (explicitSheetKeys.length === 0 || !Array.isArray(event?.content)) {
-        return isPlainObject(event) && getSheetKeys(event).length > 0
-            ? event
-            : safeReadTableData(readRawData);
-    }
-
-    const rawData = safeReadTableData(readRawData);
-    const nextRawData = isPlainObject(rawData) ? { ...rawData } : {};
-    nextRawData[explicitSheetKeys[0]] = {
-        ...(isPlainObject(nextRawData[explicitSheetKeys[0]]) ? nextRawData[explicitSheetKeys[0]] : {}),
-        ...event,
-    };
-    return nextRawData;
-}
-
-function getValidRules(rules) {
-    const normalizedRules = Array.isArray(rules) ? rules : [];
-    const errors = validateReplacementRules(normalizedRules);
-    const invalidIndexes = new Set(errors.map(error => error.index));
-    return normalizedRules.filter((_, index) => !invalidIndexes.has(index));
-}
-
-function hasEnabledRules({ global, tableRules }) {
-    return [global, ...tableRules].some(area => area.enabled && getValidRules(area.rules).length > 0);
-}
-
-function getTableMapping(config, entry) {
-    const tableName = normalizeTableName(entry?.sheet?.name);
-    const sheetKey = normalizeSheetKey(entry?.sheetKey);
-    return config.tableRules.find((mapping) => (
-        normalizeSheetKey(mapping?.sheetKey) === sheetKey
-        || (
-            normalizeTableName(mapping?.tableNameSnapshot) !== ''
-            && normalizeTableName(mapping?.tableNameSnapshot) === tableName
-        )
-    )) || null;
-}
-
-function getRulesForTable(config, entry, globalRules) {
-    const mapping = getTableMapping(config, entry);
-    const localRules = mapping?.enabled ? getValidRules(mapping.rules) : [];
-    return {
-        mapping,
-        rules: [...globalRules, ...localRules],
-    };
+    return isRecord(event) ? [event.sheetKey, event.tableKey, event.key].map(v => asText(v)).filter(Boolean) : [];
 }
 
 function safeReadTableData(getter) {
     try {
         const rawData = getter?.();
-        return isPlainObject(rawData) ? rawData : null;
+        return isRecord(rawData) ? rawData : null;
     } catch {
         return null;
+    }
+}
+
+function mergeSingleSheetEvent(readRawData, event) {
+    const explicitSheetKeys = getExplicitSheetKeys(event);
+    if (explicitSheetKeys.length === 0 || !Array.isArray(event?.content)) {
+        return isRecord(event) && Object.keys(event).some(key => isSheetEntry(key, event[key]))
+            ? event : safeReadTableData(readRawData);
+    }
+    const nextRawData = { ...asObject(safeReadTableData(readRawData)) };
+    nextRawData[explicitSheetKeys[0]] = { ...asObject(nextRawData[explicitSheetKeys[0]]), ...event };
+    return nextRawData;
+}
+
+function createSheetFilter(config) {
+    const enabled = area => area.enabled && getValidReplacementRules(area.rules).length > 0;
+    if (enabled(config.global)) return () => true;
+    const active = new Set(config.tableRules.filter(enabled));
+    if (!active.size) return null;
+    return (key, name) => active.has(findTableMapping(config, key, name));
+}
+
+function findTableMapping(config, sheetKey, tableName) {
+    return config.tableRules.find(mapping => (
+        asText(mapping?.sheetKey) === sheetKey
+        || (asText(mapping?.tableNameSnapshot) !== '' && asText(mapping?.tableNameSnapshot) === tableName)
+    )) || null;
+}
+
+function safeCall(fn, ...args) {
+    try {
+        return fn?.(...args);
+    } catch {
+        return undefined;
     }
 }
 
 function safeSubscribe(subscribe, callback) {
-    try {
-        const disposer = subscribe?.(callback);
-        return typeof disposer === 'function' ? disposer : null;
-    } catch {
-        return null;
-    }
-}
-
-function normalizeDebounceMs(value) {
-    const delay = Number(value);
-    return Number.isFinite(delay) && delay >= 0 ? Math.round(delay) : DEFAULT_DEBOUNCE_MS;
+    const disposer = safeCall(subscribe, callback);
+    return typeof disposer === 'function' ? disposer : null;
 }
 
 const defaultDeps = Object.freeze({
@@ -179,16 +130,18 @@ const defaultDeps = Object.freeze({
 
 export function createTableContentReplacementService(options = {}) {
     let deps = { ...defaultDeps, ...options };
-    const debounceMs = normalizeDebounceMs(options.debounceMs);
+    const debounceMs = clampInt(options.debounceMs, DEFAULT_DEBOUNCE_MS, 0);
     const runtime = {
         started: false,
         generation: 0,
+        fillVersion: 0,
         fillActive: false,
         debounceTimer: null,
         unsubscribeSettings: null,
         unsubscribeUpdate: null,
         unsubscribeFillStart: null,
         lastTableSignatures: null, // null 表示未跟踪；空 Map 仍是已启用的空表基线。
+        tracksSheet: null,
         pendingSheetKeys: new Set(),
         selfWrittenSignatures: new Map(),
     };
@@ -196,54 +149,40 @@ export function createTableContentReplacementService(options = {}) {
 
     function clearDebounceTimer() {
         if (runtime.debounceTimer === null) return;
-        try {
-            deps.clearTimeout(runtime.debounceTimer);
-        } catch {
-            // 清理失败不能改变服务生命周期。
-        }
+        safeCall(deps.clearTimeout, runtime.debounceTimer);
         runtime.debounceTimer = null;
     }
 
     function enqueueSheetRun(sheetKeys) {
-        const generation = runtime.generation;
-        const next = executionTail.then(() => runForSheetKeys(sheetKeys, generation));
+        const { generation, fillVersion } = runtime;
+        const canWrite = () => generation === runtime.generation && fillVersion === runtime.fillVersion && !runtime.fillActive;
+        const next = executionTail.then(() => runForSheetKeys(sheetKeys, canWrite));
         executionTail = next.catch(() => undefined);
         return next;
     }
 
     function readConfig() {
-        try {
-            return normalizeTableContentReplacementSettings(deps.getSettings?.()?.tableContentReplacement);
-        } catch {
-            return normalizeTableContentReplacementSettings(null);
-        }
+        return normalizeTableContentReplacementSettings(safeCall(deps.getSettings)?.tableContentReplacement);
     }
 
-    async function runForSheetKeys(sheetKeys, generation) {
-        if (generation !== runtime.generation) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'cancelled' };
+    async function runForSheetKeys(sheetKeys, canWrite) {
+        if (!canWrite()) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'cancelled' };
         const rawData = safeReadTableData(deps.getTableData);
         if (!rawData) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'table_data_unavailable' };
 
         const config = readConfig();
-        const uniqueSheetKeys = Array.from(new Set(
-            (Array.isArray(sheetKeys) ? sheetKeys : []).map(normalizeSheetKey).filter(Boolean),
-        ));
         let changedCellCount = 0;
         let tableCount = 0;
         let globalRules;
 
-        for (const requestedSheetKey of uniqueSheetKeys) {
-            const mapping = config.tableRules.find(item => normalizeSheetKey(item?.sheetKey) === requestedSheetKey)
-                || config.tableRules.find(item => normalizeTableName(item?.tableNameSnapshot) === normalizeTableName(rawData[requestedSheetKey]?.name));
-            const entry = resolveTableEntry(
-                rawData,
-                requestedSheetKey,
-                mapping?.tableNameSnapshot,
-            );
+        for (const requestedSheetKey of sheetKeys) {
+            const preMapping = findTableMapping(config, requestedSheetKey, asText(rawData[requestedSheetKey]?.name));
+            const entry = resolveTableEntry(rawData, requestedSheetKey, preMapping?.tableNameSnapshot);
             if (!entry) continue;
 
-            globalRules ??= config.global.enabled ? getValidRules(config.global.rules) : [];
-            const { rules } = getRulesForTable(config, entry, globalRules);
+            globalRules ??= config.global.enabled ? getValidReplacementRules(config.global.rules) : [];
+            const mapping = findTableMapping(config, asText(entry.sheetKey), asText(entry.sheet?.name));
+            const rules = [...globalRules, ...(mapping?.enabled ? getValidReplacementRules(mapping.rules) : [])];
             if (rules.length === 0) continue;
 
             const content = entry.sheet.content;
@@ -261,14 +200,10 @@ export function createTableContentReplacementService(options = {}) {
 
             let result;
             try {
-                result = await deps.executeSqlMutation(
-                    mutation.sql,
-                    mutation.params,
-                    {
-                        targetSheetKeys: [entry.sheetKey],
-                        silent: true,
-                    },
-                );
+                result = await deps.executeSqlMutation(mutation.sql, mutation.params, {
+                    targetSheetKeys: [entry.sheetKey],
+                    silent: true,
+                }, canWrite);
             } catch {
                 return { ok: false, changedCellCount, tableCount, code: 'mutation_failed' };
             }
@@ -278,8 +213,8 @@ export function createTableContentReplacementService(options = {}) {
 
             changedCellCount += expected.changedCellCount;
             tableCount += 1;
-            // 已提交的表如实计数；停用或换聊天后不再写下一张，也不污染新基线。
-            if (generation !== runtime.generation) return { ok: false, changedCellCount, tableCount, code: 'cancelled' };
+            sheetKeys.delete(requestedSheetKey);
+            if (!canWrite()) return { ok: false, changedCellCount, tableCount, code: 'cancelled' };
             if (runtime.lastTableSignatures) {
                 const writtenSignature = getTableSignature({ ...entry.sheet, content: expected.content });
                 runtime.selfWrittenSignatures.set(entry.sheetKey, writtenSignature);
@@ -307,28 +242,26 @@ export function createTableContentReplacementService(options = {}) {
 
     function flushPendingRun() {
         if (!runtime.started || runtime.fillActive || runtime.pendingSheetKeys.size === 0) return;
-        const generation = runtime.generation;
-        const sheetKeys = Array.from(runtime.pendingSheetKeys);
-        runtime.pendingSheetKeys.clear();
+        const { generation, fillVersion, pendingSheetKeys: sheetKeys } = runtime;
+        runtime.pendingSheetKeys = new Set();
 
         void enqueueSheetRun(sheetKeys)
             .then((result) => {
                 if (!runtime.started || runtime.generation !== generation) return;
-                if (!result?.ok) {
-                    runtime.pendingSheetKeys.clear();
-                    return;
+                if (result?.code === 'cancelled' && runtime.fillVersion !== fillVersion) {
+                    // 新一轮填表打断排队时，仅重算尚未写入的表。
+                    sheetKeys.forEach(key => runtime.pendingSheetKeys.add(key));
                 }
                 schedulePendingRun();
             })
             .catch(() => {
-                if (runtime.started && runtime.generation === generation) {
-                    runtime.pendingSheetKeys.clear();
-                }
+                if (runtime.started && runtime.generation === generation) runtime.pendingSheetKeys.clear();
             });
     }
 
     function handleFillStart() {
         if (!runtime.lastTableSignatures) return;
+        runtime.fillVersion++;
         runtime.fillActive = true;
         clearDebounceTimer();
     }
@@ -336,13 +269,15 @@ export function createTableContentReplacementService(options = {}) {
     function handleTableUpdate(event) {
         if (!runtime.lastTableSignatures) return;
         const nextRawData = mergeSingleSheetEvent(deps.getTableData, event);
-        const explicitSheetKeys = getExplicitSheetKeys(event);
-        const nextSignatures = getTableSignatures(nextRawData);
-        const changedSheetKeys = getChangedSheetKeys(runtime.lastTableSignatures, nextSignatures);
-        const candidateSheetKeys = new Set([...changedSheetKeys, ...explicitSheetKeys]);
+        const nextSignatures = getTableSignatures(nextRawData, runtime.tracksSheet);
+        const candidateSheetKeys = new Set([
+            ...getChangedSheetKeys(runtime.lastTableSignatures, nextSignatures),
+            ...getExplicitSheetKeys(event),
+        ]);
 
         candidateSheetKeys.forEach((sheetKey) => {
-            const signature = nextSignatures.get(sheetKey) ?? getTableSignature(nextRawData?.[sheetKey]);
+            if (!nextSignatures.has(sheetKey)) return;
+            const signature = nextSignatures.get(sheetKey);
             if (signature && runtime.selfWrittenSignatures.get(sheetKey) === signature) {
                 runtime.selfWrittenSignatures.delete(sheetKey);
                 return;
@@ -367,19 +302,22 @@ export function createTableContentReplacementService(options = {}) {
     function stopTrackingTables() {
         resetPendingWork();
         runtime.lastTableSignatures = null;
+        runtime.tracksSheet = null;
         const { unsubscribeUpdate, unsubscribeFillStart } = runtime;
         runtime.unsubscribeUpdate = runtime.unsubscribeFillStart = null;
-        try { unsubscribeUpdate?.(); } catch { /* 静默清理 */ }
-        try { unsubscribeFillStart?.(); } catch { /* 静默清理 */ }
+        safeCall(unsubscribeUpdate);
+        safeCall(unsubscribeFillStart);
     }
 
     function syncTableTracking({ key } = {}) {
         if (!runtime.started || (key && key !== 'tableContentReplacement')) return;
-        const enabled = hasEnabledRules(readConfig());
-        if (enabled === (runtime.lastTableSignatures !== null)) return;
-        if (!enabled) { stopTrackingTables(); return; }
-
-        runtime.lastTableSignatures = getTableSignatures(safeReadTableData(deps.getTableData));
+        runtime.tracksSheet = createSheetFilter(readConfig());
+        if (!runtime.tracksSheet) {
+            if (runtime.lastTableSignatures) stopTrackingTables();
+            return;
+        }
+        if (runtime.lastTableSignatures) return;
+        runtime.lastTableSignatures = getTableSignatures(safeReadTableData(deps.getTableData), runtime.tracksSheet);
         runtime.unsubscribeFillStart = safeSubscribe(deps.subscribeTableFillStart, handleFillStart);
         runtime.unsubscribeUpdate = safeSubscribe(deps.subscribeTableUpdate, handleTableUpdate);
     }
@@ -397,7 +335,7 @@ export function createTableContentReplacementService(options = {}) {
         runtime.started = false;
         const { unsubscribeSettings } = runtime;
         runtime.unsubscribeSettings = null;
-        try { unsubscribeSettings?.(); } catch { /* 静默清理 */ }
+        safeCall(unsubscribeSettings);
         stopTrackingTables();
     }
 
@@ -409,22 +347,21 @@ export function createTableContentReplacementService(options = {}) {
 
     async function applyArea(area = {}) {
         const config = readConfig();
-        if (!hasEnabledRules(config)) return { ok: true, changedCellCount: 0, tableCount: 0 };
+        const tracksSheet = createSheetFilter(config);
+        if (!tracksSheet) return { ok: true, changedCellCount: 0, tableCount: 0 };
         const rawData = safeReadTableData(deps.getTableData);
         if (!rawData) return { ok: false, changedCellCount: 0, tableCount: 0, code: 'table_data_unavailable' };
 
         let sheetKeys;
         if (area.kind === 'global') {
-            sheetKeys = getSheetKeys(rawData);
+            sheetKeys = getTrackedKeys(rawData, tracksSheet);
         } else {
-            const mappingId = String(area.mappingId ?? '').trim();
-            const mapping = config.tableRules.find(item => String(item?.mappingId ?? '').trim() === mappingId);
+            const mappingId = asText(area.mappingId);
+            const mapping = config.tableRules.find(item => asText(item?.mappingId) === mappingId);
             const entry = resolveTableEntry(rawData, mapping?.sheetKey, mapping?.tableNameSnapshot);
             sheetKeys = entry ? [entry.sheetKey] : [];
         }
-
-        if (sheetKeys.length === 0) return { ok: true, changedCellCount: 0, tableCount: 0 };
-        return enqueueSheetRun(sheetKeys);
+        return sheetKeys.length === 0 ? { ok: true, changedCellCount: 0, tableCount: 0 } : enqueueSheetRun(new Set(sheetKeys));
     }
 
     function getState() {
@@ -442,14 +379,7 @@ export function createTableContentReplacementService(options = {}) {
         deps = { ...defaultDeps, ...overrides };
     }
 
-    return Object.freeze({
-        start,
-        stop,
-        handleChatChanged,
-        applyArea,
-        getState,
-        setDeps,
-    });
+    return Object.freeze({ start, stop, handleChatChanged, applyArea, getState, setDeps });
 }
 
 export const __test__tableContentReplacement = Object.freeze({

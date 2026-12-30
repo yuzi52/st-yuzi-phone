@@ -13,6 +13,7 @@ export function createBaiBaiImageBridge(options = {}) {
 
     async function requestImage(input = {}, requestOptions = {}) {
         const requestId = String(input.id ?? '');
+        const signal = requestOptions.signal;
         const failure = (status, code, message) => ({
             ok: false,
             status,
@@ -20,6 +21,7 @@ export function createBaiBaiImageBridge(options = {}) {
             error: { code, ...(message ? { message } : {}) },
         });
         if (disposed) return failure('disposed', 'bridge-disposed');
+        if (signal?.aborted) return failure('cancelled', 'generation-cancelled');
 
         const api = getApi();
         if (!api) {
@@ -49,14 +51,16 @@ export function createBaiBaiImageBridge(options = {}) {
                 if (settled) return;
                 settled = true;
                 if (timeoutId !== null) clearTimeoutImpl(timeoutId);
+                signal?.removeEventListener('abort', cancel);
                 pending.delete(cancel);
                 resolve(result);
             };
             const cancel = () => {
-                finish(failure('disposed', 'bridge-disposed'));
+                finish(disposed ? failure('disposed', 'bridge-disposed') : failure('cancelled', 'generation-cancelled'));
                 controller.abort();
             };
             pending.add(cancel);
+            signal?.addEventListener('abort', cancel, { once: true });
             timeoutId = setTimeoutImpl(() => {
                 finish(failure('timeout', 'generation-timeout', t("柏宝绘图片生成超时，已请求取消。")));
                 controller.abort();

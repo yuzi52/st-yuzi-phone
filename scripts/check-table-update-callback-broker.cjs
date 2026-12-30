@@ -252,9 +252,50 @@ async function checkSubscriberFailureIsolation() {
     disposeHealthy();
 }
 
+async function checkBothSignalsFollowOwner() {
+    const a = createFakeApi('A');
+    const b = createFakeApi('B');
+    delete a.unregisterTableUpdateCallback;
+    a.registerTableFillStartCallback = b.registerTableFillStartCallback = function (fn) { this.fill = fn; };
+    const { callbacksModule: broker, fakeWindow } = await loadFreshCallbacks('two-signals', a);
+    const events = [];
+    const offUpdate = broker.subscribeTableUpdate(value => events.push(value));
+    const offFill = broker.subscribeTableFillStart(() => events.push('fill'));
+    fakeWindow.AutoCardUpdaterAPI = b;
+    assert.equal(broker.ensureTableUpdateListenerCurrent(), true);
+    assert.equal(typeof b.fill, 'function');
+    a.emit('stale');
+    a.fill();
+    b.fill();
+    b.emit('fresh');
+    assert.deepEqual(events, ['fill', 'fresh'], '旧接口无法注销时也要屏蔽迟到信号');
+    const originalFill = a.fill;
+    fakeWindow.AutoCardUpdaterAPI = a;
+    const another = broker.subscribeTableUpdate(() => {});
+    a.fill();
+    assert.equal(events.at(-1), 'fill', '新增表更新订阅也要同步恢复填表通知');
+    assert.equal(a.fill, originalFill);
+    assert.equal(a.registerCalls.length, 1);
+    another();
+    fakeWindow.AutoCardUpdaterAPI = b;
+    broker.ensureTableUpdateListenerCurrent();
+    let removed;
+    b.unregisterTableFillStartCallback = fn => { removed = fn; };
+    broker.unregisterTableFillStartListener();
+    assert.equal(removed, undefined, '不能注销仍在使用的共享回调');
+    offFill();
+    offUpdate();
+    fakeWindow.AutoCardUpdaterAPI = a;
+    broker.unregisterTableFillStartListener();
+    broker.unregisterTableUpdateListener();
+    assert.equal(removed, b.fill, '必须向注册时的 API 注销同一回调');
+    assert.deepEqual(b.unregisterCalls, b.registerCalls);
+}
+
 async function main() {
     const previousWindow = global.window;
     const checks = [
+        ['两类事件共同重绑并拒绝旧回调', checkBothSignalsFollowOwner],
         ['API owner 切换与真实 owner 注销', checkApiOwnerRebind],
         ['显式 ensure 保持长期订阅 owner 最新', checkExplicitEnsureKeepsLongLivedSubscribersCurrent],
         ['显式 ensure 无 subscriber 时不注册', checkExplicitEnsureDoesNothingWithoutSubscribers],

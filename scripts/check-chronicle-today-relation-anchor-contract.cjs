@@ -50,7 +50,7 @@ async function main() {
     assertIncludes(source, 'maxSignatureRetry: 1', '纪要适配器必须配置一次有界 signature 重试');
     assertIncludes(derivedFieldService, 'const DEFAULT_MAX_SIGNATURE_RETRY = 1', '共享派生服务必须保留一次有界 signature 重试默认值');
     assertIncludes(derivedFieldService, 'for (let attempt = 0; attempt <= maxSignatureRetry; attempt += 1)', '共享派生服务必须按配置执行有界 signature 重试');
-    assertIncludes(derivedFieldService, "typeof config.resolveContext === 'function'", '共享派生服务必须支持异步 context resolver');
+    assertIncludes(derivedFieldService, 'shouldPause: () => runtime.fillActive || !isCurrent(generation)', '解析候选表时必须检查填表状态与服务代次');
     assertIncludes(derivedFieldService, 'await config.resolveContext(deps, {', '共享派生服务必须等待 context resolver 完成并传入暂停检查');
     assertIncludes(derivedFieldService, 'runtime.lastInputSignature', '共享派生服务必须保留输入签名缓存');
     assertIncludes(derivedFieldService, 'runtime.lastInvalidWarningSignature', '共享派生服务必须对 invalid warning 去重');

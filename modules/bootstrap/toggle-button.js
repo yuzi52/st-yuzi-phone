@@ -204,27 +204,54 @@ function bindPhoneToggleDraggable(btn, onToggle) {
     toggleEventManager.dispose();
     boundToggleButton = btn;
 
+    const runtime = toggleEventManager.ensureRuntime();
     let hasMoved = false;
     let startX = 0;
     let startY = 0;
+    let startLeft = 0;
+    let startTop = 0;
+    let dragWidth = 0;
+    let dragHeight = 0;
     let offsetX = 0;
     let offsetY = 0;
+    let nextLeft = 0;
+    let nextTop = 0;
     let pointerId = null;
     let startTime = 0;
+    let frameId = null;
 
     const DRAG_THRESHOLD = 5;
 
+    const renderPosition = () => {
+        frameId = null;
+        btn.style.transform = `translate3d(${nextLeft - startLeft}px, ${nextTop - startTop}px, 0)`;
+    };
+
+    const cancelPendingFrame = () => {
+        if (frameId !== null) {
+            runtime.cancelAnimationFrame(frameId);
+            frameId = null;
+        }
+    };
+
     const onContextMenu = (e) => e.preventDefault();
     const onPointerDown = (e) => {
+        cancelPendingFrame();
         startTime = Date.now();
         hasMoved = false;
         pointerId = e.pointerId;
 
         const rect = btn.getBoundingClientRect();
-        offsetX = e.clientX - rect.left;
-        offsetY = e.clientY - rect.top;
+        startLeft = rect.left;
+        startTop = rect.top;
+        dragWidth = Math.round(rect.width || btn.offsetWidth || 0);
+        dragHeight = Math.round(rect.height || btn.offsetHeight || 0);
+        offsetX = e.clientX - startLeft;
+        offsetY = e.clientY - startTop;
         startX = e.clientX;
         startY = e.clientY;
+        nextLeft = startLeft;
+        nextTop = startTop;
 
         btn.setPointerCapture(e.pointerId);
         btn.classList.add('dragging');
@@ -234,17 +261,21 @@ function bindPhoneToggleDraggable(btn, onToggle) {
     const onPointerMove = (e) => {
         if (e.pointerId !== pointerId) return;
 
-        if (Math.abs(e.clientX - startX) > DRAG_THRESHOLD || Math.abs(e.clientY - startY) > DRAG_THRESHOLD) {
+        if (!hasMoved && (Math.abs(e.clientX - startX) > DRAG_THRESHOLD || Math.abs(e.clientY - startY) > DRAG_THRESHOLD)) {
             hasMoved = true;
+            btn.style.transition = 'none';
         }
         if (!hasMoved) return;
 
         const newX = e.clientX - offsetX;
         const newY = e.clientY - offsetY;
-        const constrained = constrainPosition(newX, newY, btn.offsetWidth, btn.offsetHeight);
+        const constrained = constrainPosition(newX, newY, dragWidth, dragHeight);
 
-        btn.style.left = constrained.x + 'px';
-        btn.style.top = constrained.y + 'px';
+        nextLeft = constrained.x;
+        nextTop = constrained.y;
+        if (frameId === null) {
+            frameId = runtime.requestAnimationFrame(renderPosition);
+        }
 
         e.preventDefault();
     };
@@ -252,17 +283,28 @@ function bindPhoneToggleDraggable(btn, onToggle) {
     const onPointerUp = (e) => {
         if (e.pointerId !== pointerId) return;
 
+        cancelPendingFrame();
         try { btn.releasePointerCapture(e.pointerId); } catch {}
         btn.classList.remove('dragging');
 
         if (hasMoved) {
+            btn.style.left = nextLeft + 'px';
+            btn.style.top = nextTop + 'px';
+            btn.style.transform = '';
+            // Flush committed layout before restoring CSS transitions so clearing
+            // translate3d does not animate back from the drag offset.
+            void btn.offsetWidth;
+            btn.style.transition = '';
             savePhoneSettingsPatch({
-                phoneToggleX: parseInt(btn.style.left, 10),
-                phoneToggleY: parseInt(btn.style.top, 10),
+                phoneToggleX: nextLeft,
+                phoneToggleY: nextTop,
             });
+        } else {
+            btn.style.transform = '';
+            btn.style.transition = '';
         }
 
-        if (!hasMoved && Date.now() - startTime < 300 && typeof onToggle === 'function') {
+        if (!hasMoved && e.type !== 'pointercancel' && Date.now() - startTime < 300 && typeof onToggle === 'function') {
             onToggle();
         }
 
@@ -275,6 +317,14 @@ function bindPhoneToggleDraggable(btn, onToggle) {
     toggleEventManager.add(btn, 'pointermove', onPointerMove);
     toggleEventManager.add(btn, 'pointerup', onPointerUp);
     toggleEventManager.add(btn, 'pointercancel', onPointerUp);
+    toggleEventManager.registerCleanup(() => {
+        cancelPendingFrame();
+        hasMoved = false;
+        pointerId = null;
+        btn.classList.remove('dragging');
+        btn.style.transform = '';
+        btn.style.transition = '';
+    });
 }
 
 export function createPhoneToggleButton(options = {}) {

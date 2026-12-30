@@ -16,6 +16,7 @@
 
 - 理解全局模块边界、生命周期与核心协议，优先阅读 `.arch/context.mmd` 及对应子图，再查 [docs/README.md](docs/README.md) 与 [docs/architecture-guide.md](docs/architecture-guide.md)。
 - **检索忽略目录**：排查运行时源码时不要检索 `dist/`（构建产物）、`docs/图片与前端知识库/`（外部参考代码）、`.scratch/`（历史访谈草稿）；除非任务明确涉及美化制作工作台，也不要将 `玉子美化/` 混入扩展运行时上下文。
+- [`docs/reference/`](docs/README.md#reference-子目录)仅在需要核对宿主接口、表结构或模板规范时打开对应文件，日常源码检索跳过该目录。
 
 ## 轻量降熵护栏（借鉴 ADD / arch-model）
 

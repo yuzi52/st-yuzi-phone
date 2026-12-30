@@ -1,13 +1,9 @@
+import { asText } from '../../utils/value-coercion.js';
 import { normalizeQQV2OpenAIBaseUrl as normalizeApiEndpoint } from '../api-endpoint-policy.js';
 
 const LOCAL_GENERATE_PATH = '/api/backends/chat-completions/generate';
 const LOCAL_STATUS_PATH = '/api/backends/chat-completions/status';
 const OPENAI_SOURCE = 'openai';
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function readPositiveInteger(value, fallback) {
     const number = Number(value);

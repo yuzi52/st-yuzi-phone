@@ -1,58 +1,7 @@
-/**
- * Thin compatibility layer over `../storage/ux-state-store.js`.
- *
- * - All persistent UX state (global UX switches, per-scope convPrefs, convActivity,
- *   presence/deferred queue, callRecords, LINE theme preset, bookmarks/Keep/starred,
- *   message reactions, socialPosts) is directly re-exported from `ux-state-store.js`
- *   and persisted lazily in IndexedDB `ux_scopes`.
- * - Ephemeral message floors live strictly in a per-scope in-memory Map — ZERO bytes
- *   are ever written to `extensionSettings` or `yuzi_phone_multi_chat_ux`.
- */
-
+// 持久化数据由 ux-state-store 管理，消息楼层仅在内存中保存。
+import { asText } from '../../utils/value-coercion.js';
 import {
-    DEFAULT_GLOBAL_UX_SETTINGS,
-    addKeepMemo,
-    addSocialPost,
-    addSocialPostComment,
-    addSocialPostLikes,
-    attachUxStateStore,
-    clearSocialPosts,
-    deleteSocialPost,
-    deleteUxScopeState,
-    flushUxState,
-    getCallRecord,
-    getConvPrefs,
-    getConversationActivity,
-    getConversationPresence,
-    getCurrentStoryFloor,
-    getGlobalUxSettings,
-    getLineThemeId,
-    getMessageReactions,
-    getSocialPost,
-    getUxStorageStats,
-    hydrateUxScope,
-    isMessageBookmarked,
-    isScopeStateEmpty,
-    listBookmarks,
-    listCallRecords,
-    listConversationActivities,
-    listDeferredConversations,
-    listSocialPosts,
-    patchConvPrefs,
-    patchConversationActivity,
-    patchConversationPresence,
-    removeBookmarkById,
-    resetUxStateForTest as resetUxStateStoreForTest,
-    saveCallRecord,
-    setLineThemeId,
-    subscribeGlobalUxSettings,
-    subscribeScopeUxState,
-    summarizeCallRecordById,
-    toggleMessageBookmark,
-    toggleMessageReaction,
-    toggleSocialPostLike,
-    updateGlobalUxSettings,
-    updateSocialPostImage,
+    deleteUxScopeState, getCurrentStoryFloor, listCallRecords, resetUxStateForTest as resetUxStateStoreForTest,
 } from '../storage/ux-state-store.js';
 
 export {
@@ -100,7 +49,7 @@ export {
     toggleSocialPostLike,
     updateGlobalUxSettings,
     updateSocialPostImage,
-};
+} from '../storage/ux-state-store.js';
 
 export const LINE_THEME_PRESETS = Object.freeze([
     { id: 'sky', label: '经典 LINE 天蓝', accent: '#06C755', canvasBg: '#8CABD9', selfBubble: '#98E165', otherBubble: '#FFFFFF', dark: false },
@@ -110,11 +59,6 @@ export const LINE_THEME_PRESETS = Object.freeze([
 ]);
 
 const memoryMessageFloors = new Map();
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function normalizeScopeId(scopeId) {
     return asText(scopeId, 512) || '__default_scope__';

@@ -140,11 +140,11 @@ export const BUILTIN_TEMPLATES = Object.freeze([
                 '.phone-generic-list-time { color: var(--yuzi-generic-template-resolved-muted-text) !important; font-size: 10px !important; opacity: 0.7; }',
                 '.phone-generic-slot-list-meta { color: var(--yuzi-generic-template-resolved-muted-text) !important; font-size: 10px !important; opacity: 0.7; }',
                 '.phone-generic-slot-list-arrow { color: var(--yuzi-generic-template-resolved-accent) !important; font-size: 11px !important; opacity: 0.5; }',
-                /* === 底部操作栏 === */
-                '.phone-list-bottom-bar { border-top: 1px solid var(--yuzi-generic-template-resolved-panel-border-strong) !important; background: var(--yuzi-generic-template-resolved-panel-bg) !important; backdrop-filter: blur(8px) !important; }',
-                '.phone-list-bottom-btn { border-color: var(--yuzi-generic-template-resolved-action-btn-border) !important; background: var(--yuzi-generic-template-resolved-action-btn-bg) !important; color: var(--yuzi-generic-template-resolved-action-btn-text) !important; border-radius: 4px !important; font-size: 12px !important; letter-spacing: 0.04em; transition: all 0.2s ease; }',
-                '.phone-list-bottom-btn:hover { background: var(--yuzi-generic-template-resolved-accent-soft) !important; border-color: var(--yuzi-generic-template-resolved-accent-border) !important; }',
-                '.phone-list-bottom-btn:active { transform: translateY(1px); }',
+                /* === 列表与详情底部操作栏 === */
+                '.phone-list-bottom-bar, .phone-detail-bottom-bar { border-top: 1px solid var(--yuzi-generic-template-resolved-panel-border-strong) !important; background: var(--yuzi-generic-template-resolved-panel-bg) !important; backdrop-filter: blur(8px) !important; }',
+                '.phone-list-bottom-btn, .phone-detail-bottom-btn { border-color: var(--yuzi-generic-template-resolved-action-btn-border) !important; background: var(--yuzi-generic-template-resolved-action-btn-bg) !important; color: var(--yuzi-generic-template-resolved-action-btn-text) !important; border-radius: 4px !important; font-size: 12px !important; letter-spacing: 0.04em; transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease, transform 0.2s ease; }',
+                '.phone-list-bottom-btn:hover, .phone-detail-bottom-btn:hover { background: var(--yuzi-generic-template-resolved-accent-soft) !important; border-color: var(--yuzi-generic-template-resolved-accent-border) !important; }',
+                '.phone-list-bottom-btn:active, .phone-detail-bottom-btn:active { transform: translateY(1px); }',
                 '.phone-list-bottom-btn.active { border-color: color-mix(in srgb, var(--yuzi-generic-template-resolved-danger) 32%, transparent) !important; background: color-mix(in srgb, var(--yuzi-generic-template-resolved-danger) 12%, transparent) !important; color: var(--yuzi-generic-template-resolved-danger) !important; }',
                 /* === 空状态：安静 === */
                 '.phone-generic-empty-state { color: var(--yuzi-generic-template-resolved-muted-text) !important; }',
@@ -174,11 +174,6 @@ export const BUILTIN_TEMPLATES = Object.freeze([
                 '.phone-row-detail-input::placeholder { color: var(--yuzi-generic-template-resolved-muted-text) !important; opacity: 0.6; }',
                 /* === 字段锁定标签 === */
                 '.phone-generic-field-lock-state { border-color: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 28%, transparent) !important; background: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 12%, transparent) !important; color: var(--yuzi-generic-template-resolved-warning) !important; font-size: 10px !important; }',
-                /* === 详情底部操作栏 === */
-                '.phone-detail-bottom-bar { border-top: 1px solid var(--yuzi-generic-template-resolved-panel-border-strong) !important; background: var(--yuzi-generic-template-resolved-panel-bg) !important; backdrop-filter: blur(8px) !important; }',
-                '.phone-detail-bottom-btn { border-color: var(--yuzi-generic-template-resolved-action-btn-border) !important; background: var(--yuzi-generic-template-resolved-action-btn-bg) !important; color: var(--yuzi-generic-template-resolved-action-btn-text) !important; border-radius: 4px !important; font-size: 12px !important; letter-spacing: 0.04em; transition: all 0.2s ease; }',
-                '.phone-detail-bottom-btn:hover { background: var(--yuzi-generic-template-resolved-accent-soft) !important; border-color: var(--yuzi-generic-template-resolved-accent-border) !important; }',
-                '.phone-detail-bottom-btn:active { transform: translateY(1px); }',
                 '.phone-detail-bottom-btn:disabled { opacity: 0.4 !important; }',
                 '.phone-detail-bottom-btn.active { border-color: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 32%, transparent) !important; background: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 12%, transparent) !important; color: var(--yuzi-generic-template-resolved-warning) !important; }',
                 '#phone-save-row:not(:disabled) { border-color: var(--yuzi-generic-template-resolved-accent-border) !important; background: var(--yuzi-generic-template-resolved-accent-soft) !important; color: var(--yuzi-generic-template-resolved-accent-strong) !important; }',

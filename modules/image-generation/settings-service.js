@@ -124,7 +124,7 @@ export function createImageGenerationSettingsService(options = {}) {
     async function readSharedResources() {
         if (typeof qqV2PresetService?.readSharedResources !== 'function') return null;
         try {
-            const result = await qqV2PresetService.readSharedResources();
+            const result = await qqV2PresetService.readSharedResources({ include: ['apiPresets', 'imageGenerationPresets'] });
             if (result?.ok === false) {
                 return {
                     status: text(result.status) || 'failed',
@@ -146,36 +146,34 @@ export function createImageGenerationSettingsService(options = {}) {
 
     async function loadViewModel(input = {}) {
         const config = readConfig(input?.config);
-        const shouldReadSharedResources = input.includeSharedResources === true
-            || !Object.prototype.hasOwnProperty.call(input, 'testInput');
+        const testInput = input?.testInput;
+        const previewing = testInput && typeof testInput === 'object';
+        const includeDirectories = input.includeSharedResources === true || !previewing;
         const [rawData, sharedResources] = await Promise.all([
             Promise.resolve().then(() => tableReader()).catch(() => ({})),
-            shouldReadSharedResources ? readSharedResources() : Promise.resolve(null),
+            includeDirectories ? readSharedResources() : null,
         ]);
         const model = typeof characterMapping.buildCharacterMappingModel === 'function'
             ? characterMapping.buildCharacterMappingModel(rawData, config.roleMappings)
             : emptyMappingModel();
-        let tableDisplaySources = [];
-        try {
-            tableDisplaySources = normalizeTableDisplaySources(
-                await getTableDisplaySources({ rawData }),
-                config,
-            );
-        } catch {
-            tableDisplaySources = [];
-        }
         const viewModel = {
-            config: normalizeImageGenerationSettings(config),
+            config,
             tables: cloneValue(Array.isArray(model?.tables) ? model.tables : []),
             resolvedMappings: cloneValue(
                 Array.isArray(model?.resolvedMappings) ? model.resolvedMappings : [],
             ),
-            tableDisplaySources: cloneValue(tableDisplaySources),
         };
+        if (includeDirectories) {
+            try {
+                viewModel.tableDisplaySources = normalizeTableDisplaySources(await getTableDisplaySources({ rawData }), config);
+            } catch {
+                viewModel.tableDisplaySources = [];
+            }
+        }
         if (sharedResources) viewModel.sharedResources = sharedResources;
-        if (input?.testInput && typeof input.testInput === 'object') {
-            const names = text(input.testInput.names ?? input.testInput.explicitNames);
-            const description = text(input.testInput.description);
+        if (previewing) {
+            const names = text(testInput.names ?? testInput.explicitNames);
+            const description = text(testInput.description);
             const composition = typeof characterMapping.composeCharacterImagePrompt === 'function'
                 ? characterMapping.composeCharacterImagePrompt({
                     rawData,

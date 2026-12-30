@@ -1,9 +1,6 @@
 import { t } from '../i18n/index.js';
-import {
-    getSheetKeys,
-    getTableDataAsync,
-    importTemplateFromDataViaApi,
-} from '../phone-core/data-api.js';
+import { asText } from '../utils/value-coercion.js';
+import { getSheetKeys, getTableDataAsync, importTemplateFromDataViaApi } from '../phone-core/data-api.js';
 import { pickJsonFile } from './utils.js';
 import { clearFusionResult } from './runtime.js';
 import { performFusionMerge, renderFusionCompare } from './compare-merge.js';
@@ -15,22 +12,16 @@ import {
 } from './source-model.js';
 
 export function reportFusionError(message, error = null, deps = {}) {
-    const { Logger, showNotification } = deps;
-    if (error && Logger?.warn) {
-        Logger.warn(`[phone-fusion] ${message}`, error);
-    }
-    showNotification?.(message, 'error');
+    if (error) deps.Logger?.warn?.(`[phone-fusion] ${message}`, error);
+    deps.showNotification?.(message, 'error');
 }
 
 function createRuntimeAdapter(runtime) {
-    if (runtime && typeof runtime.addEventListener === 'function') {
-        return runtime;
-    }
-
+    if (typeof runtime?.addEventListener === 'function') return runtime;
     const cleanups = [];
     return {
         addEventListener(target, type, handler, options) {
-            if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') return () => {};
+            if (typeof target?.addEventListener !== 'function' || typeof handler !== 'function') return () => {};
             target.addEventListener(type, handler, options);
             const cleanup = () => target.removeEventListener(type, handler, options);
             cleanups.push(cleanup);
@@ -53,110 +44,67 @@ function createRuntimeAdapter(runtime) {
     };
 }
 
-function setSourceStatus(container, slot, label) {
-    const slotKey = String(slot || '').toLowerCase();
-    const nameEl = container.querySelector(`#phone-fname-${slotKey}`);
-    if (nameEl) nameEl.textContent = label;
-    container.querySelector(`#phone-source-${slotKey}`)?.classList.add('phone-fusion-imported');
-}
-
-function getTemplateImportOptions(container) {
-    const scopeSelect = container.querySelector('#phone-fusion-template-scope');
-    const presetNameInput = container.querySelector('#phone-fusion-template-preset-name');
-    const scope = scopeSelect?.value === 'global' ? 'global' : 'chat';
-    const presetName = String(presetNameInput?.value || '').trim();
-    return { scope, presetName };
-}
-
-function getTemplateScopeLabel(scope) {
-    return scope === 'global' ? t("全局") : t("当前聊天");
-}
-
 function getTemplateImportSuccessText(importResult, options) {
-    const apiMessage = typeof importResult?.message === 'string'
-        ? importResult.message.trim()
-        : '';
+    const apiMessage = asText(importResult?.message);
     if (apiMessage) return apiMessage;
-
-    const scopeLabel = getTemplateScopeLabel(importResult?.scope || options.scope);
-    const presetName = String(options.presetName || '').trim();
-    return presetName
-        ? t`模板已导入${scopeLabel}预设：${presetName}`
-        : t`模板已导入${scopeLabel}预设`;
+    const scopeLabel = (importResult?.scope || options.scope) === 'global' ? t('全局') : t('当前聊天');
+    const presetName = asText(options.presetName);
+    return presetName ? t`模板已导入${scopeLabel}预设：${presetName}` : t`模板已导入${scopeLabel}预设`;
 }
 
 export function createFusionInteractionController(deps = {}) {
-    const {
-        navigateBack,
-        Logger,
-        showNotification,
-        runtime,
-    } = deps;
-
+    const { navigateBack, Logger, showNotification, runtime } = deps;
     const runtimeApi = createRuntimeAdapter(runtime);
+    const errorDeps = { Logger, showNotification };
     let sourceA = null;
     let sourceB = null;
     let sourceAName = '';
     let sourceBName = '';
 
-    const tryRenderCompare = (container) => {
-        renderFusionCompare(container, sourceA, sourceB);
-    };
+    const tryRenderCompare = container => renderFusionCompare(container, sourceA, sourceB);
+    const performMerge = container => performFusionMerge(container, sourceA, sourceB);
 
-    const performMerge = (container) => {
-        return performFusionMerge(container, sourceA, sourceB);
-    };
-
-    const setSourceA = (container, source, label) => {
-        sourceA = source;
-        sourceAName = label;
+    const setSource = (container, slot, source, label) => {
+        if (slot === 'A') {
+            sourceA = source;
+            sourceAName = label;
+        } else {
+            sourceB = source;
+            sourceBName = label;
+        }
         clearFusionResult(container);
-        setSourceStatus(container, 'A', label);
-        tryRenderCompare(container);
-    };
-
-    const setSourceB = (container, source, label) => {
-        sourceB = source;
-        sourceBName = label;
-        clearFusionResult(container);
-        setSourceStatus(container, 'B', label);
+        const slotKey = slot.toLowerCase();
+        const nameEl = container.querySelector(`#phone-fname-${slotKey}`);
+        if (nameEl) nameEl.textContent = label;
+        container.querySelector(`#phone-source-${slotKey}`)?.classList.add('phone-fusion-imported');
         tryRenderCompare(container);
     };
 
     const bind = (container) => {
         if (!(container instanceof HTMLElement)) return () => {};
 
-        const onImportA = () => {
-            pickJsonFile((obj, name) => {
-                setSourceA(container, createLocalJsonSourceModel(obj, name), name);
-            }, (message, error) => reportFusionError(message, error, { Logger, showNotification }), runtimeApi);
-        };
-
-        const onUseBuiltinA = () => {
-            setSourceA(container, createBuiltinTheaterSourceModel(), t("内置小剧场+纪要表"));
-        };
-
-        const onImportB = () => {
-            pickJsonFile((obj, name) => {
-                setSourceB(container, createLocalJsonSourceModel(obj, name), name);
-            }, (message, error) => reportFusionError(message, error, { Logger, showNotification }), runtimeApi);
-        };
+        const bindImport = slot => () => pickJsonFile(
+            (obj, name) => setSource(container, slot, createLocalJsonSourceModel(obj, name), name),
+            (message, error) => reportFusionError(message, error, errorDeps),
+            runtimeApi,
+        );
 
         const onUseCurrentDatabaseB = async () => {
             try {
                 const rawData = await getTableDataAsync();
                 const sheetCount = getSheetKeys(rawData).length;
                 if (!rawData || sheetCount === 0) {
-                    reportFusionError(t("当前数据库表格为空，无法作为模板 B 来源"), null, { Logger, showNotification });
+                    reportFusionError(t('当前数据库表格为空，无法作为模板 B 来源'), null, errorDeps);
                     return;
                 }
-                setSourceB(
+                setSource(
                     container,
-                    createDatabaseCurrentSourceModel(rawData, { name: t("当前数据库表格") }),
+                    'B',
+                    createDatabaseCurrentSourceModel(rawData, { name: t('当前数据库表格') }),
                     t`当前数据库表格（${sheetCount} 张）`,
                 );
             } catch (error) {
-                reportFusionError(t("读取当前数据库表格失败"), error, { Logger, showNotification });
+                reportFusionError(t('读取当前数据库表格失败'), error, errorDeps);
             }
         };
 
@@ -164,44 +112,45 @@ export function createFusionInteractionController(deps = {}) {
             const importButton = container.querySelector('#phone-fusion-import-template');
             if (importButton?.disabled) return;
             if (importButton) importButton.disabled = true;
-
             try {
                 const mergeResult = performMerge(container);
                 if (!mergeResult || mergeResult.sheetCount === 0) {
-                    reportFusionError(t("没有可导入的合并表格，请先选择至少一个有效表格"), null, { Logger, showNotification });
+                    reportFusionError(t('没有可导入的合并表格，请先选择至少一个有效表格'), null, errorDeps);
                     return;
                 }
-
-                const validation = validateFusionTemplate(mergeResult.mergedTemplate, { name: t("合并模板") });
+                const validation = validateFusionTemplate(mergeResult.mergedTemplate, { name: t('合并模板') });
                 if (!validation.templateImportable) {
-                    reportFusionError(t`合并结果未通过模板导入校验：${validation.invalidReason || t("存在无效表格")}`, null, { Logger, showNotification });
+                    reportFusionError(t`合并结果未通过模板导入校验：${validation.invalidReason || t('存在无效表格')}`, null, errorDeps);
                     return;
                 }
-
-                const importOptions = getTemplateImportOptions(container);
+                const importOptions = {
+                    scope: container.querySelector('#phone-fusion-template-scope')?.value === 'global' ? 'global' : 'chat',
+                    presetName: asText(container.querySelector('#phone-fusion-template-preset-name')?.value),
+                };
                 const importResult = await importTemplateFromDataViaApi(mergeResult.mergedTemplate, importOptions);
                 if (!importResult.ok) {
-                    reportFusionError(t`导入模板失败：${importResult.message || importResult.code || t("数据库 API 未确认成功")}`, importResult.error, { Logger, showNotification });
+                    reportFusionError(t`导入模板失败：${importResult.message || importResult.code || t('数据库 API 未确认成功')}`, importResult.error, errorDeps);
                     return;
                 }
-
-                const successText = getTemplateImportSuccessText(importResult, importOptions);
-                showNotification?.(successText, 'success');
+                showNotification?.(getTemplateImportSuccessText(importResult, importOptions), 'success');
             } finally {
                 if (importButton) importButton.disabled = false;
             }
         };
 
-        runtimeApi.addEventListener(container.querySelector('.phone-nav-back'), 'click', navigateBack);
-        runtimeApi.addEventListener(container.querySelector('#phone-use-builtin-a'), 'click', onUseBuiltinA);
-        runtimeApi.addEventListener(container.querySelector('#phone-use-current-db-b'), 'click', onUseCurrentDatabaseB);
-        runtimeApi.addEventListener(container.querySelector('#phone-import-a'), 'click', onImportA);
-        runtimeApi.addEventListener(container.querySelector('#phone-import-b'), 'click', onImportB);
-        runtimeApi.addEventListener(container.querySelector('#phone-fusion-compare'), 'change', () => clearFusionResult(container));
-        runtimeApi.addEventListener(container.querySelector('#phone-fusion-merge'), 'click', () => {
-            performMerge(container);
+        const listeners = [
+            ['.phone-nav-back', 'click', navigateBack],
+            ['#phone-use-builtin-a', 'click', () => setSource(container, 'A', createBuiltinTheaterSourceModel(), t('内置小剧场+纪要表'))],
+            ['#phone-use-current-db-b', 'click', onUseCurrentDatabaseB],
+            ['#phone-import-a', 'click', bindImport('A')],
+            ['#phone-import-b', 'click', bindImport('B')],
+            ['#phone-fusion-compare', 'change', () => clearFusionResult(container)],
+            ['#phone-fusion-merge', 'click', () => performMerge(container)],
+            ['#phone-fusion-import-template', 'click', onImportTemplate],
+        ];
+        listeners.forEach(([selector, type, handler]) => {
+            runtimeApi.addEventListener(container.querySelector(selector), type, handler);
         });
-        runtimeApi.addEventListener(container.querySelector('#phone-fusion-import-template'), 'click', onImportTemplate);
 
         const cleanup = () => runtimeApi.disposeFallback?.();
         runtimeApi.registerCleanup?.(cleanup);
@@ -220,8 +169,6 @@ export function createFusionInteractionController(deps = {}) {
         reset,
         tryRenderCompare,
         performMerge,
-        getState() {
-            return { sourceA, sourceB, sourceAName, sourceBName };
-        },
+        getState: () => ({ sourceA, sourceB, sourceAName, sourceBName }),
     };
 }

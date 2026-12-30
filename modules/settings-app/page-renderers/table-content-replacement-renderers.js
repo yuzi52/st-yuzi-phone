@@ -2,23 +2,14 @@ import { createTableContentReplacementPage } from '../pages/table-content-replac
 import { buildTableContentReplacementPageContext } from './page-context-builders.js';
 
 export function createTableContentReplacementPageRenderers(rendererScope = {}) {
-    const pageContexts = rendererScope?.pageContexts && typeof rendererScope.pageContexts === 'object'
-        ? rendererScope.pageContexts
-        : {};
-    const deps = rendererScope?.deps && typeof rendererScope.deps === 'object'
-        ? rendererScope.deps
-        : rendererScope;
-    const tableContentReplacementContext = pageContexts.tableContentReplacement
-        || buildTableContentReplacementPageContext(deps);
-
+    const pageContexts = rendererScope?.pageContexts && typeof rendererScope.pageContexts === 'object' ? rendererScope.pageContexts : {};
+    const deps = rendererScope?.deps && typeof rendererScope.deps === 'object' ? rendererScope.deps : rendererScope;
+    const tableContentReplacementContext = pageContexts.tableContentReplacement || buildTableContentReplacementPageContext(deps);
     return {
         pages: {
             table_content_replacement: {
-                createPage() {
-                    return createTableContentReplacementPage(tableContentReplacementContext);
-                },
+                createPage: () => createTableContentReplacementPage(tableContentReplacementContext),
             },
         },
     };
 }
-

@@ -221,6 +221,81 @@ async function testInvalidPacksNeverWrite() {
     }
 }
 
+async function testFrameCalibration(facade) {
+    const { resolveObjectURL } = require('node:buffer');
+    const outfit = { id: 'set', avatarFrame: 'frame', bubble: 'bubble' };
+    const source = JSON.stringify({
+        ...validPack({ avatarFrames: [packEntry('frame')], bubbles: [packEntry('bubble')] }),
+        outfits: [outfit],
+    });
+    assert.equal((await facade.intent.importImageLibraryPack({ source })).ok, true);
+    const { result } = await facade.intent.createPrivateConversation({ name: '林月' });
+    const conversationId = result.conversation.conversationId;
+    const contact = async () => (await facade.query.conversation({ conversationId })).conversation;
+    assert.equal((await contact()).avatarFrameAssetId, 'frame');
+    const mounted = await facade.query.mediaRender({ assetId: 'frame' });
+    const transform = { x: 0.2, y: -0.1, scale: 1.2 };
+    const saved = await facade.intent.updateAvatarFrameTransform({ assetId: 'frame', transform });
+    assert.equal(saved.ok, true);
+    assert.equal((await contact()).avatarFrameAssetId, 'frame', '校准不解除人物已佩戴的头像框');
+    assert.ok(resolveObjectURL(mounted.render.url) instanceof Blob, '现有预览仍然有效');
+    const reopened = await facade.query.mediaRender({ assetId: 'frame' });
+    assert.deepEqual(reopened.media.avatarFrameTransform, transform);
+    const { pack } = await facade.query.imageLibraryPack();
+    assert.deepEqual(pack.outfits, [outfit], '套装继续引用原图');
+    assert.deepEqual(pack.libraries.avatarFrames, [{ ...packEntry('frame'), avatarFrameTransform: transform }]);
+    for (const assetId of ['missing', 'bubble', 'avatar']) {
+        assert.equal((await facade.intent.updateAvatarFrameTransform({ assetId, transform })).ok, false);
+    }
+}
+
+async function testAppendKeepsMountedImages() {
+    const { resolveObjectURL } = require('node:buffer');
+    const { createMemoryQQV2StateStore } = await importModule('modules/qq-v2/storage/state-store.js');
+    const { createQQV2ProductionRuntime } = await importModule('modules/qq-v2/application/production-runtime.js');
+    const scopeId = 'st:character:alice:images';
+    const runtime = createQQV2ProductionRuntime({
+        stateStore: createMemoryQQV2StateStore(),
+        objectUrlApi: URL,
+        worldbookGateway: {
+            getCurrentCharacterBookNames: async () => ({ primary: '', additional: [] }),
+            loadBook: async () => ({ entries: {} }),
+            saveBook: async () => assert.fail('图片导入不应写入世界书'),
+        },
+        host: {
+            readScope: () => ({ scopeId, hostType: 'character', hostId: 'alice', chatId: 'images', chatFile: 'images' }),
+            readUserIdentity: () => ({ name: 'Reader' }),
+            readStoryTime: () => '',
+            readStoryMessages: () => [],
+        },
+    });
+    try {
+        await runtime.initialize();
+        const facade = runtime.getFacade();
+        const source = JSON.stringify(validPack({
+            avatars: [packEntry('avatar')],
+            stickers: [{ ...packEntry('sticker'), description: '挥手' }],
+        }));
+        assert.equal((await facade.intent.importImageLibraryPack({ source })).ok, true);
+        const avatar = await facade.query.mediaRender({ assetId: 'avatar' });
+        const sticker = await facade.query.stickerRender({ stickerId: 'sticker' });
+        assert.ok(avatar.ok && sticker.ok);
+        const events = [];
+        const unsubscribe = await facade.subscribe(event => events.push(event));
+        assert.equal((await facade.intent.importImageLibraryPack({ source })).ok, true);
+        unsubscribe();
+        assert.ok(events.some(event => event.scopeId === scopeId && event.reason === 'image-library-pack-imported'));
+        for (const { render } of [avatar, sticker]) {
+            assert.ok(resolveObjectURL(render.url) instanceof Blob, '追加导入不能撤销已显示的头像或表情');
+        }
+        const { pack } = await facade.query.imageLibraryPack();
+        assert.deepEqual(pack.libraries.avatars.map(item => item.id).sort(), ['avatar', 'avatar(1)']);
+        await testFrameCalibration(facade);
+    } finally {
+        await runtime.destroy();
+    }
+}
+
 async function testFacadeAndRuntimeWiring() {
     const { createQQV2Facade } = await importModule('modules/qq-v2/application/facade.js');
     const calls = [];
@@ -244,22 +319,19 @@ async function testFacadeAndRuntimeWiring() {
     });
     assert.deepEqual(calls, [['export'], ['import', { source: '{"pack":true}' }]]);
 
-    const runtimeSource = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/application/production-runtime.js'), 'utf8');
-    assert.match(runtimeSource, /exportImageLibraryPack:\s*\(\)\s*=>\s*imageLibraryPacks\.exportPack\(\)/u);
-    assert.match(runtimeSource, /await imageLibraryPacks\.importPack\(source\)[\s\S]*revokeAllMediaRenderLeases\(\)[\s\S]*revokeAllStickerRenderLeases\(\)[\s\S]*await notifySubscribers\(\)/u);
-
-    const uiSource = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/ui/app.js'), 'utf8');
+    const uiSource = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/ui/image-library.js'), 'utf8');
+    const app = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/ui/app.js'), 'utf8');
     const selectionCleanupSource = uiSource.slice(
         uiSource.indexOf('const clearImageLibrarySelection'),
-        uiSource.indexOf('const mediaRenderLeases'),
+        uiSource.indexOf('const disposeImageLibraryLazyLoading'),
     );
     const deleteHandlerSource = uiSource.slice(
         uiSource.indexOf('const confirmImageLibraryDeletion'),
-        uiSource.indexOf('const persistSettings'),
+        uiSource.indexOf('const handlesChange'),
     );
-    const backHandlerSource = uiSource.slice(
-        uiSource.indexOf('const back ='),
-        uiSource.indexOf('const openChat ='),
+    const backHandlerSource = app.slice(
+        app.indexOf('const back ='),
+        app.indexOf('const openChat ='),
     );
     assert.match(uiSource, /facade\.query\.imageLibraryPack\(\)/u);
     assert.match(uiSource, /facade\.intent\.importImageLibraryPack\(\{ source \}\)/u);
@@ -297,6 +369,7 @@ async function main() {
     await testRoundTripAndAtomicAppend();
     await testExportUsesOneNormalizedMimeType();
     await testInvalidPacksNeverWrite();
+    await testAppendKeepsMountedImages();
     await testFacadeAndRuntimeWiring();
     console.log('[qq-image-library-pack-contract] passed');
 }

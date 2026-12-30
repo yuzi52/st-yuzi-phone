@@ -1,5 +1,17 @@
 const SELF_ID = '__self__';
 
+export function isEligibleStoryReply(message) {
+    return message?.role === 'assistant'
+        && message.isSystem !== true && message.is_system !== true
+        && message.isHidden !== true && message.is_hidden !== true
+        && message.isSuccessful !== false && message.is_successful !== false;
+}
+
+export function isPendingUserMessage(message, conversation) {
+    return (message?.senderId === SELF_ID || message?.senderType === 'self')
+        && Number(message.sequence) > (Number(conversation?.lastHandledUserSequence) || 0);
+}
+
 const TRANSFER_STATUS_LABELS = Object.freeze({
     pending: '待收款',
     accepted: '已收款',

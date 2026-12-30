@@ -3,343 +3,141 @@ import { getDB } from './db-bridge.js';
 import { getPhoneCoreState, markPhoneRouteRefreshPending } from './state.js';
 
 const logger = Logger.withScope({ scope: 'phone-core/callbacks', feature: 'callbacks' });
-const tableUpdateSubscribers = new Set();
-const tableFillStartSubscribers = new Set();
-let registeredTableUpdateApi = null;
-let registeredTableUpdateNativeCallback = null;
-let registeredTableFillStartApi = null;
-let registeredTableFillStartNativeCallback = null;
 let viewingSheetOwnerCounter = 0;
-let activeViewingSheetOwner = null;
 
-function clearRegisteredTableUpdateCallback(state = getPhoneCoreState()) {
-    state.registeredTableUpdateCallback = null;
-}
+function createTableSignal({ register, unregister, stateKey, action, label, withData = false }) {
+    const subscribers = new Set();
+    // 部分宿主只能注册，切回同一 API 时复用它原来的回调。
+    const callbacks = new WeakMap();
+    let owner = null;
+    let unsubscribeLegacy = null;
 
-function releaseTableUpdateNativeListener(options = {}) {
-    const state = getPhoneCoreState();
-    const api = registeredTableUpdateApi;
-    const callback = registeredTableUpdateNativeCallback;
-    const allowLocalDetach = options.allowLocalDetach === true;
-    if (!callback) {
-        registeredTableUpdateApi = null;
-        registeredTableUpdateNativeCallback = null;
-        clearRegisteredTableUpdateCallback(state);
-        return true;
+    function detach() {
+        const api = owner;
+        if (!api) return;
+        owner = null;
+        getPhoneCoreState()[stateKey] = null;
+        if (typeof api[unregister] !== 'function') return;
+        try {
+            api[unregister](callbacks.get(api));
+            callbacks.delete(api);
+            logger.debug({ action: action + '.unregister', message: label + '底层回调已注销' });
+        } catch (error) {
+            logger.warn({ action: action + '.unregister', message: '注销' + label + '底层回调失败', error });
+        }
     }
-    if (!api || typeof api.unregisterTableUpdateCallback !== 'function') {
-        if (allowLocalDetach) {
-            registeredTableUpdateApi = null;
-            registeredTableUpdateNativeCallback = null;
-            clearRegisteredTableUpdateCallback(state);
-            logger.debug({
-                action: 'table-update.unregister.best-effort',
-                message: '旧表格更新 owner 不支持注销，已清理本地 owner 以允许重绑',
-            });
+
+    function ensure(api) {
+        if (!subscribers.size) return false;
+        if (owner !== api) detach();
+        if (!api || typeof api[register] !== 'function') return false;
+        const state = getPhoneCoreState();
+        owner = api;
+        if (callbacks.has(api)) {
+            state[stateKey] = callbacks.get(api);
             return true;
         }
-        return false;
-    }
 
-    try {
-        api.unregisterTableUpdateCallback(callback);
-        registeredTableUpdateApi = null;
-        registeredTableUpdateNativeCallback = null;
-        clearRegisteredTableUpdateCallback(state);
-        logger.debug({
-            action: 'table-update.unregister',
-            message: '表格更新底层回调已注销',
-        });
-        return true;
-    } catch (error) {
-        logger.warn({
-            action: 'table-update.unregister',
-            message: '注销表格更新底层回调失败',
-            error,
-        });
-        return false;
-    }
-}
-
-function clearRegisteredTableFillStartCallback(state = getPhoneCoreState()) {
-    state.registeredTableFillStartCallback = null;
-}
-
-function dispatchTableUpdateToSubscribers(newData) {
-    for (const subscriber of Array.from(tableUpdateSubscribers)) {
+        const dispatch = (data) => {
+            if (api !== owner || callbacks.get(api) !== dispatch || api !== getDB()) return;
+            for (const subscriber of [...subscribers]) {
+                try {
+                    if (withData) subscriber(data);
+                    else subscriber();
+                } catch (error) {
+                    logger.warn({ action: action + '.subscriber-error', message: label + '订阅回调执行失败', error });
+                }
+            }
+        };
+        // 宿主可能在注册过程中同步通知。
+        callbacks.set(api, dispatch);
+        state[stateKey] = dispatch;
         try {
-            subscriber(newData);
+            api[register](dispatch);
+            logger.debug({ action: action + '.register', message: label + '底层回调已注册' });
+            return true;
         } catch (error) {
-            logger.warn({
-                action: 'table-update.subscriber-error',
-                message: '表格更新订阅回调执行失败',
-                error,
-            });
+            callbacks.delete(api);
+            if (owner === api) {
+                owner = null;
+                state[stateKey] = null;
+            }
+            logger.warn({ action: action + '.register', message: '注册' + label + '底层回调失败', error });
+            return false;
         }
     }
-}
 
-function dispatchTableFillStartToSubscribers() {
-    for (const subscriber of Array.from(tableFillStartSubscribers)) {
-        try {
-            subscriber();
-        } catch (error) {
-            logger.warn({
-                action: 'table-fill-start.subscriber-error',
-                message: '填表开始订阅回调执行失败',
-                error,
-            });
+    function subscribe(callback) {
+        if (typeof callback !== 'function') return null;
+        const alreadySubscribed = subscribers.has(callback);
+        subscribers.add(callback);
+        if (!ensureTableSignals(signal)) {
+            if (!alreadySubscribed) subscribers.delete(callback);
+            return null;
         }
+        let active = true;
+        return () => {
+            if (!active) return;
+            active = false;
+            subscribers.delete(callback);
+        };
     }
+
+    function registerListener(callback) {
+        if (typeof callback !== 'function') return false;
+        unsubscribeLegacy?.();
+        unsubscribeLegacy = subscribe(callback);
+        return !!unsubscribeLegacy;
+    }
+
+    function unregisterListener() {
+        unsubscribeLegacy?.();
+        unsubscribeLegacy = null;
+        if (!subscribers.size) detach();
+    }
+
+    const signal = { ensure, subscribe, registerListener, unregisterListener };
+    return signal;
 }
 
-function ensureTableUpdateNativeListener() {
-    const state = getPhoneCoreState();
+const updates = createTableSignal({
+    register: 'registerTableUpdateCallback', unregister: 'unregisterTableUpdateCallback',
+    stateKey: 'registeredTableUpdateCallback', action: 'table-update', label: '表格更新', withData: true,
+});
+const fills = createTableSignal({
+    register: 'registerTableFillStartCallback', unregister: 'unregisterTableFillStartCallback',
+    stateKey: 'registeredTableFillStartCallback', action: 'table-fill-start', label: '填表开始',
+});
+
+function ensureTableSignals(requested) {
     const api = getDB();
-    if (registeredTableUpdateNativeCallback && registeredTableUpdateApi === api) {
-        state.registeredTableUpdateCallback = registeredTableUpdateNativeCallback;
-        return true;
-    }
-    if (registeredTableUpdateNativeCallback && registeredTableUpdateApi !== api) {
-        if (!releaseTableUpdateNativeListener({ allowLocalDetach: true })) return false;
-    } else if (state.registeredTableUpdateCallback) {
-        clearRegisteredTableUpdateCallback(state);
-    }
-
-    if (!api || typeof api.registerTableUpdateCallback !== 'function') {
-        logger.debug({
-            action: 'table-update.register',
-            message: '表格更新回调API不可用（可选 API 缺失，已降级）',
-        });
-        return false;
-    }
-
-    const nativeCallback = (newData) => dispatchTableUpdateToSubscribers(newData);
-
-    try {
-        api.registerTableUpdateCallback(nativeCallback);
-        registeredTableUpdateApi = api;
-        registeredTableUpdateNativeCallback = nativeCallback;
-        state.registeredTableUpdateCallback = nativeCallback;
-        logger.debug({
-            action: 'table-update.register',
-            message: '表格更新底层回调已注册',
-        });
-        return true;
-    } catch (error) {
-        logger.warn({
-            action: 'table-update.register',
-            message: '注册表格更新底层回调失败',
-            error,
-        });
-        registeredTableUpdateApi = null;
-        registeredTableUpdateNativeCallback = null;
-        clearRegisteredTableUpdateCallback(state);
-        return false;
-    }
+    const fillReady = fills.ensure(api);
+    const updateReady = updates.ensure(api);
+    return requested === fills ? fillReady : updateReady;
 }
 
 export function ensureTableUpdateListenerCurrent() {
-    if (tableUpdateSubscribers.size === 0) return false;
-    return ensureTableUpdateNativeListener();
+    return ensureTableSignals(updates);
 }
 
 export function subscribeTableUpdate(callback) {
-    if (typeof callback !== 'function') {
-        logger.warn({
-            action: 'table-update.subscribe',
-            message: '表格更新订阅失败：回调必须是函数',
-        });
-        return null;
-    }
-
-    tableUpdateSubscribers.add(callback);
-    const registered = ensureTableUpdateNativeListener();
-    if (!registered) {
-        tableUpdateSubscribers.delete(callback);
-        return null;
-    }
-
-    logger.debug({
-        action: 'table-update.subscribe',
-        message: '表格更新订阅已注册',
-        context: { subscriberCount: tableUpdateSubscribers.size },
-    });
-
-    let active = true;
-    return () => {
-        if (!active) return;
-        active = false;
-        tableUpdateSubscribers.delete(callback);
-        logger.debug({
-            action: 'table-update.unsubscribe',
-            message: '表格更新订阅已移除',
-            context: { subscriberCount: tableUpdateSubscribers.size },
-        });
-    };
-}
-
-export function registerTableUpdateListener(callback) {
-    if (typeof callback !== 'function') {
-        logger.warn({
-            action: 'table-update.register',
-            message: '表格更新回调注册失败：回调必须是函数',
-        });
-        return false;
-    }
-
-    if (typeof registerTableUpdateListener.unsubscribe === 'function') {
-        registerTableUpdateListener.unsubscribe();
-        registerTableUpdateListener.unsubscribe = null;
-    }
-
-    const unsubscribe = subscribeTableUpdate(callback);
-    registerTableUpdateListener.unsubscribe = unsubscribe;
-    return tableUpdateSubscribers.has(callback);
-}
-
-export function unregisterTableUpdateListener() {
-    if (typeof registerTableUpdateListener.unsubscribe === 'function') {
-        registerTableUpdateListener.unsubscribe();
-        registerTableUpdateListener.unsubscribe = null;
-    }
-    if (tableUpdateSubscribers.size === 0) {
-        releaseTableUpdateNativeListener();
-    }
-}
-registerTableUpdateListener.unsubscribe = null;
-
-function ensureTableFillStartNativeListener() {
-    const state = getPhoneCoreState();
-    const api = getDB();
-    if (registeredTableFillStartNativeCallback && registeredTableFillStartApi === api) {
-        state.registeredTableFillStartCallback = registeredTableFillStartNativeCallback;
-        return true;
-    }
-    if (!api || typeof api.registerTableFillStartCallback !== 'function') {
-        logger.debug({
-            action: 'table-fill-start.register',
-            message: '填表开始回调API不可用（可选 API 缺失，已降级）',
-        });
-        return false;
-    }
-
-    const nativeCallback = () => dispatchTableFillStartToSubscribers();
-
-    try {
-        registeredTableFillStartApi = api;
-        registeredTableFillStartNativeCallback = nativeCallback;
-        state.registeredTableFillStartCallback = nativeCallback;
-        api.registerTableFillStartCallback(nativeCallback);
-        logger.debug({
-            action: 'table-fill-start.register',
-            message: '填表开始底层回调已注册',
-        });
-        return true;
-    } catch (error) {
-        logger.warn({
-            action: 'table-fill-start.register',
-            message: '注册填表开始底层回调失败',
-            error,
-        });
-        registeredTableFillStartApi = null;
-        registeredTableFillStartNativeCallback = null;
-        clearRegisteredTableFillStartCallback(state);
-        return false;
-    }
+    return updates.subscribe(callback);
 }
 
 export function subscribeTableFillStart(callback) {
-    if (typeof callback !== 'function') {
-        logger.warn({
-            action: 'table-fill-start.subscribe',
-            message: '填表开始订阅失败：回调必须是函数',
-        });
-        return null;
-    }
-
-    tableFillStartSubscribers.add(callback);
-    const registered = ensureTableFillStartNativeListener();
-    if (!registered) {
-        tableFillStartSubscribers.delete(callback);
-        return null;
-    }
-
-    logger.debug({
-        action: 'table-fill-start.subscribe',
-        message: '填表开始订阅已注册',
-        context: { subscriberCount: tableFillStartSubscribers.size },
-    });
-
-    return () => {
-        tableFillStartSubscribers.delete(callback);
-        logger.debug({
-            action: 'table-fill-start.unsubscribe',
-            message: '填表开始订阅已移除',
-            context: { subscriberCount: tableFillStartSubscribers.size },
-        });
-    };
+    return fills.subscribe(callback);
 }
 
-export function registerTableFillStartListener(callback) {
-    if (typeof callback !== 'function') {
-        logger.warn({
-            action: 'table-fill-start.register',
-            message: '填表开始回调注册失败：回调必须是函数',
-        });
-        return false;
-    }
-
-    if (typeof registerTableFillStartListener.unsubscribe === 'function') {
-        registerTableFillStartListener.unsubscribe();
-        registerTableFillStartListener.unsubscribe = null;
-    }
-
-    const unsubscribe = subscribeTableFillStart(callback);
-    registerTableFillStartListener.unsubscribe = unsubscribe;
-    return tableFillStartSubscribers.has(callback);
-}
-
-export function unregisterTableFillStartListener() {
-    const api = getDB();
-    const state = getPhoneCoreState();
-    const callback = state.registeredTableFillStartCallback || registeredTableFillStartNativeCallback;
-
-    if (typeof registerTableFillStartListener.unsubscribe === 'function') {
-        registerTableFillStartListener.unsubscribe();
-        registerTableFillStartListener.unsubscribe = null;
-    }
-
-    if (!api || typeof api.unregisterTableFillStartCallback !== 'function') {
-        // 8.9.1 只提供注册接口；保留唯一 native dispatcher，避免再次注册造成重复通知。
-        return;
-    }
-
-    if (!callback) return;
-
-    try {
-        api.unregisterTableFillStartCallback(callback);
-        clearRegisteredTableFillStartCallback(state);
-        registeredTableFillStartApi = null;
-        registeredTableFillStartNativeCallback = null;
-        logger.debug({
-            action: 'table-fill-start.unregister',
-            message: '填表开始回调已注销',
-        });
-    } catch (error) {
-        logger.warn({
-            action: 'table-fill-start.unregister',
-            message: '注销填表开始回调失败',
-            error,
-        });
-    }
-}
-registerTableFillStartListener.unsubscribe = null;
+export const registerTableUpdateListener = updates.registerListener;
+export const unregisterTableUpdateListener = updates.unregisterListener;
+export const registerTableFillStartListener = fills.registerListener;
+export const unregisterTableFillStartListener = fills.unregisterListener;
 
 export function setCurrentViewingSheet(sheetKey) {
-    const normalizedSheetKey = String(sheetKey ?? '').trim();
-    getPhoneCoreState().currentViewingSheetKey = normalizedSheetKey || null;
-    if (!normalizedSheetKey) activeViewingSheetOwner = null;
+    const state = getPhoneCoreState();
+    state.viewingSheetOwners.length = 0;
+    state.currentViewingSheetKey = String(sheetKey ?? '').trim() || null;
+    state.lastDataVersion = null;
 }
 
 export function getCurrentViewingSheet() {
@@ -353,20 +151,29 @@ export function acquireCurrentViewingSheet(sheetKey) {
         id: ++viewingSheetOwnerCounter,
         sheetKey: normalizedSheetKey,
     });
-    activeViewingSheetOwner = owner;
-    getPhoneCoreState().currentViewingSheetKey = normalizedSheetKey;
+    const state = getPhoneCoreState();
+    state.viewingSheetOwners.push(owner);
+    state.currentViewingSheetKey = normalizedSheetKey;
+    state.lastDataVersion = null;
     return owner;
 }
 
 export function releaseCurrentViewingSheet(owner) {
-    if (!owner || activeViewingSheetOwner !== owner) return false;
-    activeViewingSheetOwner = null;
-    getPhoneCoreState().currentViewingSheetKey = null;
+    // 新旧页面会短暂共存，取消候选页时恢复尚未释放的查看者。
+    const state = getPhoneCoreState();
+    const owners = state.viewingSheetOwners;
+    const index = owners.indexOf(owner);
+    if (index < 0) return false;
+    const wasActive = index === owners.length - 1;
+    owners.splice(index, 1);
+    if (!wasActive) return false;
+    state.currentViewingSheetKey = owners.at(-1)?.sheetKey ?? null;
+    state.lastDataVersion = null;
     return true;
 }
 
 export function isCurrentViewingSheetOwner(owner) {
-    return !!owner && activeViewingSheetOwner === owner;
+    return !!owner && getPhoneCoreState().viewingSheetOwners.at(-1) === owner;
 }
 
 function computeDataVersion(data) {

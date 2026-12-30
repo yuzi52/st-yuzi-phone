@@ -27,7 +27,35 @@ function selectorBlock(source, selector) {
     throw new Error(`${selector} must close its declaration block`);
 }
 
+function checkChatThemes() {
+    const presets = read('styles/phone-base/16-chat-ux-extensions.css');
+    const night = selectorBlock(presets, '.yuzi-ln-app.is-theme-night .yuzi-ln-chat-room');
+    assert.match(night, declarationPattern('--yuzi-ln-bubble-other-text', 'var(--yuzi-ln-text)'),
+        '极夜深海必须在全局白天模式下也使用浅色的对方消息文字');
+    assert.match(night, declarationPattern('--yuzi-ln-text', '#F5F7FA'));
+
+    for (const [prefix, file] of Object.entries({
+        wx: '12-wechat-app', ln: '13-line-app', wa: '14-whatsapp-app', kt: '15-kakaotalk-app',
+    })) {
+        const css = read(`styles/phone-base/${file}.css`);
+        const root = selectorBlock(css, `.yuzi-${prefix}-app,`);
+        const common = ['bg', 'surface', 'text', 'text-secondary', 'text-muted',
+            'bubble-self', 'bubble-self-text', 'bubble-other', 'bubble-other-text'];
+        const aliases = common.map(key => [key, key]);
+        aliases.push(['composer-bg', prefix === 'kt' ? 'composer-glass' : 'composer-bg']);
+        if (prefix !== 'wx') aliases.push(['room-bg', 'chat-bg']);
+        for (const [key, legacy] of aliases) {
+            const token = `--yuzi-chat-${key}`;
+            const input = `--yuzi-${prefix}-${legacy}`;
+            assert.match(root, declarationPattern(token, `var(${input})`));
+            assert.doesNotMatch(css, declarationPattern(input, `var(${token})`), '避免变量循环引用');
+            assert.equal(css.split(`${token}:`).length - 1, 1, `夜间模式也应保留 ${input} 映射`);
+        }
+    }
+}
+
 function main() {
+    checkChatThemes();
     const tokens = read('styles/phone-base/00-phone-tokens.css');
     const css = read('styles/phone-base/12-qq-app.css');
     const variables = read('docs/phone-ui-variables.md');

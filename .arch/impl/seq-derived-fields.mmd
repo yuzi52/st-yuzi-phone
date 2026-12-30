@@ -2,11 +2,13 @@ sequenceDiagram
     participant Host as 宿主与生命周期
     participant Bg as 后台服务调度器
     participant Service as 派生字段调度器
+    participant Queue as 串行写入队列
     participant DB as 外部表格数据库
 
     Host->>Bg: 启用后台服务
     Bg->>Service: 按新代次启动派生服务
     Service->>DB: 订阅填表开始与表格更新
+    Note over Service,DB: 两类通知各用一个底层回调，接口更换后忽略旧回调
     opt 订阅异常、无效退订句柄或代次失效
         Service->>Service: 解除已有订阅并清空运行状态
         Bg->>Service: 幂等回滚全部派生服务
@@ -17,7 +19,8 @@ sequenceDiagram
     DB-->>Service: 发出表格更新通知
     Service->>Service: 解除暂停、递增版本并启动 600ms 合并防抖
 
-    Service->>DB: 读取表可用性快照与运行条件
+    Service->>DB: 读取本轮表格快照
+    Service->>Service: 候选表共用本轮别名索引并预检字段
     alt 数据库运行时未就绪
         Service->>Service: 1000ms 可用性重试（不消耗失败预算）
     else 运行条件或签名查询失败
@@ -30,13 +33,20 @@ sequenceDiagram
         else 同源写入已达两次上限
             Service->>Service: 触发熔断阻断，等待输入或代次变化
         else 同源预算允许写入
-            Service->>DB: 执行派生 SQL 写入
-            alt 写入失败或写后确认仍有待更新
-                Service->>Service: 累加同源次数（第 1 次后 2s 重试，达 2 次熔断）
-            else 写后源签名已变化
-                Service->>Service: 同轮有界重跑一次
-            else 写后同源且待更新为零
-                Service->>Service: 标记确认完成（不返还同源次数）
+            Service->>Queue: 提交带服务代次和填表轮次的更新
+            alt 出队前已停用、切聊或开始新一轮填表
+                Queue-->>Service: 取消，未发出写入，不占用同源额度
+            else 仍有效
+                Queue->>DB: 执行派生 SQL 并等待结果
+                DB-->>Queue: 写入结果
+                Queue-->>Service: 返回已落定的结果
+                alt 写入失败或写后确认仍有待更新
+                    Service->>Service: 累加同源次数（第 1 次后 2s 重试，达 2 次熔断）
+                else 写后源签名已变化
+                    Service->>Service: 同轮有界重跑一次
+                else 写后同源且待更新为零
+                    Service->>Service: 标记确认完成（不返还同源次数）
+                end
             end
         end
     end

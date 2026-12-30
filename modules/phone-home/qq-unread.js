@@ -1,4 +1,4 @@
-import { normalizeMessagingPlatform } from '../qq-v2/platforms.js';
+import { MESSAGING_PLATFORMS, normalizeMessagingPlatform } from '../qq-v2/platforms.js';
 import {
     getConvPrefs,
     subscribeScopeUxState,
@@ -10,8 +10,10 @@ function asScopeId(value) {
     return String(value ?? '').trim();
 }
 
-function createEmptyPlatformCounts() {
-    return { qq: 0, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+function normalizedPlatformCounts(counts, fallbackTotal = 0) {
+    return Object.fromEntries(MESSAGING_PLATFORMS.map(({ id }) => [
+        id, counts ? normalizeQQHomeUnreadTotal(counts[id]) : id === 'qq' ? fallbackTotal : 0,
+    ]));
 }
 
 export function normalizeQQHomeUnreadTotal(value) {
@@ -33,85 +35,47 @@ function extractScopeId(snapshot) {
 function extractUnreadCounts(result) {
     if (result?.ok !== true) return null;
     const total = normalizeQQHomeUnreadTotal(result?.unread?.total);
-    const byPlatform = result?.unread?.byPlatform && typeof result.unread.byPlatform === 'object'
-        ? {
-            qq: normalizeQQHomeUnreadTotal(result.unread.byPlatform.qq),
-            wechat: normalizeQQHomeUnreadTotal(result.unread.byPlatform.wechat),
-            line: normalizeQQHomeUnreadTotal(result.unread.byPlatform.line),
-            whatsapp: normalizeQQHomeUnreadTotal(result.unread.byPlatform.whatsapp),
-            kakaotalk: normalizeQQHomeUnreadTotal(result.unread.byPlatform.kakaotalk),
-        }
-        : { qq: total, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
-    return { total, byPlatform };
+    const counts = result.unread?.byPlatform;
+    return { total, byPlatform: normalizedPlatformCounts(typeof counts === 'object' ? counts : null, total) };
 }
 
 async function readScopedUnreadCounts(facade, scopeId) {
     const query = facade?.query;
     if (!query || typeof query !== 'object') return null;
 
-    const hasConversations = typeof query.conversations === 'function';
-    const hasUnread = typeof query.unread === 'function';
+    const result = await Promise.resolve().then(() => query.unread?.({ includePlatforms: true })).catch(() => null);
+    const unread = result?.ok === true ? result.unread : null;
+    const counts = unread?.byConversationId;
+    const entries = counts && typeof counts === 'object' && !Array.isArray(counts) ? Object.entries(counts) : null;
+    const hasCounts = entries && (entries.length || !normalizeQQHomeUnreadTotal(unread.total));
 
-    if (hasConversations || hasUnread) {
-        const [convRes, unreadRes] = await Promise.all([
-            hasConversations ? Promise.resolve().then(() => query.conversations()).catch(() => null) : Promise.resolve(null),
-            hasUnread ? Promise.resolve().then(() => query.unread()).catch(() => null) : Promise.resolve(null),
-        ]);
-
-        const conversations = convRes?.ok === true && Array.isArray(convRes.conversations)
-            ? convRes.conversations
-            : null;
-        const byConversationId = unreadRes?.ok === true
-            && unreadRes.unread?.byConversationId
-            && typeof unreadRes.unread.byConversationId === 'object'
-            && !Array.isArray(unreadRes.unread.byConversationId)
-            ? unreadRes.unread.byConversationId
-            : null;
-        const rawUnreadTotal = unreadRes?.ok === true
-            ? normalizeQQHomeUnreadTotal(unreadRes.unread?.total)
-            : null;
-
-        if (byConversationId && (Object.keys(byConversationId).length > 0 || rawUnreadTotal === 0)) {
-            const platformById = new Map();
-            if (conversations) {
-                for (const conv of conversations) {
-                    const cid = asScopeId(conv?.conversationId);
-                    if (!cid) continue;
-                    platformById.set(cid, normalizeMessagingPlatform(conv?.platform));
-                }
-            }
-            const byPlatform = createEmptyPlatformCounts();
-            let total = 0;
-            for (const [rawId, rawCount] of Object.entries(byConversationId)) {
-                const cid = asScopeId(rawId);
-                if (!cid) continue;
-                if (scopeId && getConvPrefs(scopeId, cid).muted === true) continue;
-                const count = normalizeQQHomeUnreadTotal(rawCount);
-                const platform = platformById.get(cid) || 'qq';
-                byPlatform[platform] = (byPlatform[platform] || 0) + count;
-                total += count;
-            }
-            return { total, byPlatform };
-        }
-
-        if (conversations) {
-            const byPlatform = createEmptyPlatformCounts();
-            let total = 0;
-            for (const conv of conversations) {
-                const cid = asScopeId(conv?.conversationId);
-                if (cid && scopeId && getConvPrefs(scopeId, cid).muted === true) continue;
-                const count = normalizeQQHomeUnreadTotal(conv?.unreadCount);
-                const platform = normalizeMessagingPlatform(conv?.platform);
-                byPlatform[platform] = (byPlatform[platform] || 0) + count;
-                total += count;
-            }
-            return { total, byPlatform };
-        }
-
-        if (unreadRes?.ok === true) {
-            return extractUnreadCounts(unreadRes);
-        }
+    // 旧门面可能只返回未读数，缺平台时才补查列表。
+    let conversations = null;
+    if (!hasCounts || (entries.length && !unread.platformById)) {
+        const list = await Promise.resolve().then(() => query.conversations?.()).catch(() => null);
+        if (list?.ok === true && Array.isArray(list.conversations)) conversations = list.conversations;
     }
+    if (hasCounts || conversations) {
+        const byPlatform = normalizedPlatformCounts();
+        let total = 0;
+        const add = (id, platform, value) => {
+            const count = normalizeQQHomeUnreadTotal(value);
+            if (!count || (id && scopeId && getConvPrefs(scopeId, id).muted)) return;
+            byPlatform[normalizeMessagingPlatform(platform)] += count;
+            total += count;
+        };
+        if (hasCounts) {
+            const platforms = unread.platformById ?? Object.fromEntries((conversations || []).map(c => [asScopeId(c?.conversationId), c?.platform]));
+            for (const [rawId, count] of entries) {
+                const id = asScopeId(rawId);
+                if (id) add(id, platforms[id], count);
+            }
+        } else {
+            for (const c of conversations) add(asScopeId(c?.conversationId), c?.platform, c?.unreadCount);
+        }
+        return { total, byPlatform };
+    }
+    if (result?.ok === true) return extractUnreadCounts(result);
 
     if (typeof query.unreadByPlatform === 'function') {
         try {
@@ -135,7 +99,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
     let activeScopeId = '';
     let subscribedScopeId = '';
     let total = 0;
-    let byPlatform = createEmptyPlatformCounts();
+    let byPlatform = normalizedPlatformCounts();
     let unsubscribe = null;
     let unsubscribeScopeUx = null;
     let readVersion = 0;
@@ -154,21 +118,9 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
 
     const setCounts = (nextTotal, nextByPlatform = null, meta = {}) => {
         const normalizedTotal = normalizeQQHomeUnreadTotal(nextTotal);
-        const normalizedPlatform = nextByPlatform
-            ? {
-                qq: normalizeQQHomeUnreadTotal(nextByPlatform.qq),
-                wechat: normalizeQQHomeUnreadTotal(nextByPlatform.wechat),
-                line: normalizeQQHomeUnreadTotal(nextByPlatform.line),
-                whatsapp: normalizeQQHomeUnreadTotal(nextByPlatform.whatsapp),
-                kakaotalk: normalizeQQHomeUnreadTotal(nextByPlatform.kakaotalk),
-            }
-            : { qq: normalizedTotal, wechat: 0, line: 0, whatsapp: 0, kakaotalk: 0 };
+        const normalizedPlatform = normalizedPlatformCounts(nextByPlatform, normalizedTotal);
         if (total === normalizedTotal
-            && byPlatform.qq === normalizedPlatform.qq
-            && byPlatform.wechat === normalizedPlatform.wechat
-            && byPlatform.line === normalizedPlatform.line
-            && byPlatform.whatsapp === normalizedPlatform.whatsapp
-            && byPlatform.kakaotalk === normalizedPlatform.kakaotalk) return false;
+            && MESSAGING_PLATFORMS.every(({ id }) => byPlatform[id] === normalizedPlatform[id])) return false;
         total = normalizedTotal;
         byPlatform = normalizedPlatform;
         notify(meta);
@@ -252,7 +204,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
         const normalizedScopeId = asScopeId(nextScopeId);
         const changed = activeScopeId !== normalizedScopeId;
         activeScopeId = normalizedScopeId;
-        if (changed) setCounts(0, createEmptyPlatformCounts(), { silent: true });
+        if (changed) setCounts(0, null, { silent: true });
         if (subscribedScopeId !== normalizedScopeId) {
             await bindSubscription(normalizedScopeId);
         }
@@ -296,10 +248,7 @@ export function createQQHomeUnreadProjection({ facade, onChange, onDestroy } = {
             if (disposed) return false;
             if (started) return refresh(activeScopeId);
             started = true;
-            const initialScopeId = await resolveScope();
-            if (!isActive() || !initialScopeId) return false;
-            await switchScope(initialScopeId);
-            return refresh(initialScopeId, { silent: true });
+            return refresh('', { silent: true });
         },
         refresh,
         getTotal: () => byPlatform.qq,

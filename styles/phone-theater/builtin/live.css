@@ -9,24 +9,6 @@
   font-family: var(--yuzi-phone-font-family,sans-serif);
   container: yuzi-theater-live/inline-size;
 }
-.yuzi-theater-live,
-.yuzi-theater-live * {
-  box-sizing: border-box;
-}
-.yuzi-theater-live button {
-  font: inherit;
-}
-.yuzi-theater-live svg {
-  display: block;
-  width: 21px;
-  height: 21px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
 .yuzi-theater-live-scene {
   position: absolute;
   inset: 0;
@@ -97,14 +79,12 @@
   right: 10px;
   left: 10px;
   display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 7px;
 }
 .yuzi-theater-live-host {
   display: flex;
   min-width: 0;
-  max-width: 58%;
   align-items: center;
   gap: 7px;
   height: 42px;
@@ -132,7 +112,6 @@
 }
 .yuzi-theater-live-host-copy {
   display: grid;
-  min-width: 0;
   gap: 1px;
 }
 .yuzi-theater-live-host-copy strong,
@@ -164,7 +143,6 @@
 }
 .yuzi-theater-live-audience {
   display: flex;
-  min-width: 0;
   align-items: center;
   justify-content: flex-end;
 }
@@ -238,7 +216,6 @@
       #000 100%);
 }
 .yuzi-theater-live-chat-list {
-  position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
@@ -299,8 +276,6 @@
 }
 .yuzi-theater-live-pause {
   position: absolute;
-  right: 11px;
-  bottom: 120px;
   display: grid;
   width: 38px;
   height: 38px;
@@ -317,8 +292,6 @@
 }
 .yuzi-theater-live-pause-label {
   position: absolute;
-  right: 9px;
-  bottom: 101px;
   width: 44px;
   color: rgba(255, 255, 255, .78);
   font-size: calc(8px * var(--yuzi-phone-readable-text-scale,1));
@@ -327,7 +300,6 @@
 .yuzi-theater-live-actionbar {
   position: absolute;
   right: 8px;
-  bottom: 10px;
   left: 8px;
   display: flex;
   align-items: center;
@@ -426,13 +398,8 @@
     margin-right: var(--yuzi-theater-live-chat-compact-right);
   }
 }
-.yuzi-theater-live-host {
-  max-width: 68%;
-}
 .yuzi-theater-live-host-copy strong {
-  overflow: visible !important;
   text-overflow: clip !important;
-  white-space: normal !important;
   word-break: break-word;
   line-height: 1.15;
 }
@@ -661,9 +628,6 @@
     animation: none;
     transform: none;
   }
-}
-.yuzi-theater-live-pause {
-  bottom: 122px !important;
 }
 .yuzi-theater-live-pause-label {
   display: none !important;

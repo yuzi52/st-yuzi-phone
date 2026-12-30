@@ -9,6 +9,7 @@ flowchart TD
         HostEvents --> StreamCheck
         ProseObserver --> StreamCheck
         StreamCheck -->|"是"| SuspendStream
+        SuspendStream -->|"跳过生成中楼层"| DebounceRefresh
         StreamCheck -->|"否"| DebounceRefresh
     end
 
@@ -26,26 +27,38 @@ flowchart TD
         DigestCheck -->|"否"| MountShadow
     end
 
+    subgraph AssetPicker["正文设置选图"]
+        SelectImage["人物装饰或通用气泡背景"]
+        ImageCatalog["读取 QQ 最新共享记录，筛出目标分区，不复制聊天"]
+        Preview["共用图库加载工具，按需读取原图，关闭时释放预览"]
+        SelectImage --> ImageCatalog --> Preview
+    end
+
     subgraph VoiceLayer["按需朗读与预生成"]
         VoiceTrigger["用户点击朗读、重生成或后台预生成"]
-        VoiceCache{"命中聊天级语音缓存？"}
+        VoiceCache{"可复用聊天级语音缓存？"}
         SynthTts["复用主设置 TTS 通道合成并写入音频仓"]
+        PlayRequested{"用户主动点了朗读或重生成？"}
         PlayAudio["播放音频并同步按钮状态"]
+        CacheOnly["预生成只保留缓存"]
 
         RenderBubble --> VoiceTrigger
         VoiceTrigger --> VoiceCache
-        VoiceCache -->|"是"| PlayAudio
+        VoiceCache -->|"是"| PlayRequested
         VoiceCache -->|"否"| SynthTts
-        SynthTts --> PlayAudio
+        SynthTts --> PlayRequested
+        PlayRequested -->|"是"| PlayAudio
+        PlayRequested -->|"否"| CacheOnly
     end
 
     subgraph ProjectionLayer["提示词投影与生命周期清理"]
         ConfigChange["模块开关、提示词或人物语言变更"]
-        SyncMainBook["仅同步非空受管条目至角色卡主世界书"]
-        Teardown["关闭、切聊或删卡删聊"]
-        RestoreHost["恢复酒馆原生正文并回收音频与受管条目"]
+        SyncMainBook["主世界书仅保留当前非空提示词，清理旧投影"]
+        Teardown["关闭、切聊或删除角色卡"]
+        RestoreHost["恢复酒馆原生正文并停止音频播放"]
 
         ConfigChange --> SyncMainBook
-        HostEvents -->|"切聊或删卡删聊"| Teardown
+        HostEvents -->|"切聊或删除角色卡"| Teardown
         Teardown --> RestoreHost
+        Teardown --> SyncMainBook
     end

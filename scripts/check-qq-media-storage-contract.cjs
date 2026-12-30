@@ -86,12 +86,12 @@ async function main() {
     assert.equal(Boolean((await stateStore.read()).scopes['scope-a'].assets.rollback), false);
 
     const source = fs.readFileSync(path.join(ROOT, 'modules/qq-v2/storage/state-store.js'), 'utf8');
-    assert.match(source, /const DB_VERSION = 3;/u);
+    assert.match(source, /const DB_VERSION = 4;/u);
+    assert.match(source, /const SCOPE_STORE_NAME = 'scopes';/u);
     assert.match(source, /const MEDIA_STORE_NAME = 'media';/u);
-    assert.match(source, /Number\(event\.oldVersion\) < 2[\s\S]*prepareStateForPersistence/u,
-        'IndexedDB v1 升级必须在升级事务中迁移旧 Blob');
-    assert.match(source, /db\.transaction\(\[STORE_NAME, MEDIA_STORE_NAME\], 'readwrite'\)/u,
-        '根状态与媒体实体必须在同一个 IndexedDB 事务中提交');
+    // v1 媒体迁移及异常回滚由 check-qq-v2-state-store-slice-perf.cjs 实际打开旧库验证。
+    assert.match(source, /db\.transaction\(\[STORE_NAME, SCOPE_STORE_NAME, MEDIA_STORE_NAME\], 'readwrite'\)/u,
+        '共享状态、作用域分片与媒体实体必须在同一个 IndexedDB 事务中提交');
 
     console.log('[qq-media-storage-contract] passed');
 }

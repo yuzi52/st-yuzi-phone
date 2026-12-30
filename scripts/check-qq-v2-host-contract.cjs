@@ -325,9 +325,10 @@ async function testRuntimeEntryDeliversCurrentHostLifecycleFacts() {
     let current = context({
         chat: [{ is_user: true, name: '用户 A', mes: '正文用户消息' }],
     });
+    let contextReads = 0;
     let readScopeCalls = 0;
     const adapter = createQQV2HostAdapter({
-        getContext: () => current,
+        getContext: () => { contextReads++; return current; },
         getStoryTime: () => '2042-05-01 09:30',
     });
     const host = {
@@ -369,7 +370,9 @@ async function testRuntimeEntryDeliversCurrentHostLifecycleFacts() {
     assert.equal(firstSession.isCurrent(), false, 'a repeated initialize must not revive its first scope session');
     assert.equal(sameScopeSession.isReady(), true);
 
+    contextReads = 0;
     const characterFacts = await entry.handleCharacterMessageRendered('message-1', 'normal');
+    assert.equal(contextReads, 1, '每次读正文都应取同一份当前聊天');
     assert.equal(characterFacts.scope.scopeId, 'st:character:character-a:chat-a.jsonl');
     assert.equal(characterFacts.scopeSession, sameScopeSession);
     assert.equal(characterFacts.generationType, 'normal');
@@ -378,7 +381,11 @@ async function testRuntimeEntryDeliversCurrentHostLifecycleFacts() {
     assert.equal(characterEvents[0], characterFacts);
     assert.equal(readScopeCalls, 2, '正文事件不应刷新 host scope');
 
+    current.chat.push({ is_system: true, mes: '系统消息' }, { mes: '新内容' });
     const receivedFacts = await entry.handleMessageReceived('message-2', 'normal');
+    assert.equal(contextReads, 2);
+    assert.deepEqual(receivedFacts.storyMessages.map(m => m.messageId), [0, 2]);
+    assert.equal(characterFacts.storyMessages.length, 1, '后续消息不能改写之前的快照');
     assert.equal(receivedFacts.scopeSession, sameScopeSession);
     assert.equal(receivedEvents[0], receivedFacts);
     assert.equal(characterEvents.length, 1, 'MESSAGE_RECEIVED 不得伪装成 CHARACTER_MESSAGE_RENDERED');

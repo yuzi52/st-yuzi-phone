@@ -40,27 +40,10 @@
       #181a19);
   color-scheme: dark;
 }
-.yuzi-theater-square,
-.yuzi-theater-square * {
-  box-sizing: border-box;
-}
-.yuzi-theater-square [hidden] {
-  display: none !important;
-}
 .yuzi-theater-square svg {
-  display: block;
   width: 19px;
   height: 19px;
-  fill: none;
-  stroke: currentColor;
   stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-.yuzi-theater-square button,
-.yuzi-theater-square input {
-  font: inherit;
 }
 .yuzi-theater-square-content {
   min-height: 0;
@@ -85,7 +68,6 @@
   height: 34px;
   flex: 0 0 34px;
   place-items: center;
-  border-radius: 50%;
   color: #fff;
   background: var(--yuzi-phone-theater-accent);
   font-size: calc(13px * var(--yuzi-phone-readable-text-scale,1));
@@ -148,7 +130,6 @@
   display: grid;
   gap: 4px;
   margin-top: 11px;
-  filter: grayscale(30%);
 }
 .yuzi-theater-square-media[data-count="1"] {
   grid-template-columns: minmax(0, 1fr);

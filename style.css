@@ -6,7 +6,7 @@
  * 2. base     : phone-base 现代基础层（legacy 归档说明由 01-phone-base.css 承接）
  * 3. nav      : 顶层通用导航 / 详情补层
  * 4. generic  : 通用表模板层
- * 5. theater  : 小剧场三场景（广场 / 论坛 / 直播）美化层
+ * 5. theater  : 小剧场模板、内置页面与缺表提示
  * 6. variable : 变量管理层
  * 7. presets  : 玉子美化运行 shell 与模板工坊补层
  * 8. settings : 表格替换 / 图片生成 / 全屏浮层设置与运行层

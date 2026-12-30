@@ -368,8 +368,9 @@ async function main() {
     assert.equal(initial.settings.groupProactivePresetId, 'group-proactive-a', 'read model exposes the group proactive preset');
     assert.equal(initial.settings.proactive.privateWeight, 50, 'private/group proactive selection defaults to 50/50');
 
-    const uiSource = fs.readFileSync(path.join(process.cwd(), 'modules/qq-v2/ui/app.js'), 'utf8');
-    assert.match(uiSource, /const settingTimeWindow =/, 'time range controls share one UI field');
+    const uiSource = fs.readFileSync(path.join(process.cwd(), 'modules/qq-v2/ui/settings-pages.js'), 'utf8');
+    const controls = fs.readFileSync(path.join(process.cwd(), 'modules/qq-v2/ui/settings-controls.js'), 'utf8');
+    assert.match(controls, /const settingTimeWindow =/, 'time range controls share one UI field');
     assert.match(uiSource, /settingTimeWindow\(timeWindow\)/, 'worldbook settings render the merged time range field');
     assert.match(uiSource, /'injectionCount'/, 'worldbook settings expose the injection count control');
 
@@ -538,17 +539,53 @@ async function main() {
     assert.equal(switched.scopeId, 'scope-b');
     assert.equal(switched.settings.activeApiPresetId, 'api-a', 'runtime selections remain global after a scope refresh');
 
-    const source = fs.readFileSync(path.join(process.cwd(), 'modules/qq-v2/ui/app.js'), 'utf8');
-    for (const [guard, message] of [
-        ["if (kind === 'reply' && !resourcesResult?.ok)", 'failed shared resource loading'],
-        ["if (kind === 'worldbook' && !worldbooksResult?.ok)", 'failed worldbook resource loading'],
-    ]) {
-        const resourceFailureGuard = source.indexOf(guard);
-        const settingsFormCreation = source.indexOf("const form = createElement('form'", resourceFailureGuard);
-        assert.ok(resourceFailureGuard >= 0 && settingsFormCreation > resourceFailureGuard);
-        assert.match(source.slice(resourceFailureGuard, settingsFormCreation), /return main;/,
-            `${message} exits before a savable form is created`);
+    const { installFakeDom, FakeElement } = require('./helpers/qq-ui-fixture.cjs');
+    const { createSettingsPages } = await import('../modules/qq-v2/ui/settings-pages.js');
+    installFakeDom();
+    const { createCommProactivePage } = await import('../modules/settings-app/pages/comm-settings.js');
+    const requests = [];
+    const options = { include: ['apiPresets', 'promptPresets'], presetNamesOnly: true };
+    const container = new FakeElement();
+    const comm = createCommProactivePage({
+        container, state: {}, render() {},
+        facade: { query: {
+            bootstrap: facade.query.bootstrap,
+            async sharedResources(input) {
+                requests.push(input);
+                return {
+                    ok: true, apiPresets: [{ presetId: 'api-a', name: '当前连接' }],
+                    promptPresets: [{ presetId: 'reply-a', name: '私聊指令' }],
+                };
+            },
+        } },
+    });
+    comm.mount();
+    await new Promise(setImmediate);
+    assert.match(container.innerHTML, /当前连接/);
+    assert.match(container.innerHTML, /私聊指令/);
+    comm.dispose();
+    assert.deepEqual(requests, [options], '手机通讯设置只获取两类名称');
+    const pages = createSettingsPages({
+        facade: { query: {
+            bootstrap: facade.query.bootstrap,
+            sharedResources: async input => {
+                requests.push(input);
+                return { ok: false, error: { message: '预设不可用' } };
+            },
+            worldbooks: async () => { throw new Error('世界书不可用'); },
+        } },
+        isActive: () => true,
+        makeSecondaryPage() {
+            const main = new FakeElement('main');
+            return { main, content: main };
+        },
+    });
+    for (const [kind, message] of [['reply', '预设不可用'], ['worldbook', '世界书不可用']]) {
+        const main = await pages.renderDetail(1, kind);
+        assert.equal(main.querySelector('form'), null, '读取失败时不能显示可保存的空白表单');
+        assert.equal(main.querySelector('.yuzi-qq-settings-status').textContent, message);
     }
+    assert.deepEqual(requests, [options, options], 'QQ 使用相同选项，世界书页不额外查询预设');
     console.log('[qq-global-settings-contract] passed');
 }
 

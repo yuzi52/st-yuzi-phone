@@ -22,6 +22,5 @@ export const systemShopScene = Object.freeze({
     buildViewModel: () => ({}),
     collectDeletableKeys: () => [],
     deleteEntities: () => ({ removed: 0 }),
-    renderContent: () => '',
     mountBuiltin: mount,
 });

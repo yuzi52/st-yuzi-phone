@@ -1,4 +1,12 @@
 import { t } from '../i18n/index.js';
+
+export function copyReviewChanges(changes) {
+    return Array.isArray(changes) ? changes.map(change => ({
+        ...change,
+        fields: Array.isArray(change?.fields) ? change.fields.map(field => ({ ...field })) : [],
+    })) : [];
+}
+
 function normalizeSheetList(snapshot = {}) {
     return Array.isArray(snapshot?.sheets) ? snapshot.sheets : [];
 }

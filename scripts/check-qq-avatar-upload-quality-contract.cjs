@@ -1,41 +1,58 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const source = fs.readFileSync('modules/qq-v2/ui/app.js', 'utf8');
+async function main() {
+    const { createProfileImages } = await import('../modules/qq-v2/ui/profile-images.js');
+    const { createProfilePages } = await import('../modules/qq-v2/ui/profile-pages.js');
+    const app = fs.readFileSync('modules/qq-v2/ui/app.js', 'utf8');
+    const library = app.slice(app.indexOf('const uploadImageLibraryAsset ='), app.indexOf('const openStickerUploadDialog ='));
+    const profile = fs.readFileSync('modules/qq-v2/ui/profile-images.js', 'utf8');
+    for (const body of [profile, library]) {
+        assert.match(body, /pickImageFiles\(/);
+        assert.doesNotMatch(body, /pickImageFile\(|cropPreset|cropTitle|compress\s*:|fetch\(dataUrl\)|fileToDataUrl/);
+    }
+    assert.match(library, /facade\.intent\.saveImageLibraryAssets\(/);
+    assert.doesNotMatch(library, /multiple:\s*false/);
+    assert.match(profile, /multiple:\s*false/);
 
-const uploadFunctions = [
-    'updatePrivateProfileAsset',
-    'updateConversationBackgroundAsset',
-    'updateCurrentProfileAsset',
-    'uploadImageLibraryAsset',
-];
-
-for (const [index, name] of uploadFunctions.entries()) {
-    const start = source.indexOf(`const ${name} =`);
-    const end = index + 1 < uploadFunctions.length
-        ? source.indexOf(`const ${uploadFunctions[index + 1]} =`, start)
-        : source.indexOf('const confirmImageLibraryDeletion =', start);
-    const body = start >= 0 && end > start ? source.slice(start, end) : '';
-    assert.match(body, /pickImageFiles\(/, `${name} must use the raw image picker`);
-    assert.doesNotMatch(body, /pickImageFile\(/, `${name} must not use the crop-and-compress picker`);
-    assert.doesNotMatch(body, /cropPreset|cropTitle|compress\s*:/, `${name} must not crop or compress QQ images`);
-    assert.doesNotMatch(body, /fetch\(dataUrl\)|fileToDataUrl/, `${name} must keep the original File as its Blob`);
+    let input;
+    global.window = new EventTarget();
+    global.document = {
+        createElement: () => Object.assign(new EventTarget(), { style: {}, click() {}, remove() {} }),
+        body: { appendChild(node) { input = node; } },
+    };
+    const saved = [], patches = [], errors = [];
+    const facade = { intent: {
+        async saveMedia({ media }) { saved.push(media); return { ok: true, media: { assetId: 'original' } }; },
+        async updatePrivateProfile(data) { patches.push(['private', data]); return { ok: true }; },
+        async updateGroupProfile(data) { patches.push(['group', data]); return { ok: true }; },
+    } };
+    const images = createProfileImages({
+        facade, profiles: createProfilePages({ facade }), report: error => errors.push(error),
+        getConversation: async id => ({ kind: id }), getRenderEpoch: () => 1,
+        withLocalRefresh: (_id, _reasons, task) => task(),
+    });
+    const file = new Blob(['original'], { type: 'image/webp' });
+    for (const id of ['private', 'group']) {
+        input = null;
+        if (id === 'private') images.pickAvatar(id);
+        else images.pickBackground(id);
+        assert.equal(input.multiple, false);
+        input.files = [file];
+        input.dispatchEvent(new Event('change'));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(errors, []);
+        assert.equal(saved.at(-1).blob, file, '保留原始文件对象');
+        assert.equal(saved.at(-1).conversationId, id);
+    }
+    await images.clearBackground('group');
+    assert.deepEqual(patches, [
+        ['private', { conversationId: 'private', profile: { avatarAssetId: 'original' } }],
+        ['group', { conversationId: 'group', profile: { backgroundAssetId: 'original' } }],
+        ['group', { conversationId: 'group', profile: { backgroundAssetId: '' } }],
+    ]);
 }
-
-const profileUploads = source.slice(
-    source.indexOf('const updatePrivateProfileAsset ='),
-    source.indexOf('const uploadImageLibraryAsset ='),
-);
-assert.equal((profileUploads.match(/multiple:\s*false/g) || []).length, 3,
-    'current-user, NPC profile and conversation background uploads must remain single-file controls');
-
-const libraryUpload = source.slice(
-    source.indexOf('const uploadImageLibraryAsset ='),
-    source.indexOf('const confirmImageLibraryDeletion ='),
-);
-assert.match(libraryUpload, /facade\.intent\.saveImageLibraryAssets\(/,
-    'image libraries must use the batch persistence path');
-assert.doesNotMatch(libraryUpload, /multiple:\s*false/,
-    'image libraries must keep multi-select enabled');
-
-console.log('[qq-avatar-upload-quality-contract] checks passed');
+main().then(() => console.log('[qq-avatar-upload-quality-contract] passed')).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

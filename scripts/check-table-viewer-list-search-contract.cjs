@@ -43,6 +43,31 @@ async function main() {
     assert.deepEqual(projection.getRowOrder(), [3, 0], '详情翻页沿用列表显示的倒序');
     resetReviewState();
 
+    const state = { deleteManageMode: true, selectedDeleteRowIndexes: [0], deletingRowIndex: -1 };
+    const rows = [['1', 'A B', '旧词'], ['2', 'C', '新词']];
+    const headers = ['row_id', '名称', '描述'];
+    const viewer = createGenericListProjection({ rows, headers, rawHeaders: headers, state });
+    const first = viewer.read().filteredRows[0];
+    rows[0][1] = 'A  B';
+    const renamed = viewer.read().filteredRows[0];
+    assert.equal(renamed.title, 'A  B', '标题保留原始空白，即使两个标题的搜索文本相同');
+    assert.notEqual(renamed.rowVersion, first.rowVersion);
+    assert.equal(viewer.read('A B').filteredRows[0].rowVersion, renamed.rowVersion, '只有搜索条件变化时复用未变行');
+    state.selectedDeleteRowIndexes = [];
+    assert.notEqual(viewer.read().filteredRows[0].rowVersion, renamed.rowVersion, '取消选择后必须更新该行');
+    state.selectedDeleteRowIndexes = [0];
+    rows[0][2] = '新词';
+    assert.equal(viewer.read('旧词').visibleCount, 0, '原地编辑后不再命中旧内容');
+    assert.equal(viewer.read('新词').visibleCount, 2);
+    state.lockState = { rows: [0] };
+    const locked = viewer.read('新词').filteredRows[0];
+    assert.ok(locked.rowLocked && !locked.deleteSelected);
+    assert.deepEqual(viewer.getVisibleDeleteRowIndexes('新词'), [1]);
+    state.lockState.rows = [];
+    assert.equal(viewer.read().filteredRows[0].deleteSelected, true);
+    rows.reverse();
+    assert.equal(viewer.read('A B').filteredRows[0].rowIndex, 1, '位置变化后使用新行号');
+
     const { getEventListeners } = require('node:events');
     const { bindGenericListPageController } = await import('../modules/table-viewer/list-page-controller.js');
     const { createRuntimeScope } = await import('../modules/runtime-manager.js');
@@ -105,9 +130,6 @@ async function main() {
     check(results, 'renderer', 'renderer 行级 patch 使用实时锚点 insertBefore', has(contents.renderer, 'list.insertBefore(node, referenceNode);'));
     check(results, 'renderer', 'renderer 行级 patch 失败时回退到全量内容刷新', has(contents.renderer, 'contentRegion.innerHTML = regionHtml.getContentHtml();'));
     check(results, 'renderer', 'renderer 行级 patch 失败日志接入 Logger', has(contents.renderer, "Logger.withScope({ scope: 'table-viewer/list-page-renderer'"));
-    check(results, 'renderer', 'renderer 复用行投影缓存', has(contents.renderer, 'function buildRowProjection(')
-        && has(contents.renderer, 'rowProjectionCache.get(row)')
-        && has(contents.renderer, 'rowProjectionCache.set(row, cacheEntry)'));
     check(results, 'renderer', 'renderer 仅在 fallback 时生成整页 HTML', has(contents.renderer, 'getFullPageHtml()')
         && has(contents.renderer, 'container.innerHTML = nextRegionHtml.getFullPageHtml();')
         && !has(contents.renderer, 'rawData: getTableData()'));
@@ -133,8 +155,6 @@ async function main() {
     check(results, 'runtime', 'runtime 已将 onlyShowReviewUpdates 纳入局部刷新键', has(contents.runtime, "'onlyShowReviewUpdates'"));
     check(results, 'runtime', 'runtime 继续在 list 模式下派发订阅刷新', has(contents.runtime, "if (state.mode !== 'list') return;"));
     check(results, 'runtime', 'runtime 继续通过 activeListRefreshHandler 驱动局部刷新', has(contents.runtime, 'activeListRefreshHandler(Array.isArray(changedKeys) ? changedKeys : []);'));
-    check(results, 'runtime', 'runtime 使用单个 WeakMap 缓存行投影', has(contents.runtime, 'const listRowProjectionCache = new WeakMap();')
-        && has(contents.runtime, 'rowProjectionCache: listRowProjectionCache,'));
     check(results, 'runtime', 'runtime 将连续搜索输入合并到下一帧', has(contents.runtime, "safeChangedKeys.includes('listSearchQuery')")
         && has(contents.runtime, 'viewerRuntime.requestAnimationFrame(() => {'));
 

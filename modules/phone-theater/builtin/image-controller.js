@@ -1,33 +1,39 @@
 import { getBuiltinImageCanvases } from './model.js';
+import { el } from './shared.js';
 
-/** One controller per page. List and detail subscribe to the same record/canvas state. */
 export function createBuiltinImageController(options) {
-    const { root, service, sceneId, signal } = options;
+    const { root, service, sceneId, signal, getLatestSnapshot, getChatScope } = options;
     const states = new Map();
     const frames = new Map();
-    const chatScope = options.getChatScope();
+    const chatScope = getChatScope();
     let disposed = false;
-    const active = () => !disposed && !signal.aborted && options.isCurrent() && options.getChatScope() === chatScope;
+    const active = () => !disposed && !signal.aborted && options.isCurrent() && getChatScope() === chatScope;
     const enabled = () => {
-        const settings = options.getSettings()?.imageGeneration;
-        return settings?.enabled === true && settings?.theaterEnabled?.[sceneId] === true;
+        const s = options.getSettings()?.imageGeneration;
+        return s?.enabled === true && s?.theaterEnabled?.[sceneId] === true;
     };
-    const sourceInput = (canvas, record) => {
-        const snapshot = options.getSnapshot();
-        const getSnapshot = options.getSnapshot;
-        const getChatScope = options.getChatScope;
-        return { canvas, rowValues: record.fields, candidateRows: snapshot.records.map(row => row.fields), chatScope,
-            requestContext: { isStillCurrent: () => {
+
+    const sourceInput = (canvas, record) => ({
+        canvas,
+        rowValues: record.fields,
+        candidateRows: getLatestSnapshot().records.map(row => row.fields),
+        chatScope,
+        requestContext: {
+            isStillCurrent() {
                 if (getChatScope() !== chatScope) return false;
-                const matches = getSnapshot().records.filter(row => canvas.stableIdentityFields.every(field => row.fields[field] === record.fields[field]));
-                return matches.length === 1 && canvas.promptFields.every(field => matches[0].fields[field] === record.fields[field]);
-            } },
-        };
-    };
-    function notifyFailure(result) {
+                const matches = getLatestSnapshot().records.filter(row => canvas.stableIdentityFields.every(f => row.fields[f] === record.fields[f]));
+                return matches.length === 1 && canvas.promptFields.every(f => matches[0].fields[f] === record.fields[f]);
+            },
+        },
+    });
+
+    const notifyFailure = (result) => {
         if (!result || result.ok || result.status === 'stale') return;
-        options.notify?.(result.reason === 'identity-duplicate' ? '记录标识重复，无法安全关联图片' : '图片生成失败，已保留原图：' + (result.reason || result.status || '未知错误'));
-    }
+        options.notify?.(result.reason === 'identity-duplicate'
+            ? '记录标识重复，无法安全关联图片'
+            : `图片生成失败，已保留原图：${result.reason || result.status || '未知错误'}`);
+    };
+
     async function refreshState(state) {
         const revision = ++state.revision;
         state.busy = service.getState(state.input).busy;
@@ -38,18 +44,20 @@ export function createBuiltinImageController(options) {
                 state.imagePath = saved?.imagePath || '';
                 repaint(state);
             }
-        } catch { /* A failed read must retain the displayed image. */ }
+        } catch {}
     }
+
     function paint(frame, binding, generationEnabled) {
         const { state, button, description, image, canvas } = binding;
-        const imagePath=binding.validIdentity ? state.imagePath : '';
-        button.hidden = !generationEnabled; button.disabled = state.busy || !binding.validIdentity;
-        const label = state.busy ? '生成中…' : imagePath ? '重新生成图片' : '生成图片';
+        const imagePath = binding.validIdentity ? state.imagePath : '';
+        button.hidden = !generationEnabled;
+        button.disabled = state.busy || !binding.validIdentity;
+        const label = state.busy ? '生成中…' : (imagePath ? '重新生成图片' : '生成图片');
         button.title = binding.validIdentity ? label : '记录标识重复，无法安全关联图片';
         button.setAttribute('aria-label', button.title);
         button.setAttribute('aria-busy', String(state.busy));
         button.classList.toggle('is-loading', state.busy);
-        button.firstElementChild.className = 'fa-solid fa-' + (imagePath ? 'rotate' : 'wand-magic-sparkles');
+        button.firstElementChild.className = `fa-solid fa-${imagePath ? 'rotate' : 'wand-magic-sparkles'}`;
         frame.dataset.hasImage = String(Boolean(imagePath));
         image.hidden = !imagePath;
         if (imagePath && image.getAttribute('src') !== imagePath) image.src = imagePath;
@@ -58,98 +66,122 @@ export function createBuiltinImageController(options) {
             root.querySelector('.yuzi-theater-live')?.setAttribute('data-has-generated-image', String(Boolean(imagePath)));
         }
     }
+
     function repaint(changedState = null) {
-        let generationEnabled;
-        for (const [frame, binding] of frames) {
+        if (!active()) return;
+        const generationEnabled = enabled();
+        for (const frame of changedState?.frames || frames.keys()) {
+            const binding = frames.get(frame);
             if (!root.contains(frame)) { binding.dispose(); frames.delete(frame); continue; }
-            // Routes prepare detached DOM; only lifecycle and chat scope gate painting.
-            if ((!changedState || binding.state === changedState) && active()) {
-                generationEnabled ??= enabled();
-                paint(frame, binding, generationEnabled);
-            }
+            paint(frame, binding, generationEnabled);
         }
     }
-    function mount() {
+
+    // 画布索引属于本次显示的行。只有提交生图和核对结果时才重读数据库。
+    function mount(snapshot) {
         if (!active()) return;
-        let snapshot;
-        let identityCountsByFields;
-        root.querySelectorAll('[data-image-canvas]').forEach(frame => {
-            snapshot ??= options.getSnapshot();
+        let countsByFields;
+        root.querySelectorAll('[data-image-canvas]').forEach((frame) => {
             const record = snapshot.records[Number(frame.dataset.recordIndex)];
-            if (!record) return;
-            const canvas = getBuiltinImageCanvases(snapshot, record).find(item => item.canvas === frame.dataset.imageCanvas);
+            const canvas = record && getBuiltinImageCanvases(snapshot, record).find(c => c.canvas === frame.dataset.imageCanvas);
             if (!canvas) return;
-            const stamp=JSON.stringify(record.fields);
-            const previous=frames.get(frame);
-            if(previous?.stamp === stamp) return;
-            previous?.dispose(); frames.delete(frame);
-            const frameController=new AbortController();
-            const frameSignal=frameController.signal;
-            const abortFrame=()=>frameController.abort();
-            signal.addEventListener('abort',abortFrame,{once:true});
-            identityCountsByFields ||= new Map();
-            let identityCounts = identityCountsByFields.get(canvas.stableIdentityFields);
-            if (!identityCounts) {
-                identityCounts = new Map();
+            const previous = frames.get(frame);
+            if (previous?.record === record) return;
+            previous?.dispose();
+            frames.delete(frame);
+
+            const frameController = new AbortController();
+
+            countsByFields ||= new Map();
+            let counts = countsByFields.get(canvas.stableIdentityFields);
+            if (!counts) {
+                counts = new Map();
                 for (const row of snapshot.records) {
-                    // Native snapshot fields are strings, so tuple keys preserve strict equality.
-                    const identity = JSON.stringify(canvas.stableIdentityFields.map(field => row.fields[field]));
-                    identityCounts.set(identity, (identityCounts.get(identity) || 0) + 1);
+                    const id = JSON.stringify(canvas.stableIdentityFields.map(f => row.fields[f]));
+                    counts.set(id, (counts.get(id) || 0) + 1);
                 }
-                identityCountsByFields.set(canvas.stableIdentityFields, identityCounts);
+                countsByFields.set(canvas.stableIdentityFields, counts);
             }
-            const identityValues = canvas.stableIdentityFields.map(field => record.fields[field]);
-            const validIdentity = identityCounts.get(JSON.stringify(identityValues)) === 1;
+            const validIdentity = counts.get(JSON.stringify(canvas.stableIdentityFields.map(f => record.fields[f]))) === 1;
             const input = { canvas, rowValues: record.fields, chatScope };
-            const key = service.getState(input).key;
+            const { key } = service.getState(input);
             let state = states.get(key);
-            if (!state) { state = { input, busy: false, imagePath: '', revision: 0, submitted: false }; states.set(key, state); }
-            const description = document.createElement('span'); description.className = 'yuzi-phone-theater-image-note';
-            const imageDescription=canvas.promptFields.filter(field => field !== '发帖账号名').map(field => record.fields[field]).filter(Boolean).join('\n');
-            description.textContent = sceneId === 'forum' ? record.fields['分区/版面名'] || '图文主图' : imageDescription;
-            const image = document.createElement('img'); image.className = 'yuzi-phone-theater-generated-image'; image.alt = imageDescription; image.hidden = true;
-            const button = document.createElement('button'); button.type='button'; button.className='yuzi-phone-theater-image-button'; button.dataset.theaterGenerate = canvas.canvas;
-            const icon = document.createElement('i');
-            icon.setAttribute('aria-hidden', 'true');
-            button.append(icon);
+            if (!state) {
+                state = { input, busy: false, imagePath: '', revision: 0, submitted: false, frames: new Set() };
+                states.set(key, state);
+            }
+
+            const imageDescription = canvas.promptFields.filter(f => f !== '发帖账号名').map(f => record.fields[f]).filter(Boolean).join('\n');
+            const description = el('span', { className: 'yuzi-phone-theater-image-note', textContent: sceneId === 'forum' ? (record.fields['分区/版面名'] || '图文主图') : imageDescription });
+            const image = el('img', { className: 'yuzi-phone-theater-generated-image', alt: imageDescription, hidden: true, tabIndex: 0 });
+            image.setAttribute('role', 'button');
+            const iconNode = el('i');
+            iconNode.setAttribute('aria-hidden', 'true');
+            const button = el('button', { type: 'button', className: 'yuzi-phone-theater-image-button' }, iconNode);
+            button.dataset.theaterGenerate = canvas.canvas;
             if (canvas.canvas === 'background') {
                 frame.append(image);
                 root.querySelector('.yuzi-theater-live').append(button);
             } else frame.replaceChildren(image, description, button);
-            const binding = { state, button, description, image, canvas, stamp, validIdentity, dispose:()=>{frameController.abort();signal.removeEventListener('abort',abortFrame);if(canvas.canvas === 'background'){button.remove();image.remove();}} };
-            frames.set(frame, binding);
+
+            state.frames.add(frame);
+            frames.set(frame, {
+                state, button, description, image, canvas, record, validIdentity,
+                dispose() {
+                    frameController.abort();
+                    state.frames.delete(frame);
+                    if (canvas.canvas === 'background') { button.remove(); image.remove(); }
+                },
+            });
             if (validIdentity && state.revision === 0) void refreshState(state);
-            button.addEventListener('click', async event => {
-                event.preventDefault(); event.stopPropagation();
+
+            const frameOpts = { signal: frameController.signal };
+            button.addEventListener('click', async (event) => {
+                event.preventDefault();
+                event.stopPropagation();
                 if (!active() || !enabled() || state.busy || !validIdentity) return;
                 state.submitted = true;
                 try {
-                    const requestCanvas = {...canvas};
+                    const reqCanvas = { ...canvas };
                     if (canvas.canvas === 'background') {
-                        const rect=frame.getBoundingClientRect();
-                        if (rect.width > 0 && rect.height > 0) requestCanvas.promptSuffix='画布尺寸为 ' + Math.round(rect.width) + '×' + Math.round(rect.height) + '，宽高比为 ' + Math.round(rect.width) + ':' + Math.round(rect.height) + '，主体完整呈现。';
+                        const rect = frame.getBoundingClientRect();
+                        if (rect.width > 0 && rect.height > 0) {
+                            reqCanvas.promptSuffix = `画布尺寸为 ${Math.round(rect.width)}×${Math.round(rect.height)}，宽高比为 ${Math.round(rect.width)}:${Math.round(rect.height)}，主体完整呈现。`;
+                        }
                     }
-                    const result=await service.generate(sourceInput(requestCanvas, record));
+                    const result = await service.generate(sourceInput(reqCanvas, record));
                     if (active()) notifyFailure(result);
-                } catch(error) { if(active()) options.notify?.(error.message || '图片生成失败'); }
-                finally { state.submitted=false; }
-            }, {signal:frameSignal});
-            image.tabIndex=0; image.setAttribute('role','button');
-            const view = event => { event.stopPropagation(); if(active() && state.imagePath) options.showImage?.(state.imagePath, imageDescription); };
-            // In the forum feed the card owns navigation; only detail opens the viewer.
-            image.addEventListener('click', event => { if(!frame.closest('[data-post-index]')) view(event); }, {signal:frameSignal});
-            image.addEventListener('keydown', event => { if(event.key === 'Enter' && !frame.closest('[data-post-index]')) view(event); }, {signal:frameSignal});
+                } catch (error) {
+                    if (active()) options.notify?.(error.message || '图片生成失败');
+                } finally { state.submitted = false; }
+            }, frameOpts);
+
+            const view = (event) => {
+                if (frame.closest('[data-post-index]')) return;
+                event.stopPropagation();
+                if (active() && state.imagePath) options.showImage?.(state.imagePath, imageDescription);
+            };
+            image.addEventListener('click', view, frameOpts);
+            image.addEventListener('keydown', (e) => { if (e.key === 'Enter') view(e); }, frameOpts);
         });
-        repaint(); // 没有画布时也要清理已经移出页面的绑定。
+        repaint();
     }
-    const unsubscribe = service.subscribe(detail => {
+
+    const unsubscribe = service.subscribe((detail) => {
         if (!active()) return;
         const state = states.get(detail.target.key);
         if (!state) return;
         if (!state.submitted) notifyFailure(detail.result);
         void refreshState(state);
     });
-    function dispose() { disposed=true; unsubscribe(); for(const binding of frames.values())binding.dispose(); frames.clear(); states.clear(); }
-    signal.addEventListener('abort', dispose, {once:true});
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        unsubscribe();
+        for (const binding of frames.values()) binding.dispose();
+        frames.clear();
+        states.clear();
+    };
+    signal.addEventListener('abort', dispose, { once: true });
     return { mount, updateSettings: () => repaint(), dispose };
 }

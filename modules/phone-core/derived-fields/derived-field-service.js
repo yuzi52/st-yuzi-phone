@@ -18,12 +18,9 @@ function failureKey(result, fallback) {
     return `${normalizeText(result?.code) || fallback}:${normalizeText(result?.message) || 'unknown'}`;
 }
 
-function cloneDelays(value, fallback) {
-    const source = Array.isArray(value) ? value : fallback;
-    return source
-        .map((delay) => Number(delay))
-        .filter((delay) => Number.isFinite(delay) && delay >= 0)
-        .map((delay) => Math.round(delay));
+function scheduleValue(value, fallback, minimum = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(minimum, Math.round(number)) : fallback;
 }
 
 export function readDerivedField(result, name, index) {
@@ -42,22 +39,14 @@ export function createDerivedFieldService(config = {}) {
     const defaultDeps = Object.freeze({ ...(config.defaultDeps || {}) });
     let deps = { ...defaultDeps };
     const actionPrefix = normalizeText(config.actionPrefix) || 'derived-fields';
-    const debounceMs = Number.isFinite(Number(config.debounceMs))
-        ? Math.max(0, Math.round(Number(config.debounceMs)))
-        : DEFAULT_DEBOUNCE_MS;
-    const availabilityRetryMs = Number.isFinite(Number(config.availabilityRetryMs))
-        ? Math.max(0, Math.round(Number(config.availabilityRetryMs)))
-        : DEFAULT_AVAILABILITY_RETRY_MS;
-    const queryRetryDelays = cloneDelays(config.queryRetryDelays, DEFAULT_QUERY_RETRY_DELAYS);
-    const mutationRetryDelayMs = Number.isFinite(Number(config.mutationRetryDelayMs))
-        ? Math.max(0, Math.round(Number(config.mutationRetryDelayMs)))
-        : DEFAULT_MUTATION_RETRY_DELAY_MS;
-    const maxMutationAttempts = Number.isFinite(Number(config.maxMutationAttempts))
-        ? Math.max(1, Math.round(Number(config.maxMutationAttempts)))
-        : DEFAULT_MAX_MUTATION_ATTEMPTS;
-    const maxSignatureRetry = Number.isFinite(Number(config.maxSignatureRetry))
-        ? Math.max(0, Math.round(Number(config.maxSignatureRetry)))
-        : DEFAULT_MAX_SIGNATURE_RETRY;
+    const debounceMs = scheduleValue(config.debounceMs, DEFAULT_DEBOUNCE_MS);
+    const availabilityRetryMs = scheduleValue(config.availabilityRetryMs, DEFAULT_AVAILABILITY_RETRY_MS);
+    const queryRetryDelays = Array.isArray(config.queryRetryDelays)
+        ? config.queryRetryDelays.map(Number).filter(n => Number.isFinite(n) && n >= 0).map(Math.round)
+        : DEFAULT_QUERY_RETRY_DELAYS;
+    const mutationRetryDelayMs = scheduleValue(config.mutationRetryDelayMs, DEFAULT_MUTATION_RETRY_DELAY_MS);
+    const maxMutationAttempts = scheduleValue(config.maxMutationAttempts, DEFAULT_MAX_MUTATION_ATTEMPTS, 1);
+    const maxSignatureRetry = scheduleValue(config.maxSignatureRetry, DEFAULT_MAX_SIGNATURE_RETRY);
 
     const runtime = {
         unsubscribeUpdate: null,
@@ -73,6 +62,7 @@ export function createDerivedFieldService(config = {}) {
         consumedVersion: 0,
         running: false,
         fillActive: false,
+        fillVersion: 0,
         lastInputSignature: null,
         lastInvalidWarningSignature: null,
         lastContextWarningSignature: null,
@@ -211,40 +201,20 @@ export function createDerivedFieldService(config = {}) {
     }
 
     async function loadContext(generation) {
-        if (typeof config.resolveContext === 'function') {
-            const normalized = await config.resolveContext(deps, {
-                shouldPause: () => runtime.fillActive || !isCurrent(generation),
-            });
-            if (!isCurrent(generation)) return { status: 'stale-generation' };
-            if (normalized?.status === 'runtime-not-ready') return normalized;
-            if (normalized?.status === 'query-failed') {
-                const failure = normalized.result || normalized;
-                warnOnce(failure, 'context-query', {
-                    action: `${actionPrefix}.context-query-failed`,
-                    message: config.messages?.contextQueryFailed || '派生字段运行条件查询失败',
-                    context: { code: failure?.code, message: failure?.message },
-                });
-                return normalized;
-            }
-            warnContext(normalized);
-            return normalized?.status ? normalized : { status: 'completed' };
-        }
-
-        const result = await deps.query(config.buildContextSql());
+        const normalized = await config.resolveContext(deps, {
+            shouldPause: () => runtime.fillActive || !isCurrent(generation),
+        });
         if (!isCurrent(generation)) return { status: 'stale-generation' };
-        if (result?.code === 'runtime_not_ready') return { status: 'runtime-not-ready' };
-        if (!result?.ok) {
-            warnOnce(result, 'context-query', {
+        if (normalized?.status === 'runtime-not-ready') return normalized;
+        if (normalized?.status === 'query-failed') {
+            const failure = normalized.result || normalized;
+            warnOnce(failure, 'context-query', {
                 action: `${actionPrefix}.context-query-failed`,
                 message: config.messages?.contextQueryFailed || '派生字段运行条件查询失败',
-                context: { code: result?.code, message: result?.message },
+                context: { code: failure?.code, message: failure?.message },
             });
-            return { status: 'query-failed' };
+            return normalized;
         }
-
-        const normalized = typeof config.normalizeContext === 'function'
-            ? config.normalizeContext(result)
-            : { status: 'ready', context: null };
         warnContext(normalized);
         return normalized?.status ? normalized : { status: 'completed' };
     }
@@ -276,6 +246,8 @@ export function createDerivedFieldService(config = {}) {
 
     async function runPass(attempt, generation) {
         if (runtime.fillActive) return 'fill-active';
+        const fillVersion = runtime.fillVersion;
+        const canWrite = () => isCurrent(generation) && !runtime.fillActive && runtime.fillVersion === fillVersion;
         const contextResult = await loadContext(generation);
         if (contextResult.status !== 'ready') return contextResult.status;
         const context = contextResult.context;
@@ -283,6 +255,7 @@ export function createDerivedFieldService(config = {}) {
         if (runtime.fillActive) return 'fill-active';
         const preResult = await querySignature('pre-update', context, generation);
         if (preResult.status !== 'completed') return preResult.status;
+        if (!canWrite()) return 'fill-active';
         const pre = preResult.value;
         warnInvalid(pre, generation);
         alignMutationBudget(pre.sourceSignature);
@@ -313,12 +286,7 @@ export function createDerivedFieldService(config = {}) {
             return { status: 'mutation-failed', sourceSignature: pre.sourceSignature };
         }
 
-        if (runtime.mutationCircuitOpen) {
-            warnMutationCircuit(pre.sourceSignature);
-            return 'mutation-blocked';
-        }
-
-        if (runtime.fillActive) return 'fill-active';
+        if (!canWrite()) return 'fill-active';
         if (!beginMutationAttempt(pre.sourceSignature)) {
             warnMutationCircuit(pre.sourceSignature);
             return 'mutation-blocked';
@@ -326,33 +294,21 @@ export function createDerivedFieldService(config = {}) {
 
         let mutation;
         try {
-            mutation = await deps.mutation(config.buildMutationSql(context));
+            mutation = await deps.mutation(config.buildMutationSql(context), [], {}, canWrite);
         } catch (error) {
             if (!isCurrent(generation)) return 'stale-generation';
-            const rejected = {
-                code: error?.code || 'mutation_rejected',
-                message: error?.message || String(error),
-            };
-            warnOnce(rejected, 'mutation-rejected', {
-                action: `${actionPrefix}.sql-update-failed`,
-                message: config.messages?.mutationFailed || '派生字段 SQL 写入未确认成功',
-                context: {
-                    attempt,
-                    mutationAttempt: runtime.mutationAttempts,
-                    maxMutationAttempts,
-                    sourceSignature: pre.sourceSignature,
-                    code: rejected.code,
-                    message: rejected.message,
-                },
-                error,
-            });
-            return { status: 'mutation-failed', sourceSignature: pre.sourceSignature };
+            mutation = { code: error?.code || 'mutation_rejected', message: error?.message || String(error), error };
         }
         if (!isCurrent(generation)) return 'stale-generation';
+        if (mutation?.cancelledBeforeStart) {
+            runtime.mutationAttempts -= 1;
+            return 'fill-active';
+        }
         if (!mutation?.ok) {
             warnOnce(mutation, 'mutation', {
                 action: `${actionPrefix}.sql-update-failed`,
                 message: config.messages?.mutationFailed || '派生字段 SQL 写入未确认成功',
+                error: mutation?.error,
                 context: {
                     attempt,
                     mutationAttempt: runtime.mutationAttempts,
@@ -421,44 +377,35 @@ export function createDerivedFieldService(config = {}) {
         return 'retry-exhausted';
     }
 
+    function scheduleTimer(name, generation, delay) {
+        clearTimer(name);
+        const id = deps.setTimeout(() => {
+            if (!isCurrent(generation) || runtime[name] !== id) return;
+            runtime[name] = null;
+            void runRunner(generation);
+        }, delay);
+        runtime[name] = id;
+        return true;
+    }
+
     function scheduleDebounce(generation) {
         if (!isCurrent(generation) || runtime.fillActive || runtime.running || hasRetryTimer()) return false;
-        clearTimer('debounceTimer');
-        runtime.debounceTimer = deps.setTimeout(() => {
-            runtime.debounceTimer = null;
-            void runRunner(generation);
-        }, debounceMs);
-        return true;
+        return scheduleTimer('debounceTimer', generation, debounceMs);
     }
 
     function scheduleAvailabilityRetry(generation) {
         if (!isCurrent(generation) || runtime.fillActive || runtime.availabilityTimer !== null) return false;
-        runtime.availabilityTimer = deps.setTimeout(() => {
-            runtime.availabilityTimer = null;
-            void runRunner(generation);
-        }, availabilityRetryMs);
-        return true;
+        return scheduleTimer('availabilityTimer', generation, availabilityRetryMs);
     }
 
     function scheduleQueryRetry(generation) {
-        if (!isCurrent(generation) || runtime.queryRetryIndex >= queryRetryDelays.length) return false;
-        const delay = queryRetryDelays[runtime.queryRetryIndex++];
-        clearTimer('queryRetryTimer');
-        runtime.queryRetryTimer = deps.setTimeout(() => {
-            runtime.queryRetryTimer = null;
-            void runRunner(generation);
-        }, delay);
-        return true;
+        if (!isCurrent(generation) || runtime.fillActive || runtime.queryRetryIndex >= queryRetryDelays.length) return false;
+        return scheduleTimer('queryRetryTimer', generation, queryRetryDelays[runtime.queryRetryIndex++]);
     }
 
     function scheduleMutationRetry(sourceSignature, generation) {
         if (!isCurrent(generation) || !markMutationFailed(sourceSignature)) return false;
-        clearTimer('mutationRetryTimer');
-        runtime.mutationRetryTimer = deps.setTimeout(() => {
-            runtime.mutationRetryTimer = null;
-            void runRunner(generation);
-        }, mutationRetryDelayMs);
-        return true;
+        return scheduleTimer('mutationRetryTimer', generation, mutationRetryDelayMs);
     }
 
     function clearReadFailureState() {
@@ -478,38 +425,23 @@ export function createDerivedFieldService(config = {}) {
                 const result = await runRound(generation);
                 if (!isCurrent(generation) || result === 'stale-generation') return;
 
+                runtime.consumedVersion = capturedVersion;
                 const status = typeof result === 'string' ? result : result?.status;
+                if (status === 'fill-active' || runtime.fillActive) return;
                 if (status === 'runtime-not-ready') {
                     scheduleAvailabilityRetry(generation);
-                    runtime.consumedVersion = capturedVersion;
                     return;
                 }
-
-                if (status === 'fill-active') {
-                    runtime.consumedVersion = capturedVersion;
-                    return;
-                }
-
                 if (status === 'query-failed') {
-                    const scheduled = scheduleQueryRetry(generation);
-                    runtime.consumedVersion = capturedVersion;
-                    if (!scheduled && runtime.queryRetryIndex >= queryRetryDelays.length) {
-                        clearTimer('queryRetryTimer');
-                    }
+                    scheduleQueryRetry(generation);
                     return;
                 }
-
                 if (status === 'mutation-failed') {
-                    const scheduled = scheduleMutationRetry(result.sourceSignature, generation);
-                    runtime.consumedVersion = capturedVersion;
-                    if (!scheduled) {
-                        warnMutationCircuit(result.sourceSignature);
-                    }
+                    if (!scheduleMutationRetry(result.sourceSignature, generation)) warnMutationCircuit(result.sourceSignature);
                     return;
                 }
 
                 clearReadFailureState();
-                runtime.consumedVersion = capturedVersion;
                 rounds += 1;
                 if (runtime.notificationVersion === capturedVersion) break;
             }
@@ -547,6 +479,7 @@ export function createDerivedFieldService(config = {}) {
 
     function handleFillStart() {
         if (!runtime.started) return;
+        runtime.fillVersion += 1;
         runtime.fillActive = true;
         clearTimer('debounceTimer');
         clearTimer('availabilityTimer');

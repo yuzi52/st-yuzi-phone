@@ -5,9 +5,11 @@ exports.createMemoryIndexedDB = () => {
   return { open(name, version) {
     const request = events();
     setTimeout(() => {
-      const existing = databases.get(name); const stores = existing?.stores || new Map();
+      const existing = databases.get(name);
+      const upgrading = !existing || existing.version < version;
+      const stores = upgrading ? new Map(existing?.stores) : existing.stores;
       const db = { objectStoreNames: { contains: key => stores.has(key) }, close() {},
-        createObjectStore(key, options) { stores.set(key, { keyPath: options.keyPath, data: new Map(), indexes: new Map() }); return objectStore(key, null); },
+        createObjectStore(key, options) { stores.set(key, { keyPath: options.keyPath, data: new Map(), indexes: new Map() }); return objectStore(key, request.transaction); },
         transaction(names, mode) {
           let timer, aborted = false;
           const saved = new Map([...stores].map(([key, value]) => [key, new Map(value.data)]));
@@ -26,10 +28,17 @@ exports.createMemoryIndexedDB = () => {
           index: key => ({ getAll: value => schedule(() => [...store.data.values()].filter(row => row[store.indexes.get(key)] === value)) }),
         };
       }
-      request.result = db; request.transaction = { objectStore: key => objectStore(key, null) };
-      databases.set(name, { stores, version });
-      if (!existing || existing.version < version) request.onupgradeneeded?.({ oldVersion: existing?.version || 0 });
-      request.onsuccess?.();
+      request.result = db;
+      if (!upgrading) return request.onsuccess?.();
+      // Only publish the new schema after all upgrade requests have committed.
+      const upgrade = request.transaction = db.transaction([], 'versionchange');
+      upgrade.onabort = () => request.onerror?.();
+      upgrade.oncomplete = () => {
+        databases.set(name, { stores, version });
+        request.transaction = null;
+        request.onsuccess?.();
+      };
+      request.onupgradeneeded?.({ oldVersion: existing?.version || 0 });
     },0); return request;
   } };
 };

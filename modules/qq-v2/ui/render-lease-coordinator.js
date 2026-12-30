@@ -19,23 +19,24 @@ export function createRenderLeaseCoordinator({ acquire, release, cacheLimit = 0 
         return entry;
     };
 
-    const retainedKeys = () => {
-        const keys = new Set(mountedKeys);
-        sessions.forEach((session) => session.usedKeys.forEach((key) => keys.add(key)));
-        return keys;
+    const isRetained = key => {
+        if (mountedKeys.has(key)) return true;
+        for (const session of sessions) {
+            if (session.usedKeys.has(key)) return true;
+        }
+        return false;
     };
 
     const releaseUnused = async () => {
-        const retained = retainedKeys();
         const idle = [];
         for (const [key, entry] of entries) {
-            if (!retained.has(key) && !entry.promise) idle.push([key, entry]);
+            if (!entry.promise && !isRetained(key)) idle.push([key, entry]);
         }
-        idle.sort((left, right) => right[1].lastUsed - left[1].lastUsed);
-        const cached = new Set(idle.slice(0, disposed ? 0 : normalizedCacheLimit).map(([key]) => key));
+        const keep = disposed ? 0 : normalizedCacheLimit;
+        if (idle.length <= keep) return;
+        if (keep) idle.sort((left, right) => right[1].lastUsed - left[1].lastUsed);
         const releases = [];
-        for (const [key, entry] of entries) {
-            if (retained.has(key) || cached.has(key) || entry.promise) continue;
+        for (const [key, entry] of idle.slice(keep)) {
             entries.delete(key);
             if (entry.value) releases.push(Promise.resolve(release(entry.value)).catch(() => {}));
         }
@@ -57,13 +58,15 @@ export function createRenderLeaseCoordinator({ acquire, release, cacheLimit = 0 
                     if (value) await Promise.resolve(release(value)).catch(() => {});
                     return null;
                 }
-                if (value) touch(entry).value = value;
-                else entries.delete(key);
-                void releaseUnused();
+                if (value) {
+                    touch(entry).value = value;
+                    // 正在显示的图片不改变空闲缓存。只有离页后才返回的图片需要立即清理。
+                    if (!isRetained(key)) void releaseUnused();
+                } else entries.delete(key);
                 return value || null;
             }, (error) => {
                 entry.promise = null;
-                entries.delete(key);
+                if (entries.get(key) === entry) entries.delete(key);
                 throw error;
             });
         }

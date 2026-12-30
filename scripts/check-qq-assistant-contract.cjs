@@ -62,7 +62,8 @@ async function main() {
     assert.ok(companion, '内置陪聊预设可通过既有管理入口读取');
     assert.equal(companion.messages[0].role, 'system');
     assert.equal(companion.messages.at(-2).role, 'system');
-    assert.equal(companion.messages.at(-1).role, 'assistant');
+    assert.equal(companion.messages.at(-1).name, '玉子执行确认');
+    assert.equal(companion.messages.at(-1).role, 'user');
     assert.ok(companion.messages.some(item => item.content.includes('{{人物人设}}')));
     assert.equal((await facade.query.globalSettings()).settings.assistantReplyPresetId, companion.presetId);
     const chosen = await facade.intent.savePromptPreset({ preset: { name: '我的陪聊', messages: companion.messages } });

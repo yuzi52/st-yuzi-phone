@@ -1,7 +1,6 @@
-function cloneValue(value) {
-    if (typeof structuredClone === 'function') return structuredClone(value);
-    return JSON.parse(JSON.stringify(value));
-}
+import { buildTableNavigationCatalog } from '../table-navigation/catalog.js';
+
+const cloneValue = value => (typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value)));
 
 function deepFreeze(value, seen = new WeakSet()) {
     if (!value || typeof value !== 'object' || seen.has(value)) return value;
@@ -9,25 +8,6 @@ function deepFreeze(value, seen = new WeakSet()) {
     Object.freeze(value);
     Object.values(value).forEach(child => deepFreeze(child, seen));
     return value;
-}
-
-export function createPresetStateSnapshot(options = {}) {
-    const table = createTableSnapshot(options.rawData, options.sheetKey);
-    if (!table) return null;
-    const navigation = options.navigationState || {};
-    const previous = navigation.previous || {};
-    const next = navigation.next || {};
-    // The table's headers and rows are already isolated and deeply frozen.
-    return Object.freeze({
-        version: Number.isFinite(options.version) ? options.version :0,
-        sheetKey: table.sheetKey,
-        tableName: table.tableName,
-        headers: table.headers,
-        rows: table.rows,
-        route: String(options.route || ''),
-        canPrevious: previous.disabled !== true && !!previous.target,
-        canNext: next.disabled !== true && !!next.target,
-    });
 }
 
 export function createTableSnapshot(rawData, sheetKey, options = {}) {
@@ -44,4 +24,33 @@ export function createTableSnapshot(rawData, sheetKey, options = {}) {
         rawHeaders,
         rows,
     }));
+}
+
+export function listPhysicalPresetTables(rawData) {
+    return buildTableNavigationCatalog(rawData).map((entry) => {
+        const snapshot = createTableSnapshot(rawData, entry.sheetKey, { includeRows: false });
+        return Object.freeze({
+            sheetKey: entry.sheetKey,
+            table: Object.freeze({
+                tableName: snapshot?.tableName || entry.tableName,
+                headers: snapshot?.rawHeaders || [],
+            }),
+        });
+    });
+}
+
+export function createPresetStateSnapshot(options = {}) {
+    const table = createTableSnapshot(options.rawData, options.sheetKey);
+    if (!table) return null;
+    const { previous = {}, next = {} } = options.navigationState || {};
+    return Object.freeze({
+        version: Number.isFinite(options.version) ? options.version : 0,
+        sheetKey: table.sheetKey,
+        tableName: table.tableName,
+        headers: table.headers,
+        rows: table.rows,
+        route: String(options.route || ''),
+        canPrevious: previous.disabled !== true && !!previous.target,
+        canNext: next.disabled !== true && !!next.target,
+    });
 }

@@ -1,20 +1,11 @@
 import { t } from '../i18n/index.js';
-import { getTableData } from '../phone-core/data-api.js';
 import { getCurrentRoute, getRouteHistory, navigateTo, navigateToReplacingHistoryTop } from '../phone-core/routing.js';
 import { showConfirmDialog } from '../settings-app/ui/confirm-dialog.js';
 import { showToast } from '../settings-app/ui/toast.js';
 import { requestTableNavigationSwitch } from '../table-navigation/controls.js';
 import { deleteTheaterEntities } from './delete-service.js';
 
-/**
- * Phone Theater 通用交互
- * - 删除管理态、全选、取消选择、单项选择、确认级联删除。
- * - 场景专属交互通过 scene.bindInteractions(container, context) 接入。
- */
-
-function normalizeText(value) {
-    return String(value ?? '').trim();
-}
+const normalizeText = value => String(value ?? '').trim();
 
 function ensureDeleteState(options) {
     const state = options?.state && typeof options.state === 'object' ? options.state : {};
@@ -26,24 +17,14 @@ function ensureDeleteState(options) {
     return state;
 }
 
-function requestRender(options) {
-    if (typeof options?.render === 'function') {
-        options.render();
-    }
-}
-
 function isTheaterInteractionActive(container, options = {}) {
     if (!(container instanceof HTMLElement) || !container.isConnected) return false;
-    const lifecycle = options.lifecycle;
-    if (lifecycle && typeof lifecycle.isActive === 'function') {
-        return lifecycle.isActive();
-    }
-    return true;
+    return typeof options.lifecycle?.isActive === 'function' ? options.lifecycle.isActive() : true;
 }
 
 function requestRenderIfActive(container, options) {
     if (!isTheaterInteractionActive(container, options)) return false;
-    requestRender(options);
+    if (typeof options?.render === 'function') options.render();
     return true;
 }
 
@@ -56,22 +37,20 @@ function showToastIfActive(container, options, message, isError = false) {
 function collectCurrentDeleteKeys(container) {
     const keys = new Set();
     container.querySelectorAll('[data-theater-delete-key]').forEach((node) => {
-        if (!(node instanceof HTMLElement)) return;
-        const key = normalizeText(node.dataset.theaterDeleteKey);
-        if (key) keys.add(key);
+        if (node instanceof HTMLElement && normalizeText(node.dataset.theaterDeleteKey)) {
+            keys.add(normalizeText(node.dataset.theaterDeleteKey));
+        }
     });
     return keys;
 }
 
 function setDeleteMode(container, options, enabled) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     if (state.deleting) return;
     state.deleteManageMode = !!enabled;
-    if (!state.deleteManageMode) {
-        state.selectedKeys.clear();
-    } else {
+    if (!state.deleteManageMode) state.selectedKeys.clear();
+    else {
         const currentKeys = collectCurrentDeleteKeys(container);
         state.selectedKeys = new Set([...state.selectedKeys].filter(key => currentKeys.has(key)));
     }
@@ -80,7 +59,6 @@ function setDeleteMode(container, options, enabled) {
 
 function selectAllCurrent(container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     if (!state.deleteManageMode || state.deleting) return;
     state.selectedKeys = collectCurrentDeleteKeys(container);
@@ -89,7 +67,6 @@ function selectAllCurrent(container, options) {
 
 function clearSelection(container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     if (!state.deleteManageMode || state.deleting) return;
     state.selectedKeys.clear();
@@ -98,47 +75,29 @@ function clearSelection(container, options) {
 
 function toggleSelection(actionNode, container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     if (!state.deleteManageMode || state.deleting) return;
     const key = normalizeText(actionNode.dataset.theaterDeleteKey);
-    if (!key) return;
-
-    const currentKeys = collectCurrentDeleteKeys(container);
-    if (!currentKeys.has(key)) return;
-
-    if (state.selectedKeys.has(key)) {
-        state.selectedKeys.delete(key);
-    } else {
-        state.selectedKeys.add(key);
-    }
+    if (!key || !collectCurrentDeleteKeys(container).has(key)) return;
+    if (state.selectedKeys.has(key)) state.selectedKeys.delete(key);
+    else state.selectedKeys.add(key);
     requestRenderIfActive(container, options);
 }
 
 async function executeConfirmedDelete(container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     const sceneId = normalizeText(options?.sceneId || options?.scene?.id);
     const selectedKeys = [...state.selectedKeys].map(normalizeText).filter(Boolean);
-
     if (state.deleting) return;
-    if (!sceneId) {
-        showToastIfActive(container, options, t("删除失败：缺少小剧场场景标识"), true);
-        return;
-    }
-    if (selectedKeys.length <= 0) {
-        showToastIfActive(container, options, t("请先选择要删除的内容"), true);
-        return;
-    }
+    if (!sceneId) return showToastIfActive(container, options, t("删除失败：缺少小剧场场景标识"), true);
+    if (selectedKeys.length <= 0) return showToastIfActive(container, options, t("请先选择要删除的内容"), true);
 
     state.deleting = true;
     requestRenderIfActive(container, options);
-
     try {
-        const result = await deleteTheaterEntities(getTableData(), sceneId, selectedKeys);
+        const result = await deleteTheaterEntities(sceneId, selectedKeys);
         if (!isTheaterInteractionActive(container, options)) return;
-
         state.deleting = false;
         if (result?.ok) {
             state.deleteManageMode = false;
@@ -147,13 +106,11 @@ async function executeConfirmedDelete(container, options) {
             showToastIfActive(container, options, result.message || t("删除完成"), result.refreshed === false);
             return;
         }
-
         requestRenderIfActive(container, options);
         showToastIfActive(container, options, result?.message || t("删除失败"), true);
     } catch (error) {
         console.error('[YuziPhone] Theater delete failed:', error);
         if (!isTheaterInteractionActive(container, options)) return;
-
         state.deleting = false;
         requestRenderIfActive(container, options);
         showToastIfActive(container, options, t("删除失败：执行过程中发生异常"), true);
@@ -162,7 +119,6 @@ async function executeConfirmedDelete(container, options) {
 
 function confirmDelete(container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
     if (!state.deleteManageMode || state.deleting) return;
     const selectedCount = state.selectedKeys.size;
@@ -170,14 +126,13 @@ function confirmDelete(container, options) {
         showToastIfActive(container, options, t("请先选择要删除的内容"), true);
         return;
     }
-
     showConfirmDialog(
         container,
         t("确认删除"),
         t`将删除已选 ${selectedCount} 项，并同步清理该场景关联数据。此操作不可撤销。`,
         () => executeConfirmedDelete(container, options),
         t("删除"),
-        t("取消")
+        t("取消"),
     );
 }
 
@@ -187,22 +142,18 @@ function getAvailableEditableTables(options = {}) {
 }
 
 function isTableBrowsingRoute(route) {
-    const normalizedRoute = normalizeText(route);
-    return normalizedRoute.startsWith('table:')
-        || normalizedRoute.startsWith('theater:')
-        || normalizedRoute.startsWith('app:');
+    const text = normalizeText(route);
+    return text.startsWith('table:') || text.startsWith('theater:') || text.startsWith('app:');
 }
 
 export function navigateToEditableTable(entry, deps = {}) {
     const sheetKey = normalizeText(entry?.sheetKey);
     if (!sheetKey) return false;
     const route = `table-generic:${sheetKey}`;
-    const readCurrentRoute = deps.getCurrentRoute || getCurrentRoute;
-    const readRouteHistory = deps.getRouteHistory || getRouteHistory;
     const pushRoute = deps.navigateTo || navigateTo;
     const replaceHistoryTop = deps.navigateToReplacingHistoryTop || navigateToReplacingHistoryTop;
-    const currentRoute = readCurrentRoute();
-    const history = readRouteHistory();
+    const currentRoute = (deps.getCurrentRoute || getCurrentRoute)();
+    const history = (deps.getRouteHistory || getRouteHistory)();
     const previousBrowsingEntry = history[history.length - 1];
     if (normalizeText(currentRoute).startsWith('table:') && isTableBrowsingRoute(previousBrowsingEntry?.route)) {
         replaceHistoryTop(route);
@@ -212,23 +163,13 @@ export function navigateToEditableTable(entry, deps = {}) {
     return true;
 }
 
-export function __test__navigateToEditableTable(entry, deps = {}) {
-    return navigateToEditableTable(entry, deps);
-}
+export const __test__navigateToEditableTable = (entry, deps = {}) => navigateToEditableTable(entry, deps);
 
 function toggleEditMenu(container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const entries = getAvailableEditableTables(options);
-    if (entries.length <= 0) {
-        showToastIfActive(container, options, t("没有可编辑的原始表"), true);
-        return;
-    }
-    if (entries.length === 1) {
-        navigateToEditableTable(entries[0]);
-        return;
-    }
-
+    if (entries.length <= 0) return showToastIfActive(container, options, t("没有可编辑的原始表"), true);
+    if (entries.length === 1) return navigateToEditableTable(entries[0]);
     const state = ensureDeleteState(options);
     state.editMenuOpen = !state.editMenuOpen;
     requestRenderIfActive(container, options);
@@ -236,27 +177,18 @@ function toggleEditMenu(container, options) {
 
 function openEditableTable(actionNode, container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const role = normalizeText(actionNode?.dataset?.editRole);
     const entry = getAvailableEditableTables(options).find(item => normalizeText(item.role) === role);
-    if (!entry) {
-        showToastIfActive(container, options, t("编辑失败：原始表不可用"), true);
-        return;
-    }
-
-    const state = ensureDeleteState(options);
-    state.editMenuOpen = false;
+    if (!entry) return showToastIfActive(container, options, t("编辑失败：原始表不可用"), true);
+    ensureDeleteState(options).editMenuOpen = false;
     navigateToEditableTable(entry);
 }
 
 function switchTheaterTable(direction, container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
     const state = ensureDeleteState(options);
-    const navigation = options?.tableNavigation;
-    const sheetKey = normalizeText(navigation?.currentSheetKey || state.navigationSheetKey);
+    const sheetKey = normalizeText(options?.tableNavigation?.currentSheetKey || state.navigationSheetKey);
     if (!sheetKey) return;
-
     requestTableNavigationSwitch(sheetKey, direction, {
         blocked: state.deleteManageMode || state.deleting,
         isActive: () => isTheaterInteractionActive(container, options),
@@ -265,22 +197,16 @@ function switchTheaterTable(direction, container, options) {
 
 function openDetailDialog(actionNode, container, options) {
     if (!isTheaterInteractionActive(container, options)) return;
-
-    const title = normalizeText(actionNode?.dataset?.detailTitle) || t("详情");
     const content = normalizeText(actionNode?.dataset?.detailContent);
-    if (!content) {
-        showToastIfActive(container, options, t("暂无可查看的详情"), true);
-        return;
-    }
-
+    if (!content) return showToastIfActive(container, options, t("暂无可查看的详情"), true);
     showConfirmDialog(
         container,
-        title,
+        normalizeText(actionNode?.dataset?.detailTitle) || t("详情"),
         content,
         () => {},
         t("知道了"),
         t("关闭"),
-        options?.lifecycle?.runtime || options?.lifecycle?.phoneRuntime || null
+        options?.lifecycle?.runtime || options?.lifecycle?.phoneRuntime || null,
     );
 }
 
@@ -291,64 +217,39 @@ function isTheaterAction(action) {
         || normalizedAction.startsWith('theater-');
 }
 
+const THEATER_ACTION_HANDLERS = {
+    'theater-table-navigation-previous': (_node, container, options) => switchTheaterTable('previous', container, options),
+    'theater-table-navigation-next': (_node, container, options) => switchTheaterTable('next', container, options),
+    'toggle-theater-edit-menu': (_node, container, options) => toggleEditMenu(container, options),
+    'theater-open-edit-table': openEditableTable,
+    'theater-open-detail': openDetailDialog,
+    'toggle-theater-delete-mode': (_node, container, options) => setDeleteMode(container, options, !ensureDeleteState(options).deleteManageMode),
+    'theater-select-all': (_node, container, options) => selectAllCurrent(container, options),
+    'theater-clear-selection': (_node, container, options) => clearSelection(container, options),
+    'theater-toggle-select': toggleSelection,
+    'theater-confirm-delete': (_node, container, options) => confirmDelete(container, options),
+};
+
 function handleDeleteAction(event, container, options) {
     const actionNode = event.target instanceof Element ? event.target.closest('[data-action]') : null;
     if (!(actionNode instanceof HTMLElement)) return false;
-
     const action = actionNode.dataset.action;
     if (!isTheaterAction(action)) return false;
-
     event.preventDefault();
     event.stopPropagation();
-
-    if (action === 'theater-table-navigation-previous') {
-        switchTheaterTable('previous', container, options);
-        return true;
-    }
-    if (action === 'theater-table-navigation-next') {
-        switchTheaterTable('next', container, options);
-        return true;
-    }
-    if (action === 'toggle-theater-edit-menu') {
-        toggleEditMenu(container, options);
-        return true;
-    }
-    if (action === 'theater-open-edit-table') {
-        openEditableTable(actionNode, container, options);
-        return true;
-    }
-    if (action === 'theater-open-detail') {
-        openDetailDialog(actionNode, container, options);
-        return true;
-    }
-
-    if (action === 'toggle-theater-delete-mode') {
-        const state = ensureDeleteState(options);
-        setDeleteMode(container, options, !state.deleteManageMode);
-        return true;
-    }
-    if (action === 'theater-select-all') {
-        selectAllCurrent(container, options);
-        return true;
-    }
-    if (action === 'theater-clear-selection') {
-        clearSelection(container, options);
-        return true;
-    }
-    if (action === 'theater-toggle-select') {
-        toggleSelection(actionNode, container, options);
-        return true;
-    }
-    if (action === 'theater-confirm-delete') {
-        confirmDelete(container, options);
-        return true;
-    }
-    return false;
+    const handler = THEATER_ACTION_HANDLERS[action];
+    if (!handler) return false;
+    handler(actionNode, container, options);
+    return true;
 }
 
 function createSceneInteractionContext(options = {}) {
     const lifecycle = options.lifecycle;
     const runtime = lifecycle?.runtime || lifecycle?.phoneRuntime || null;
+    const delegate = (method, fallback) => (...args) => (
+        typeof lifecycle?.[method] === 'function' ? lifecycle[method](...args)
+            : (typeof runtime?.[method] === 'function' ? runtime[method](...args) : fallback(...args))
+    );
 
     return Object.freeze({
         scene: options.scene,
@@ -359,56 +260,21 @@ function createSceneInteractionContext(options = {}) {
         lifecycle: options.lifecycle,
         runtime,
         addEventListener: (...args) => {
-            if (lifecycle && typeof lifecycle.addEventListener === 'function') {
-                return lifecycle.addEventListener(...args);
-            }
-            if (runtime && typeof runtime.addEventListener === 'function') {
-                return runtime.addEventListener(...args);
-            }
-            return () => {};
+            return delegate('addEventListener', () => () => {})(...args);
         },
-        setTimeout: (...args) => {
-            if (lifecycle && typeof lifecycle.setTimeout === 'function') {
-                return lifecycle.setTimeout(...args);
-            }
-            if (runtime && typeof runtime.setTimeout === 'function') {
-                return runtime.setTimeout(...args);
-            }
-            return window.setTimeout(...args);
-        },
+        setTimeout: delegate('setTimeout', (...args) => window.setTimeout(...args)),
         registerCleanup: (...args) => {
-            if (lifecycle && typeof lifecycle.registerCleanup === 'function') {
-                return lifecycle.registerCleanup(...args);
-            }
-            if (runtime && typeof runtime.registerCleanup === 'function') {
-                return runtime.registerCleanup(...args);
-            }
-            return () => {};
+            return delegate('registerCleanup', () => () => {})(...args);
         },
-        isDisposed: () => {
-            if (lifecycle && typeof lifecycle.isDisposed === 'function') {
-                return lifecycle.isDisposed();
-            }
-            return !!(runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed());
-        },
-        isActive: () => !!(lifecycle && typeof lifecycle.isActive === 'function' ? lifecycle.isActive() : true),
+        isDisposed: () => (typeof lifecycle?.isDisposed === 'function'
+            ? lifecycle.isDisposed()
+            : !!(typeof runtime?.isDisposed === 'function' && runtime.isDisposed())),
+        isActive: () => !!(typeof lifecycle?.isActive === 'function' ? lifecycle.isActive() : true),
     });
 }
 
-function bindSceneSpecificInteractions(container, options) {
-    const binder = options?.scene?.bindInteractions;
-    if (typeof binder !== 'function') return;
-    binder(container, createSceneInteractionContext(options));
-}
-
-/**
- * 在已经渲染完成的容器上绑定小剧场交互。
- * @param {HTMLElement} container 渲染好的页面根节点
- * @param {Object} options 删除管理态依赖的 scene/state/render 回调
- */
 export function bindTheaterSceneInteractions(container, options = {}) {
     if (!(container instanceof HTMLElement)) return;
-
     if (typeof container.__phoneTheaterClickCleanup === 'function') {
         container.__phoneTheaterClickCleanup();
         container.__phoneTheaterClickCleanup = null;
@@ -417,12 +283,11 @@ export function bindTheaterSceneInteractions(container, options = {}) {
     }
 
     container.__phoneTheaterClickHandler = (event) => {
-        if (options.readOnly) return;
-        handleDeleteAction(event, container, options);
+        if (!options.readOnly) handleDeleteAction(event, container, options);
     };
 
     const lifecycle = options.lifecycle;
-    if (lifecycle && typeof lifecycle.addEventListener === 'function' && typeof lifecycle.isDisposed === 'function' && !lifecycle.isDisposed()) {
+    if (lifecycle?.addEventListener && typeof lifecycle.isDisposed === 'function' && !lifecycle.isDisposed()) {
         container.__phoneTheaterClickCleanup = lifecycle.addEventListener(container, 'click', container.__phoneTheaterClickHandler);
     } else {
         container.addEventListener('click', container.__phoneTheaterClickHandler);
@@ -431,5 +296,6 @@ export function bindTheaterSceneInteractions(container, options = {}) {
         };
     }
 
-    bindSceneSpecificInteractions(container, options);
+    const binder = options?.scene?.bindInteractions;
+    if (typeof binder === 'function') binder(container, createSceneInteractionContext(options));
 }

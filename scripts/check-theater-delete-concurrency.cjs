@@ -44,27 +44,6 @@ assert(!deleteService.includes('saveTableData'), 'delete-service 禁止恢复整
 assert(!deleteService.includes('scene.id ==='), 'delete-service 不能重新引入 sceneId 分支');
 assert(!deleteService.includes('resolveForumSidebarIdentity'), 'delete-service 不能硬编码 forum sidebar helper');
 
-const deleteBody = extractFunctionBody(
-    deleteService,
-    'deleteTheaterEntities',
-    /export\s+async\s+function\s+deleteTheaterEntities\s*\([^)]*\)\s*{/
-);
-assert(deleteBody.includes('void rawData;'), '兼容参数 rawData 必须被显式废弃，避免误用旧快照');
-assert(!deleteBody.includes('cloneRawData(rawData)'), '删除服务不能以调用方传入的旧 rawData 作为保存基准');
-assert(deleteBody.includes('const latestRawData = getTableData();'), '删除服务必须在执行删除前读取最新 rawData');
-assert(deleteBody.includes("message: '删除失败：无法读取最新数据，请刷新后重试'"), '最新数据不可用时必须明确拒绝保存');
-assertOrdered(deleteBody, [
-    'const latestRawData = getTableData();',
-    'const readOnlyRawData = cloneRawData(latestRawData);',
-    'const validation = validateSelectedTargets(scene, tables, selectedSet);',
-    'const deletion = scene.deleteEntities(',
-    'const deletionPlans = tracker.toPlans();',
-    'const execution = await executeTheaterDeletionPlans(scene, deletionPlans);',
-], 'deleteTheaterEntities');
-assert(deleteService.includes('async function executeTheaterDeletionPlans(scene, plans = [])'), 'delete-service 必须通过行级删除执行计划落库');
-assert(deleteService.includes('const result = await deleteTableRowsBatch(plan.tableName, plan.rowIndexes);'), '小剧场删除计划必须等待 deleteTableRowsBatch 真实完成');
-assert(!deleteService.includes('refreshProjection'), '小剧场删除计划不得恢复旧 refreshProjection 选项');
-
 const validateBody = extractFunctionBody(
     deleteService,
     'validateSelectedTargets',
@@ -136,4 +115,64 @@ assert(!sources.forumScene.includes('sidebar: Object.freeze'), 'forum scene 不�
 assert(sources.liveScene.includes("buildTheaterDeleteKey('room'"), 'live scene 必须继续使用 room deleteRole');
 assert(sources.liveScene.includes("primaryTableRole: 'rooms'"), 'live scene 表 role 必须仍为 rooms');
 
-console.log('check-theater-delete-concurrency: ok');
+async function checkDeletion() {
+    const strict = require('node:assert/strict');
+    const { deleteTheaterEntities } = await import('../modules/phone-theater/delete-service.js');
+    const { buildTheaterSceneViewModel } = await import('../modules/phone-theater/data.js');
+    const writes = [];
+    const notifications = [];
+    let snapshot = null;
+    let failOnRow = 0;
+    global.CustomEvent ??= class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+    global.window = {
+        AutoCardUpdaterAPI: {
+            exportTableAsJson: () => snapshot,
+            deleteRow(name, row) { writes.push([name, row]); return row !== failOnRow; },
+        },
+        dispatchEvent(event) { notifications.push(event.detail.sheetKey); },
+    };
+    const missing = await deleteTheaterEntities('square', ['post:0:A']);
+    strict.equal(missing.ok, false);
+    strict.match(missing.message, /无法读取最新数据/);
+
+    for (const [id, name, header] of [
+        ['square', '广场表', '帖子唯一标识'], ['forum', '论坛表', '帖子标题'],
+        ['live', '直播表', '直播间名'], ['diary', '小日记表', 'row_id'],
+    ]) {
+        snapshot = { sheet_main: { name, content: [[header, '内容'], ['A', '甲'], ['B', '乙']] } };
+        const view = buildTheaterSceneViewModel(snapshot, id);
+        const keys = view.scene.collectDeletableKeys(view);
+        strict.equal(keys.length, 2, id);
+        const [first] = keys.filter(key => key.endsWith(':0:A'));
+        strict.ok(first, id + ' 应保留物理行号');
+        snapshot.sheet_main.content[2][0] = 'C';
+        for (const stale of [keys, [first, 'wrong:1:C'], ['bad-key'], [first, 'post:8:B']]) {
+            const rejected = await deleteTheaterEntities(id, stale);
+            strict.equal(rejected.ok, false);
+            strict.match(rejected.message, /数据已变化/);
+        }
+        strict.deepEqual(writes, [], '任一选择过期，整批不得落库');
+        strict.deepEqual(notifications, []);
+        const done = await deleteTheaterEntities(id, [first, first]);
+        strict.equal(done.ok, true, id);
+        strict.equal(done.deletedCount, 1);
+        strict.deepEqual(writes.splice(0), [[name, 1]]);
+        strict.deepEqual(notifications.splice(0), ['sheet_main']);
+    }
+
+    snapshot = { sheet_posts: { name: '广场表', content: [['帖子ID'], ['A'], ['B'], ['C']] } };
+    failOnRow = 2;
+    const partial = await deleteTheaterEntities('square', ['post:0:A', 'post:1:B', 'post:2:C']);
+    strict.equal(partial.ok, false);
+    strict.equal(partial.deletedCount, 1);
+    strict.equal(partial.expectedDeletedCount, 3);
+    strict.match(partial.message, /1 \/ 3/);
+    strict.deepEqual(writes, [['广场表', 3], ['广场表', 2]], '倒序执行，失败即停');
+    strict.deepEqual(partial.notDeletedRowsBySheetKey.sheet_posts.notDeletedRowIndexes, [0, 1]);
+    strict.deepEqual(notifications, ['sheet_posts']);
+}
+
+checkDeletion().then(() => console.log('check-theater-delete-concurrency: ok')).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

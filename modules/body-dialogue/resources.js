@@ -16,12 +16,13 @@ function reader() {
     return source;
 }
 
-export async function readDialogueLibrary({ images = true, voices = true } = {}) {
+export async function readDialogueLibrary({ images = true, voices = true, library = '' } = {}) {
     const { store, resources } = reader();
-    const state = images ? await store.read() : {};
+    const shared = images ? await store.readSharedResources() : {};
+    const assets = Object.values(shared.imageLibraryAssets || {});
     return {
-        assets: Object.values(state.sharedResources?.imageLibraryAssets || {}),
-        outfits: Object.values(state.sharedResources?.imageLibraryOutfits || {}),
+        assets: library ? assets.filter(asset => asset.library === library) : assets,
+        outfits: library ? [] : Object.values(shared.imageLibraryOutfits || {}),
         voices: voices ? await resources.listVoiceEntries() : [],
     };
 }

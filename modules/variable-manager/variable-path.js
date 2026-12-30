@@ -17,3 +17,10 @@ export function findVariableGroup(data, location) {
     }
     return isVariableGroup(group) ? group : null;
 }
+
+export function isMvuTupleLeaf(value) {
+    return Array.isArray(value)
+        && value.length >= 1
+        && value.length <= 2
+        && (value.length === 1 || typeof value[1] === 'string');
+}

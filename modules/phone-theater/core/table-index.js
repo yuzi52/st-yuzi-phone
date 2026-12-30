@@ -1,63 +1,38 @@
 import { getSheetKeys } from '../../phone-core/data-api.js';
 
-export function normalizeText(value) {
-    return String(value ?? '').trim();
-}
-
-function cloneRow(row) {
-    return Array.isArray(row) ? [...row] : [];
-}
-
-function normalizeHeader(header, index) {
-    return normalizeText(header) || `列${index + 1}`;
-}
+export const normalizeText = value => String(value ?? '').trim();
 
 export function buildTheaterTableIndex(rawData, options = {}) {
     const includeRows = options.includeRows !== false;
-    const rowTableNames = options.rowTableNames;
+    const { rowTableNames } = options;
     const tableByName = new Map();
     const tableBySheetKey = new Map();
-    const sheetKeys = getSheetKeys(rawData);
+    const sheetKeys = options.sheetKeys || getSheetKeys(rawData);
 
-    sheetKeys.forEach((sheetKey) => {
+    for (const sheetKey of sheetKeys) {
         const sheet = rawData?.[sheetKey];
         const tableName = normalizeText(sheet?.name || sheetKey);
         const content = Array.isArray(sheet?.content) ? sheet.content : [];
-        if (!tableName || content.length <= 0) return;
-
-        const headers = Array.isArray(content[0])
-            ? content[0].map(normalizeHeader)
-            : [];
-        const rows = includeRows && (!rowTableNames || rowTableNames.has(tableName))
-            ? content.slice(1).map(cloneRow)
-            : [];
+        if (!tableName || content.length <= 0) continue;
+        const readContent = includeRows && (!rowTableNames || rowTableNames.has(tableName));
+        const headers = readContent && Array.isArray(content[0])
+            ? content[0].map((h, i) => normalizeText(h) || `列${i + 1}`) : [];
+        const rows = readContent ? content.slice(1).map(row => (Array.isArray(row) ? [...row] : [])) : [];
         const table = {
-            sheetKey,
-            tableName,
-            sheet,
-            headers,
-            rows,
+            sheetKey, tableName, sheet, headers, rows,
             rowCount: Math.max(0, content.length - 1),
             orderNo: Number.isFinite(sheet?.orderNo) ? Number(sheet.orderNo) : Number.POSITIVE_INFINITY,
         };
-
-        if (!tableByName.has(tableName)) {
-            tableByName.set(tableName, table);
-        }
+        if (!tableByName.has(tableName)) tableByName.set(tableName, table);
         tableBySheetKey.set(sheetKey, table);
-    });
-
-    return {
-        sheetKeys,
-        tableByName,
-        tableBySheetKey,
-    };
+    }
+    return { sheetKeys, tableByName, tableBySheetKey };
 }
 
 export function getCellByHeader(table, row, headerName, fallback = '') {
     if (!table || !Array.isArray(row)) return fallback;
-    const headers = Array.isArray(table.headers) ? table.headers : [];
-    const index = headers.findIndex(header => normalizeText(header) === normalizeText(headerName));
+    const target = normalizeText(headerName);
+    const index = (Array.isArray(table.headers) ? table.headers : []).findIndex(h => normalizeText(h) === target);
     if (index < 0) return fallback;
     const value = row[index];
     return value === undefined || value === null ? fallback : value;
@@ -65,12 +40,7 @@ export function getCellByHeader(table, row, headerName, fallback = '') {
 
 export function splitSemicolonText(value) {
     const text = normalizeText(value);
-    if (!text) return [];
-    return text
-        .replace(/；/g, ';')
-        .split(';')
-        .map(part => normalizeText(part))
-        .filter(Boolean);
+    return text ? text.replace(/；/g, ';').split(';').map(normalizeText).filter(Boolean) : [];
 }
 
 export function resolveRowIdentity(table, row, headerName, fallbackPrefix, rowIndex) {
@@ -78,7 +48,6 @@ export function resolveRowIdentity(table, row, headerName, fallbackPrefix, rowIn
     return normalizeText(getCellByHeader(table, row, headerName, fallback)) || fallback;
 }
 
-export function mapTheaterRows(table, mapper) {
-    if (!table || !Array.isArray(table.rows)) return [];
-    return table.rows.map((row, rowIndex) => mapper(row, rowIndex)).filter(Boolean);
-}
+export const mapTheaterRows = (table, mapper) => (
+    table && Array.isArray(table.rows) ? table.rows.map((row, rowIndex) => mapper(row, rowIndex)).filter(Boolean) : []
+);

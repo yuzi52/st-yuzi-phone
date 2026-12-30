@@ -1,3 +1,4 @@
+import { asText } from '../../utils/value-coercion.js';
 import { t } from '../../i18n/index.js';
 import { normalizeQQV2OpenAIBaseUrl } from '../api-endpoint-policy.js';
 import { normalizeQQVoiceSpeechControls, normalizeQQVoiceVolume } from './speech-controls.js';
@@ -23,11 +24,6 @@ export class QQV2VoiceError extends Error {
         this.name = 'QQV2VoiceError';
         this.code = code;
     }
-}
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
 }
 
 function charLength(value) {

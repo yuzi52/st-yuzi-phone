@@ -7,17 +7,9 @@
  * 3. Real AI image generation / regeneration via `facade.intent.generateMessageImage`.
  */
 
+import { asObject, asText } from '../../utils/value-coercion.js';
 import { createVoicePlaybackController } from '../voice/playback.js';
 import { normalizeMessagingPlatform, resolveMessagingPlatformLabel } from '../platforms.js';
-
-function asText(value, maxLength = 0) {
-    const s = String(value ?? '').trim();
-    return maxLength > 0 ? s.slice(0, maxLength) : s;
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 const BENIGN_ABORT_CODES = new Set([
     'scope_inactive',

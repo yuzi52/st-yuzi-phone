@@ -5,6 +5,7 @@ import { normalizeInputShortcutsSettings } from '../input-shortcuts/config.js';
 import { normalizeFullscreenOverlaySettings } from '../fullscreen-overlay/settings.js';
 import { Logger } from '../error-handler.js';
 import { normalizeTableContentReplacementSettings } from '../table-content-replacement/config.js';
+import { normalizeReadingSources } from '../worldbook-reading/sources.js';
 import {
     normalizeImagePromptOutputFilterSettings,
 } from '../image-generation/prompt-output-filter.js';
@@ -183,6 +184,7 @@ export const defaultSettings = {
     phoneReadableTextScalePercent: 100,
     theaterProfiles: {},
     worldbookReadingSelection: {},
+    worldbookReadingSources: {},
     worldbookReadingBlockedKeywords: [...WORLDBOOK_READING_BLOCKED_KEYWORDS_DEFAULTS],
     imageGeneration: {
         enabled: IMAGE_GENERATION_DEFAULTS.enabled,
@@ -242,6 +244,7 @@ const validationRules = {
     appearanceFontLibrary: { type: 'object' },
     phoneReadableTextScalePercent: { min: 80, max: 160, type: 'number' },
     worldbookReadingSelection: { type: 'object' },
+    worldbookReadingSources: { type: 'object' },
     worldbookReadingBlockedKeywords: { type: 'array' },
     imageGeneration: { type: 'object' },
     tableContentReplacement: { type: 'object' },
@@ -801,6 +804,9 @@ export function validateSetting(key, value) {
             }
             if (key === 'worldbookReadingSelection') {
                 return createSettingsValidationResult(key, normalizeWorldbookReadingSelectionSettings(value));
+            }
+            if (key === 'worldbookReadingSources') {
+                return createSettingsValidationResult(key, normalizeReadingSources(value));
             }
             if (key === 'imageGeneration') {
                 return createSettingsValidationResult(key, normalizeImageGenerationSettings(value));

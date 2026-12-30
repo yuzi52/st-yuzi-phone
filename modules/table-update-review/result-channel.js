@@ -1,22 +1,12 @@
 import { cloneRawTableSnapshot } from './snapshot.js';
+import { copyReviewChanges } from './diff-engine.js';
 
 const subscribers = new Set();
-
-function cloneField(field = {}) {
-    return { ...field };
-}
-
-function cloneChange(change = {}) {
-    return {
-        ...change,
-        fields: Array.isArray(change.fields) ? change.fields.map(cloneField) : [],
-    };
-}
 
 function cloneTable(table = {}) {
     return {
         ...table,
-        changes: Array.isArray(table.changes) ? table.changes.map(cloneChange) : [],
+        changes: copyReviewChanges(table.changes),
     };
 }
 

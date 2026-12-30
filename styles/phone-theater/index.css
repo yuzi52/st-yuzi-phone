@@ -1,10 +1,7 @@
 /* Phone Theater scene style registry. Core must be imported before scene files. */
 @import url('./00-core.css');
-@import url('./square.css');
-@import url('./forum.css');
-@import url('./live.css');
+@import url('./empty.css');
 @import url('./calendar.css');
-@import url('./diary.css');
 @import url('./system-shop.css');
 
 @import url('./builtin/common.css');

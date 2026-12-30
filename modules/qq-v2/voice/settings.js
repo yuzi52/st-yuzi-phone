@@ -1,3 +1,4 @@
+import { asObject, asText } from '../../utils/value-coercion.js';
 import { t } from '../../i18n/index.js';
 import {
     QQ_VOICE_DEFAULT_BASE_URL,
@@ -21,15 +22,6 @@ export const QQ_VOICE_SETTINGS_DEFAULTS = Object.freeze({
     apiKeySaved: false,
     timeoutMs: QQ_VOICE_DEFAULT_TIMEOUT_MS,
 });
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function normalizeTimeout(value) {
     const number = Number(value);

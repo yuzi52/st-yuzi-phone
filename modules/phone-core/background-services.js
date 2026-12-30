@@ -36,19 +36,19 @@ export function applyTableContentReplacementArea(area = {}) {
 const defaultDeps = Object.freeze({
     clearQQSkinCache,
     startBottomVisualization, stopBottomVisualization, suspendBottomVisualization, resumeBottomVisualization,
-    startChronicle: () => startChronicleTodayRelationInjection(),
-    stopChronicle: () => stopChronicleTodayRelationInjection(),
-    startSmallCalendar: () => startSmallCalendarDerivedFieldsInjection(),
-    stopSmallCalendar: () => stopSmallCalendarDerivedFieldsInjection(),
-    startTableContentReplacement: () => tableContentReplacementService.start(),
-    stopTableContentReplacement: () => tableContentReplacementService.stop(),
-    startTableUpdateReview: () => startTableUpdateReviewService(),
-    stopTableUpdateReview: () => stopTableUpdateReviewService(),
-    startFullscreenOverlay: reason => startFullscreenOverlayRuntime(reason),
-    stopFullscreenOverlay: reason => stopFullscreenOverlayRuntime(reason),
-    suspendFullscreenOverlayForChatChange: chatId => suspendFullscreenOverlayForChatChange(chatId),
-    resumeFullscreenOverlayAfterChatChange: () => resumeFullscreenOverlayAfterChatChange(),
-    subscribeTableUpdate: (callback) => subscribeTableUpdate(callback),
+    startChronicle: startChronicleTodayRelationInjection,
+    stopChronicle: stopChronicleTodayRelationInjection,
+    startSmallCalendar: startSmallCalendarDerivedFieldsInjection,
+    stopSmallCalendar: stopSmallCalendarDerivedFieldsInjection,
+    startTableContentReplacement: tableContentReplacementService.start,
+    stopTableContentReplacement: tableContentReplacementService.stop,
+    startTableUpdateReview: startTableUpdateReviewService,
+    stopTableUpdateReview: stopTableUpdateReviewService,
+    startFullscreenOverlay: startFullscreenOverlayRuntime,
+    stopFullscreenOverlay: stopFullscreenOverlayRuntime,
+    suspendFullscreenOverlayForChatChange,
+    resumeFullscreenOverlayAfterChatChange,
+    subscribeTableUpdate,
     setTimeout: (...args) => globalThis.setTimeout(...args),
     clearTimeout: (...args) => globalThis.clearTimeout(...args),
     logger: Logger.withScope({ scope: 'phone-core/background-services', feature: 'background-services' }),
@@ -78,11 +78,14 @@ function logDebug(action, message, context = {}) {
     }
 }
 
-function callLifecycleDependency(callback, action) {
+function callLifecycleDependency(callback, action, context = {}) {
+    const failed = error => logWarning(action, '后台服务生命周期调用失败', context, error);
     try {
-        return callback() !== false;
+        const result = callback();
+        if (result && typeof result.then === 'function') void Promise.resolve(result).catch(failed);
+        return result !== false;
     } catch (error) {
-        logWarning(action, '后台派生服务生命周期调用失败', {}, error);
+        failed(error);
         return false;
     }
 }
@@ -96,61 +99,19 @@ function callSilentTableContentReplacementLifecycle(callback) {
     }
 }
 
-function callIsolatedFullscreenOverlayLifecycle(callback, action, context = {}) {
-    try {
-        const result = callback();
-        if (result && typeof result.then === 'function') {
-            void result.catch((error) => {
-                logWarning(action, '全屏浮层旁路生命周期调用失败', context, error);
-            });
-        }
-        return result !== false;
-    } catch (error) {
-        logWarning(action, '全屏浮层旁路生命周期调用失败', context, error);
-        return false;
-    }
-}
-
-function callIsolatedTableUpdateReviewLifecycle(callback, action, context = {}) {
-    try {
-        return callback() !== false;
-    } catch (error) {
-        logWarning(action, '表格更新审核后台生命周期调用失败', context, error);
-        return false;
-    }
-}
-
-function stopDerivedServices(reason) {
+function stopDerivedServices(reason, rollback = false) {
     runtime.running = false;
-    const smallStopped = callLifecycleDependency(deps.stopSmallCalendar, 'derived.stop.small-calendar');
-    const chronicleStopped = callLifecycleDependency(deps.stopChronicle, 'derived.stop.chronicle');
-    callSilentTableContentReplacementLifecycle(
-        deps.stopTableContentReplacement,
-    );
+    const action = rollback ? 'derived.rollback.' + reason : 'derived.stop';
+    const smallStopped = callLifecycleDependency(deps.stopSmallCalendar, action + '.small-calendar');
+    const chronicleStopped = callLifecycleDependency(deps.stopChronicle, action + '.chronicle');
+    callSilentTableContentReplacementLifecycle(deps.stopTableContentReplacement);
 
-    logDebug('derived.stop', '后台派生服务已停止', {
-        reason,
-        smallStopped,
-        chronicleStopped,
-        generation: runtime.generation,
-    });
-}
-
-function rollbackDerivedServices(reason) {
-    runtime.running = false;
-    return {
-        smallRolledBack: callLifecycleDependency(
-            deps.stopSmallCalendar,
-            `derived.rollback.${reason}.small-calendar`,
-        ),
-        chronicleRolledBack: callLifecycleDependency(
-            deps.stopChronicle,
-            `derived.rollback.${reason}.chronicle`,
-        ),
-        tableContentReplacementRolledBack: callSilentTableContentReplacementLifecycle(
-            deps.stopTableContentReplacement,
-        ),
-    };
+    if (!rollback) {
+        logDebug('derived.stop', '后台派生服务已停止', {
+            reason, smallStopped, chronicleStopped, generation: runtime.generation,
+        });
+    }
+    return { smallRolledBack: smallStopped, chronicleRolledBack: chronicleStopped };
 }
 
 function startDerivedServices(generation, reason) {
@@ -160,21 +121,19 @@ function startDerivedServices(generation, reason) {
 
     const chronicleStarted = callLifecycleDependency(deps.startChronicle, 'derived.start.chronicle');
     if (!runtime.enabled || generation !== runtime.generation) {
-        rollbackDerivedServices('stale-after-chronicle');
+        stopDerivedServices('stale-after-chronicle', true);
         return false;
     }
 
     const smallStarted = callLifecycleDependency(deps.startSmallCalendar, 'derived.start.small-calendar');
     if (!runtime.enabled || generation !== runtime.generation) {
-        rollbackDerivedServices('stale-after-small-calendar');
+        stopDerivedServices('stale-after-small-calendar', true);
         return false;
     }
 
     // 词汇替换是低优先级、故障隔离的旁路服务；它的启动失败不能让既有派生服务回滚。
-    callSilentTableContentReplacementLifecycle(
-        deps.startTableContentReplacement,
-    );
-    callIsolatedFullscreenOverlayLifecycle(
+    callSilentTableContentReplacementLifecycle(deps.startTableContentReplacement);
+    callLifecycleDependency(
         () => deps.startFullscreenOverlay(reason),
         'fullscreen-overlay.start',
         { reason, generation },
@@ -182,7 +141,7 @@ function startDerivedServices(generation, reason) {
 
     runtime.running = chronicleStarted && smallStarted;
     if (!runtime.running) {
-        const { smallRolledBack, chronicleRolledBack } = rollbackDerivedServices('partial');
+        const { smallRolledBack, chronicleRolledBack } = stopDerivedServices('partial', true);
         logWarning('derived.start.partial', '后台派生服务未能全部启动', {
             reason,
             generation,
@@ -254,7 +213,7 @@ function completePendingBarrier(pending, reason) {
     clearBarrierResources(pending, reason);
     const started = startDerivedServices(pending.generation, reason);
     callLifecycleDependency(deps.resumeBottomVisualization, 'bottom-visualization.resume');
-    callIsolatedFullscreenOverlayLifecycle(
+    callLifecycleDependency(
         () => deps.resumeFullscreenOverlayAfterChatChange(),
         'fullscreen-overlay.chat-change.resume',
         {
@@ -307,13 +266,13 @@ export function startPhoneBackgroundServices(reason = 'enabled') {
     startTableImageSession();
     runtime.enabled = true;
     callLifecycleDependency(deps.startBottomVisualization, 'bottom-visualization.start');
-    callIsolatedTableUpdateReviewLifecycle(
+    callLifecycleDependency(
         deps.startTableUpdateReview,
         'table-update-review.start',
         { reason, generation: runtime.generation },
     );
     if (runtime.running && !runtime.pendingBarrier) {
-        callIsolatedFullscreenOverlayLifecycle(
+        callLifecycleDependency(
             () => deps.startFullscreenOverlay(reason),
             'fullscreen-overlay.start.idempotent',
             { reason, generation: runtime.generation },
@@ -334,13 +293,13 @@ export function stopPhoneBackgroundServices(reason = 'disabled') {
     runtime.generation += 1;
     cancelPendingBarrier(reason);
     stopDerivedServices(reason);
-    callIsolatedFullscreenOverlayLifecycle(
+    callLifecycleDependency(
         () => deps.stopFullscreenOverlay(reason),
         'fullscreen-overlay.stop',
         { reason, generation: runtime.generation },
     );
     callLifecycleDependency(deps.clearQQSkinCache, 'qq-skin.clear');
-    callIsolatedTableUpdateReviewLifecycle(
+    callLifecycleDependency(
         deps.stopTableUpdateReview,
         'table-update-review.stop',
         { reason, generation: runtime.generation },
@@ -356,7 +315,7 @@ export function handlePhoneBackgroundChatChanged(chatId = null) {
     runtime.generation += 1;
     const generation = runtime.generation;
     cancelPendingBarrier('chat-change-replace');
-    callIsolatedFullscreenOverlayLifecycle(
+    callLifecycleDependency(
         () => deps.suspendFullscreenOverlayForChatChange(chatId),
         'fullscreen-overlay.chat-change.suspend',
         { chatId, generation },

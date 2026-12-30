@@ -65,7 +65,10 @@
     text-align: left;
 }
 
-.phone-ios-row + .phone-ios-row::before {
+.phone-ios-row + .phone-ios-row::before,
+.phone-ios-row + .phone-ios-details::before,
+.phone-ios-details + .phone-ios-details::before,
+.phone-ios-details > .phone-ios-row::before {
     content: "";
     position: absolute;
     top: 0;
@@ -652,18 +655,6 @@ textarea.phone-ios-field {
     position: relative;
 }
 
-.phone-ios-row + .phone-ios-details::before,
-.phone-ios-details + .phone-ios-details::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: var(--yuzi-settings-row-padding-inline);
-    right: 0;
-    height: var(--yuzi-settings-row-divider-width);
-    background: var(--yuzi-settings-group-separator);
-    pointer-events: none;
-}
-
 .phone-ios-details > summary {
     list-style: none;
 }
@@ -679,17 +670,6 @@ textarea.phone-ios-field {
 
 .phone-ios-details[open] > summary .phone-ios-row-chevron {
     transform: rotate(90deg);
-}
-
-.phone-ios-details > .phone-ios-row::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: var(--yuzi-settings-row-padding-inline);
-    right: 0;
-    height: var(--yuzi-settings-row-divider-width);
-    background: var(--yuzi-settings-group-separator);
-    pointer-events: none;
 }
 
 .phone-ios-row-field-label {

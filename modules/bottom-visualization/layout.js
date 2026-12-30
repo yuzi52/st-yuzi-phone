@@ -11,7 +11,7 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
     const anchor = document.createElement('div');
     anchor.className = 'yuzi-bottom-anchor';
     scope.registerCleanup(() => { dock.remove(); anchor.remove(); });
-    let config, pending = false, flow = null, releaseScroll = null, observedMessage = null;
+    let config, measureFrame = null, flow = null, releaseScroll = null, observedMessage = null;
     const set = (node, property, value) => { if (node.style[property] !== value) node.style[property] = value; };
     const data = (node, key, value) => { if (node.dataset[key] !== value) node.dataset[key] = value; };
     const box = (node, x, y, w, h) => {
@@ -43,11 +43,13 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         set(panel, 'clipPath', `inset(${Math.max(0, flow.min - y)}px 0 ${Math.max(0, y + flow.height - flow.max)}px 0)`);
     }
     function measure() {
-        pending = false;
         if (!config || scope.isDisposed()) return;
         const layoutConfig = resolveLayoutConfig(config);
         const chat = document.querySelector('#chat');
+        const previousScrollChat = flow?.chat;
+        flow = null;
         if (!chat) {
+            releaseScroll?.(); releaseScroll = null;
             anchor.remove();
             root.hidden = true; dock.hidden = true; edgeBackground.hidden = true;
             return;
@@ -89,7 +91,6 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         const horizontal = content.dataset.review !== 'true' && content.dataset.beautified !== 'true' && layoutConfig.layout === 'horizontal';
         content.classList.toggle('is-horizontal', horizontal);
         content.classList.toggle('is-vertical', !horizontal);
-        releaseScroll?.(); releaseScroll = null; flow = null;
         set(panel, 'transform', ''); set(panel, 'clipPath', '');
         if (edge) {
             set(anchor, 'height', '0px');
@@ -123,10 +124,13 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
                 box(panel, area === 'viewport' ? 0 : rect.left, y, area === 'viewport' ? width : rect.width, height);
                 if (isFlow) {
                     flow = { chat, scrollTop: chat.scrollTop, y, height, min, max: base };
-                    releaseScroll = scope.addEventListener(chat, 'scroll', followScroll, { passive: true });
                     followScroll();
                 }
             }
+        }
+        if (flow?.chat !== previousScrollChat) {
+            releaseScroll?.();
+            releaseScroll = flow ? scope.addEventListener(flow.chat, 'scroll', followScroll, { passive: true }) : null;
         }
         // 流式回复增高最后一条消息也会移动导航；不观察整个消息树的每次文本变更。
         const message = anchor.previousElementSibling;
@@ -138,7 +142,10 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         // 换区后文字可能重新折行，只调整现有编辑框，不重建卡片。
         if (regionChanged) resizeEditFields();
     }
-    function schedule() { if (!pending) { pending = true; scope.requestAnimationFrame(measure); } }
+    function schedule() {
+        if (measureFrame !== null) return;
+        measureFrame = scope.requestAnimationFrame(() => { measureFrame = null; measure(); });
+    }
     scope.addEventListener(window, 'resize', schedule);
     if (window.visualViewport) {
         scope.addEventListener(window.visualViewport, 'resize', schedule);
@@ -185,5 +192,12 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         event.preventDefault();
         savePhoneSetting('bottomVisualization', { ...config, height: config.height + (event.key === 'ArrowUp' ? 5 : -5) });
     });
-    return { update(value) { config = value; measure(); } };
+    return {
+        update(value) {
+            config = value;
+            scope.cancelAnimationFrame(measureFrame);
+            measureFrame = null;
+            measure();
+        },
+    };
 }

@@ -628,6 +628,49 @@ async function testGenerationIsolation(mod, kind) {
     h.reset();
 }
 
+async function testQueuedWriteInvalidation(mod, kind) {
+    const { enqueueTableMutation, getPendingTableMutationCount } = await import('../modules/phone-core/data-api/mutation-queue.js');
+    const { executeSqlMutationViaApi } = await import('../modules/phone-core/data-api/sql-repository.js');
+    const previous = global.window;
+    for (const reason of ['normal', 'stop', 'switch', 'fill', 'fill-ended']) {
+        const writes = [];
+        const api = name => ({ executeSqlMutation(...args) {
+            writes.push([name, args.length, args[2]]);
+            return { changes: 1, errors: [] };
+        } });
+        global.window = { AutoCardUpdaterAPI: api('A') };
+        const h = createHarness(mod, kind);
+        const gate = deferred();
+        const blocked = enqueueTableMutation('hold', () => gate.promise);
+        try {
+            h.setMutation(executeSqlMutationViaApi);
+            h.setQuery(async () => okSignature({ pending: writes.length ? 0 : 1 }));
+            h.start();
+            await h.clock.tick(600);
+            assert.strictEqual(getPendingTableMutationCount(), 2);
+            if (reason === 'stop' || reason === 'switch') h.stop();
+            if (reason === 'switch') global.window.AutoCardUpdaterAPI = api('B');
+            if (reason.startsWith('fill')) h.notifyFillStart();
+            if (reason === 'fill-ended') h.notifyUpdate();
+            gate.resolve();
+            await blocked;
+            await flush();
+            assert.deepStrictEqual(writes, reason === 'normal' ? [['A', 3, {}]] : [], kind + ': ' + reason);
+            if (reason.startsWith('fill')) {
+                assert.strictEqual(h.getState().mutationAttempts, 0, '未发出的写入不消耗预算');
+                if (reason === 'fill') h.notifyUpdate();
+                await h.clock.tick(600);
+                assert.deepStrictEqual(writes, [['A', 3, {}]], '填表后重新读取并写入一次');
+            }
+        } finally {
+            gate.resolve();
+            h.reset();
+            if (previous === undefined) delete global.window;
+            else global.window = previous;
+        }
+    }
+}
+
 async function main() {
     const root = path.resolve(__dirname, '..');
     const small = await import(`${pathToFileURL(path.join(root, 'modules/phone-core/derived-fields/small-calendar-derived-fields.js')).href}?behavior=${Date.now()}`);
@@ -650,6 +693,7 @@ async function main() {
         await testThrownMutationUsesFiniteRetryBudget(mod, kind);
         await testLateFailureAllowsOneRetry(mod, kind);
         await testGenerationIsolation(mod, kind);
+        await testQueuedWriteInvalidation(mod, kind);
     }
 
     const a = createHarness(small, 'small');

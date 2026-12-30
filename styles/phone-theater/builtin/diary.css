@@ -95,23 +95,10 @@
   --yuzi-phone-theater-avatar:#000;
   color-scheme: dark;
 }
-.yuzi-theater-diary,
-.yuzi-theater-diary * {
-  box-sizing: border-box;
-}
-.yuzi-theater-diary button {
-  font: inherit;
-}
 .yuzi-theater-diary svg {
-  display: block;
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentColor;
   stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
 }
 .yuzi-theater-diary-content {
   min-height: 0;

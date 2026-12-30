@@ -1,3 +1,5 @@
+import { asText } from '../../utils/value-coercion.js';
+
 const AI_MESSAGE_TYPES = new Set(['text', 'voice', 'image', 'video', 'sticker', 'transfer']);
 const ACTION_NAMES = new Set(['message', 'read', 'none', 'create-private', 'create-group', 'group', 'transfer']);
 const GROUP_ACTIONS = new Set([
@@ -11,11 +13,6 @@ const MUTE_DURATION_ALIASES = Object.freeze({
     '1天': '1 天',
     '7天': '7 天',
 });
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function requireText(value, label, maxLength = 0) {
     const text = asText(value, maxLength);

@@ -1,11 +1,13 @@
 /* ===== API提示词配置页面样式 ===== */
 
-.phone-settings-field-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 0;
-    gap: 12px;
+.phone-settings-select,
+.phone-settings-textarea {
+    border: 1px solid var(--yuzi-phone-border-strong, rgba(255, 255, 255, 0.2));
+    border-radius: var(--yuzi-phone-radius-md, 8px);
+    background: var(--yuzi-phone-bg-input, rgba(255, 255, 255, 0.08));
+    color: var(--yuzi-phone-color-text-primary, #fff);
+    outline: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
 }
 
 .phone-settings-select {
@@ -13,21 +15,20 @@
     max-width: 180px;
     padding: 8px 12px;
     font-size: 13px;
-    border: 1px solid var(--yuzi-phone-border-strong, rgba(255, 255, 255, 0.2));
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    background: var(--yuzi-phone-bg-input, rgba(255, 255, 255, 0.08));
-    color: var(--yuzi-phone-color-text-primary, #fff);
     cursor: pointer;
-    outline: none;
-    transition: all 0.15s ease;
+}
+
+.phone-settings-select:hover,
+.phone-settings-textarea:hover {
+    border-color: var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.3));
 }
 
 .phone-settings-select:hover {
-    border-color: var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.3));
     background: var(--yuzi-phone-bg-input-hover, rgba(255, 255, 255, 0.12));
 }
 
-.phone-settings-select:focus {
+.phone-settings-select:focus,
+.phone-settings-textarea:focus {
     border-color: var(--yuzi-phone-border-accent-strong, rgba(100, 180, 255, 0.6));
 }
 
@@ -41,20 +42,6 @@
     color: var(--yuzi-phone-color-text-primary, #fff);
 }
 
-.phone-prompt-preview {
-    margin-top: 12px;
-    padding: 12px;
-    background: var(--yuzi-phone-bg-overlay-soft, rgba(0, 0, 0, 0.2));
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    border: 1px solid var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.1));
-}
-
-.phone-prompt-preview-label {
-    font-size: 12px;
-    color: var(--yuzi-phone-color-text-muted, rgba(255, 255, 255, 0.6));
-    margin-bottom: 8px;
-}
-
 .phone-prompt-preview-content {
     font-size: 13px;
     color: var(--yuzi-phone-color-text-secondary, rgba(255, 255, 255, 0.85));
@@ -65,68 +52,15 @@
     overflow: hidden;
 }
 
-.phone-settings-action-row {
-    display: flex;
-    gap: 10px;
-    margin-top: 12px;
-    flex-wrap: wrap;
-}
-
-.phone-settings-action-row .phone-settings-btn {
-    flex: 1;
-    min-width: 80px;
-}
-
-.phone-settings-input-full {
-    width: 100%;
-    padding: 10px 12px;
-    font-size: 14px;
-    border: 1px solid var(--yuzi-phone-border-strong, rgba(255, 255, 255, 0.2));
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    background: var(--yuzi-phone-bg-input, rgba(255, 255, 255, 0.08));
-    color: var(--yuzi-phone-color-text-primary, #fff);
-    outline: none;
-    transition: all 0.15s ease;
-    box-sizing: border-box;
-}
-
-.phone-settings-input-full:hover {
-    border-color: var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.3));
-}
-
-.phone-settings-input-full:focus {
-    border-color: var(--yuzi-phone-border-accent-strong, rgba(100, 180, 255, 0.6));
-}
-
-.phone-settings-input-full:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-    background: var(--yuzi-phone-bg-input-disabled, rgba(255, 255, 255, 0.04));
-}
-
 .phone-settings-textarea {
     width: 100%;
     min-height: 150px;
     padding: 12px;
     font-size: 13px;
     line-height: 1.5;
-    border: 1px solid var(--yuzi-phone-border-strong, rgba(255, 255, 255, 0.2));
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    background: var(--yuzi-phone-bg-input, rgba(255, 255, 255, 0.08));
-    color: var(--yuzi-phone-color-text-primary, #fff);
-    outline: none;
     resize: vertical;
-    transition: all 0.15s ease;
     box-sizing: border-box;
     font-family: inherit;
-}
-
-.phone-settings-textarea:hover {
-    border-color: var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.3));
-}
-
-.phone-settings-textarea:focus {
-    border-color: var(--yuzi-phone-border-accent-strong, rgba(100, 180, 255, 0.6));
 }
 
 .phone-settings-textarea::placeholder {
@@ -146,45 +80,9 @@
 
 /* ===== QQ API 预设 ===== */
 
-.phone-api-preset-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    margin-bottom: 12px;
-}
-
 .phone-api-preset-select {
     width: 100%;
     max-width: none;
-}
-
-.phone-api-preset-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-
-.phone-api-preset-field {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.phone-api-preset-field > span {
-    font-size: 12px;
-    color: var(--yuzi-settings-text-secondary, #7A7772);
-}
-
-.phone-api-preset-field-wide {
-    grid-column: 1 / -1;
-}
-
-.phone-api-preset-hint {
-    display: block;
-    color: var(--yuzi-settings-text-faint, #9A9790);
-    font-size: 11px;
-    line-height: 1.5;
 }
 
 .phone-api-preset-actions .phone-settings-btn {
@@ -195,60 +93,10 @@
    AI 指令预设页面样式
    ======================================== */
 
-.phone-ai-preset-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-}
-
-.phone-ai-preset-media-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-}
-
-.phone-ai-preset-toolbar-main {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.phone-ai-preset-select {
-    max-width: none;
-}
-
-.phone-ai-preset-name-field {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.phone-ai-preset-action-row .phone-settings-btn {
-    min-width: 96px;
-}
-
-.phone-ai-preset-management-actions {
-    align-items: stretch;
-}
-
-.phone-ai-preset-save-actions {
-    margin-bottom: 2px;
-}
-
 .phone-ai-preset-segment-stack {
     display: flex;
     flex-direction: column;
     gap: 12px;
-}
-
-.phone-ai-preset-add-row {
-    display: flex;
-    justify-content: center;
-    margin: 4px 0 12px;
-}
-
-.phone-ai-preset-add-row.is-bottom {
-    margin: 12px 0 0;
 }
 
 .phone-ai-preset-segment-card {
@@ -319,13 +167,6 @@
     flex-wrap: wrap;
 }
 
-.phone-ai-preset-segment-toolbar-main {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex: 1 1 240px;
-}
-
 .phone-ai-preset-segment-toolbar-actions {
     display: flex;
     gap: 8px;
@@ -345,159 +186,13 @@
     font-weight: 700;
 }
 
-.phone-ai-preset-segment-name-input {
-    flex: 1 1 auto;
-}
-
-.phone-ai-preset-segment-config {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-}
-
-.phone-ai-preset-segment-field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.phone-ai-preset-segment-field > span {
-    font-size: 12px;
-    color: var(--yuzi-settings-text-secondary, #7A7772);
-}
-
-.phone-ai-preset-segment-content-input {
-    min-height: 132px;
-}
-
-.phone-ai-preset-placeholder-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 14px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.phone-ai-preset-placeholder-list li {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    min-width: 0;
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--yuzi-settings-text-secondary, #7A7772);
-}
-
-.phone-ai-preset-placeholder-list code {
-    max-width: 100%;
-    padding: 2px 5px;
-    border-radius: 3px;
-    color: var(--yuzi-settings-accent-strong, #4B6648);
-    background: var(--yuzi-settings-accent-soft, rgba(91, 122, 106, 0.1));
-    overflow-wrap: anywhere;
-}
-
 @media screen and (max-width: 720px) {
-    .phone-api-preset-grid {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .phone-api-preset-field-wide {
-        grid-column: auto;
-    }
-
-    .phone-ai-preset-segment-config {
-        grid-template-columns: 1fr;
-    }
-
-    .phone-ai-preset-segment-toolbar-main,
     .phone-ai-preset-segment-toolbar-actions {
         width: 100%;
     }
-
-    .phone-ai-preset-placeholder-list {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
-/* ========================================
-   世界书条目列表样式
-   ======================================== */
-
-/* 世界书条目列表容器 */
-.phone-worldbook-entries {
-    max-height: 300px;
-    overflow-y: auto;
-    border: 1px solid var(--yuzi-phone-border-default, rgba(255, 255, 255, 0.1));
-    border-radius: var(--yuzi-phone-radius-md, 8px);
-    padding: 8px;
-    margin: 8px 0;
-    background: var(--yuzi-phone-bg-overlay-soft, rgba(0, 0, 0, 0.2));
-}
-
-/* 单个条目 */
-.phone-worldbook-entry {
-    padding: 8px 12px;
-    border-radius: var(--yuzi-phone-radius-sm, 6px);
-    margin-bottom: 4px;
-    background: var(--yuzi-phone-bg-surface-alt, rgba(255, 255, 255, 0.05));
-    transition: background 0.2s;
-}
-
-.phone-worldbook-entry:last-child {
-    margin-bottom: 0;
-}
-
-.phone-worldbook-entry:hover {
-    background: var(--yuzi-phone-bg-surface-hover, rgba(255, 255, 255, 0.1));
-}
-
-/* 禁用条目 - 灰显 */
-.phone-worldbook-entry.is-disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.phone-worldbook-entry.is-disabled:hover {
-    background: var(--yuzi-phone-bg-surface-alt, rgba(255, 255, 255, 0.05));
-}
-
-/* 条目标签 */
-.phone-worldbook-entry-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    user-select: none;
-}
-
-.phone-worldbook-entry.is-disabled .phone-worldbook-entry-label {
-    cursor: not-allowed;
-}
-
-/* 条目名称 - 只显示名称 */
-.phone-worldbook-entry-name {
-    flex: 1;
-    font-size: 14px;
-    color: var(--yuzi-phone-color-text-secondary, rgba(255, 255, 255, 0.9));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.phone-worldbook-entry-meta {
-    flex-shrink: 0;
-    max-width: 42%;
-    font-size: 11px;
-    color: var(--yuzi-phone-color-text-muted, rgba(255, 255, 255, 0.55));
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* 复选框样式 */
+/* 世界书读取状态 */
 .phone-worldbook-entry-checkbox {
     flex-shrink: 0;
     width: 16px;
@@ -509,15 +204,6 @@
     cursor: not-allowed;
 }
 
-/* 状态信息 */
-.phone-worldbook-status {
-    text-align: center;
-    padding: 8px;
-    color: var(--yuzi-phone-color-text-muted, rgba(255, 255, 255, 0.6));
-    font-size: 12px;
-}
-
-/* 加载状态 */
 .phone-worldbook-loading {
     text-align: center;
     padding: 20px;

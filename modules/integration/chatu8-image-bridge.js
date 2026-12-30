@@ -27,6 +27,7 @@ export function createChatu8ImageBridge(options = {}) {
         if (!request) return false;
 
         pending.delete(requestId);
+        request.signal?.removeEventListener('abort', request.cancel);
         if (request.timeoutId !== null) {
             clearTimeoutImpl(request.timeoutId);
         }
@@ -98,8 +99,29 @@ export function createChatu8ImageBridge(options = {}) {
         await listenerPromise;
     }
 
+    function stoppedResult(requestId, signal) {
+        if (disposed) return { ok: false, status: 'disposed', requestId, error: { code: 'bridge-disposed' } };
+        if (signal?.aborted) return { ok: false, status: 'cancelled', requestId, error: { code: 'generation-cancelled' } };
+        return null;
+    }
+
+    async function emitRequest(payload) {
+        try {
+            await triggerEvent(REQUEST_EVENT, payload);
+        } catch (error) {
+            settleRequest(payload.id, {
+                ok: false,
+                status: 'failed',
+                requestId: payload.id,
+                error: { code: 'request-event-failed' },
+            });
+            logger.warn('Failed to emit image generation request.', error);
+        }
+    }
+
     async function requestImage(input = {}, requestOptions = {}) {
         const requestId = String(input.id ?? '').trim();
+        const signal = requestOptions.signal;
         if (!requestId) {
             return {
                 ok: false,
@@ -117,14 +139,8 @@ export function createChatu8ImageBridge(options = {}) {
             };
         }
 
-        if (disposed) {
-            return {
-                ok: false,
-                status: 'disposed',
-                requestId,
-                error: { code: 'bridge-disposed' },
-            };
-        }
+        let stopped = stoppedResult(requestId, signal);
+        if (stopped) return stopped;
 
         try {
             await ensureResponseListener();
@@ -138,14 +154,8 @@ export function createChatu8ImageBridge(options = {}) {
             };
         }
 
-        if (disposed) {
-            return {
-                ok: false,
-                status: 'disposed',
-                requestId,
-                error: { code: 'bridge-disposed' },
-            };
-        }
+        stopped = stoppedResult(requestId, signal);
+        if (stopped) return stopped;
         if (pending.has(requestId)) {
             return {
                 ok: false,
@@ -169,10 +179,9 @@ export function createChatu8ImageBridge(options = {}) {
                 });
             }, timeoutMs);
 
-            pending.set(requestId, {
-                resolve,
-                timeoutId,
-            });
+            const cancel = () => settleRequest(requestId, stoppedResult(requestId, signal));
+            pending.set(requestId, { resolve, timeoutId, signal, cancel });
+            signal?.addEventListener('abort', cancel, { once: true });
         });
 
         const payload = {
@@ -189,18 +198,7 @@ export function createChatu8ImageBridge(options = {}) {
             payload.change = input.change;
         }
 
-        try {
-            await triggerEvent(REQUEST_EVENT, payload);
-        } catch (error) {
-            settleRequest(requestId, {
-                ok: false,
-                status: 'failed',
-                requestId,
-                error: { code: 'request-event-failed' },
-            });
-            logger.warn('Failed to emit image generation request.', error);
-        }
-
+        void emitRequest(payload);
         return resultPromise;
     }
 
@@ -213,18 +211,9 @@ export function createChatu8ImageBridge(options = {}) {
             unsubscribe = null;
         }
 
-        for (const [requestId, request] of pending.entries()) {
-            if (request.timeoutId !== null) {
-                clearTimeoutImpl(request.timeoutId);
-            }
-            request.resolve({
-                ok: false,
-                status: 'disposed',
-                requestId,
-                error: { code: 'bridge-disposed' },
-            });
+        for (const request of pending.values()) {
+            request.cancel();
         }
-        pending.clear();
     }
 
     return Object.freeze({

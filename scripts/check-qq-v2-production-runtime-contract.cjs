@@ -503,6 +503,9 @@ async function testProductionRuntimeIgnoresIneligibleAndDuplicateReceivedMessage
     await appendAndReceive({ messageId: 1, role: 'assistant', content: '系统消息', isSystem: true });
     await appendAndReceive({ messageId: 2, role: 'assistant', content: '隐藏消息', isHidden: true });
     await appendAndReceive({ messageId: 3, role: 'assistant', content: '失败消息', isSuccessful: false });
+    await appendAndReceive({ messageId: 20, role: 'assistant', content: '系统消息', is_system: true });
+    await appendAndReceive({ messageId: 21, role: 'assistant', content: '隐藏消息', is_hidden: true });
+    await appendAndReceive({ messageId: 22, role: 'assistant', content: '失败消息', is_successful: false });
     await runtime.handleMessageReceived(404, 'normal');
     await appendAndReceive({ messageId: 4, role: 'assistant', content: '第一条有效消息' });
     await runtime.handleMessageReceived(4, 'normal');
@@ -511,6 +514,9 @@ async function testProductionRuntimeIgnoresIneligibleAndDuplicateReceivedMessage
 
     await appendAndReceive({ messageId: 5, role: 'assistant', content: '第二条有效消息' });
     assert.equal(scheduled.length, 1, '只有第二条有效正文 AI 消息才应达到 2 轮并触发');
+    const { buildQQV2StoryContext } = await importModule('modules/qq-v2/prompt/materializer.js');
+    assert.equal(buildQQV2StoryContext(storyMessages, 10), '第一条有效消息\n\n第二条有效消息',
+        '主动计数和请求正文应排除同一批系统、隐藏和失败消息');
     runtime.destroy();
 }
 

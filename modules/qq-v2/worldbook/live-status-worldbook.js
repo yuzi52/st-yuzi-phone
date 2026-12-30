@@ -15,6 +15,7 @@
  *    Group chats never trigger "已读未回" unless someone explicitly `@user` / `@all`.
  */
 
+import { asText } from '../../utils/value-coercion.js';
 import {
     KAKAOTALK_PLATFORM_ID,
     LINE_PLATFORM_ID,
@@ -29,11 +30,6 @@ const MAX_OVERVIEW_STATUS_ROWS = 3;
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
 export const UNREAD_DIVIDER_LINE = '--- 以上消息主角已读；以下为尚未查看的新消息（主角尚不知晓内容） ---';
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function parseClockTimestampMs(storyTime) {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(asText(storyTime, 64));

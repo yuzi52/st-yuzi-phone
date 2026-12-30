@@ -38,7 +38,7 @@ export function mountBuiltinTheater(container, options, deps = {}) {
     if(!services.has(scene.id)) services.set(scene.id,createBuiltinTheaterImageService({sceneId:scene.id}));
     const imageController=createBuiltinImageController({
         root,sceneId:scene.id,signal,service:deps.imageService || services.get(scene.id),getSettings,getChatScope,isCurrent:active,
-        getSnapshot:()=>buildBuiltinTheaterSnapshot(getRawData(),sheetKey,scene.id),
+        getLatestSnapshot: () => buildBuiltinTheaterSnapshot(getRawData(), sheetKey, scene.id),
         notify:message=>{if(active()) showToast(root,message,true,toastRuntime);},
         showImage:(imagePath,description)=>{ const close=showImageViewerDialog({imagePath,altText:description,frameless:true}); if(close)cleanups.push(close); },
     });
@@ -47,7 +47,7 @@ export function mountBuiltinTheater(container, options, deps = {}) {
     const context={root,signal,theme,...assets,isCurrent:active,readOnly:!!options.readOnly,userName:getFreshSillyTavernContext()?.name1 || '我',
         getState:()=>({...snapshot,canPrevious:!navigation.previous?.disabled && !!navigation.previous?.target,canNext:!navigation.next?.disabled && !!navigation.next?.target}),
         subscribe:listener=>{listeners.add(listener);return()=>listeners.delete(listener);},
-        mountImages:()=>imageController.mount(),
+        mountImages: () => imageController.mount(snapshot),
         isVisible:options.isVisible || (()=>getPhoneCoreState().isPhoneActive !== false),
         subscribeActivity:options.subscribeActivity || subscribePhoneActivity,
         notify:message=>{if(active())showToast(root,message,true,toastRuntime);},
@@ -80,7 +80,7 @@ export function mountBuiltinTheater(container, options, deps = {}) {
             navigation=buildTableNavigationControlState(raw,sheetKey);
             listeners.forEach(listener=>listener(context.getState()));
         }));
-        requestAnimationFrame(()=>{if(active()){syncAppearance();imageController.mount();}});
+        requestAnimationFrame(() => syncAppearance());
     } catch(error) {dispose();throw error;}
     return dispose;
 }

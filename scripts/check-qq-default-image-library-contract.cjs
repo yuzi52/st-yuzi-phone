@@ -57,7 +57,11 @@ async function testCatalogAndOneTimeAtomicInstallation() {
     });
     let fetches = 0;
     const installer = createQQDefaultImageLibraryInstaller({
-        stateStore: store,
+        stateStore: {
+            ...store,
+            read: () => assert.fail('检查安装标记不应复制所有聊天记录'),
+            readSlice: selector => store.readSlice(selector),
+        },
         async fetchImpl(url) {
             fetches += 1;
             return imageResponse(url);

@@ -44,6 +44,31 @@ async function main() {
         '表存在性预检查必须返回已加载快照中的列别名',
     );
 
+    let snapshotReads = 0;
+    let ddlReads = 0;
+    let otherReads = 0;
+    const source = snapshot.sheet_summary.sourceData;
+    const ddl = source.ddl;
+    Object.defineProperty(source, 'ddl', { get() { ddlReads++; return ddl; } });
+    source.tableAliases = [' Archive ', 'CHRONICLE'];
+    const api = global.window.parent.AutoCardUpdaterAPI;
+    api.exportTableAsJson = () => {
+        snapshotReads++;
+        const other = { name: 'archive', content: [['other']], get ddl() { otherReads++; return ''; } };
+        return { ...snapshot, sheet_other: other };
+    };
+    const round = {};
+    assert.deepStrictEqual(repository.getTableAvailabilityViaApi('chronicle', round), availability);
+    assert.equal(otherReads, 0, '首表命中时无需解析后面的表');
+    for (const name of ['missing', 'archive', 'sheet_summary', '纪要表']) {
+        const result = repository.getTableAvailabilityViaApi(name, round);
+        assert.deepStrictEqual(result, name === 'missing' ? { status: 'absent' } : availability);
+    }
+    assert.equal(snapshotReads, 1);
+    assert.equal(ddlReads, 1, '同轮查找多个别名只解析一次建表声明，重名按快照顺序取首个');
+    api.exportTableAsJson = () => ({});
+    assert.deepStrictEqual(repository.getTableAvailabilityViaApi('archive', {}), { status: 'absent' });
+
     const columnAliases = {
         row_id: ['row_id', '行号'],
         time_span: ['time_span', '时间跨度'],

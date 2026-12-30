@@ -1,3 +1,4 @@
+import { asObject } from '../../utils/value-coercion.js';
 import { t } from '../../i18n/index.js';
 const IMAGE_LIBRARY_KEY = 'imageLibraryAssets';
 const STICKERS_KEY = 'qq-v2.resources.stickers';
@@ -26,10 +27,6 @@ export const QQ_DEFAULT_IMAGE_LIBRARY = Object.freeze({
         { id: 'builtin-sticker-playful', description: '不正经', file: '2171b847-007f-4298-8665-7847c86a5071.jpg' },
     ].map((entry) => ({ ...entry, url: `${CDN_ROOT}/${entry.file}` }))),
 });
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function isInstalled(state) {
     return Number(state.sharedResources?.[INSTALLATION_KEY]?.version) === INSTALLATION_VERSION;
@@ -112,7 +109,10 @@ export function createQQDefaultImageLibraryInstaller(options = {}) {
     let pending = null;
 
     const install = async () => {
-        if (isInstalled(await stateStore.read())) return { installed: false };
+        const alreadyInstalled = typeof stateStore.readSlice === 'function'
+            ? await stateStore.readSlice(isInstalled)
+            : isInstalled(await stateStore.read());
+        if (alreadyInstalled) return { installed: false };
         if (typeof fetchImpl !== 'function') throw new Error(t("当前环境不支持下载 QQ 默认图片资料"));
 
         const [images, stickers] = await Promise.all([

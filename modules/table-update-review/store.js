@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { copyReviewChanges } from './diff-engine.js';
 const subscribers = new Set();
 
 const EMPTY_REVIEW_STATE = Object.freeze({
@@ -23,18 +24,7 @@ function cloneTable(table = {}) {
         ...table,
         updatedRowIndexes: Array.isArray(table.updatedRowIndexes) ? [...table.updatedRowIndexes] : [],
         updatedRowIds: Array.isArray(table.updatedRowIds) ? [...table.updatedRowIds] : [],
-        changes: Array.isArray(table.changes) ? table.changes.map(cloneChange) : [],
-    };
-}
-
-function cloneField(field = {}) {
-    return { ...field };
-}
-
-function cloneChange(change = {}) {
-    return {
-        ...change,
-        fields: Array.isArray(change.fields) ? change.fields.map(cloneField) : [],
+        changes: copyReviewChanges(table.changes),
     };
 }
 
@@ -125,17 +115,18 @@ export function getUpdatedRowsForSheet(sheetKey, { includeChanges = true } = {})
     return {
         rowIndexes: new Set(table.updatedRowIndexes || []),
         rowIds: new Set((table.updatedRowIds || []).map((value) => String(value))),
-        changes: includeChanges && Array.isArray(table.changes) ? table.changes.map(cloneChange) : [],
+        changes: includeChanges ? copyReviewChanges(table.changes) : [],
     };
 }
 
 export function hasReviewUpdatesForRow(sheetKey, rowIndex, rowId = '') {
-    const rows = getUpdatedRowsForSheet(sheetKey);
+    const table = findReviewTableBySheetKey(sheetKey);
+    if (!table) return false;
     const normalizedRowId = String(rowId ?? '').trim();
     if (normalizedRowId) {
-        return rows.rowIds.has(normalizedRowId);
+        return table.updatedRowIds.some(value => String(value) === normalizedRowId);
     }
 
     const normalizedRowIndex = Number(rowIndex);
-    return Number.isInteger(normalizedRowIndex) && normalizedRowIndex >= 0 && rows.rowIndexes.has(normalizedRowIndex);
+    return Number.isInteger(normalizedRowIndex) && normalizedRowIndex >= 0 && table.updatedRowIndexes.includes(normalizedRowIndex);
 }

@@ -19,8 +19,8 @@ async function main() {
     const view = () => buildAppearancePageHtml({ layoutValues: settings.getPhoneSettings(), fontLibrary: { options: [{ id: 'user', name: '保存' }] } });
     assert.match(view(), /语言.*Language/, '语言入口无需识别中文');
     settings.savePhoneSetting('phoneLanguage', 'en');
-    assert.match(view(), />Upload background image</, '英文设置页面实际渲染英文');
-    assert.doesNotMatch(view(), />上传背景图</);
+    assert.match(view(), />Change home screen wallpaper</, '英文设置页面实际渲染英文');
+    assert.doesNotMatch(view(), />更换首页壁纸</);
     assert.match(view(), /保存/, '用户名不能因与系统文案同名而翻译');
     const rawData = { sheet_settings: { name: '设置', content: [['保存', '删除'], ['<中文&>', '保存']] } };
     const rawBefore = structuredClone(rawData);
@@ -34,7 +34,9 @@ async function main() {
     assert.equal(getAppearanceIconDisplayName(englishSlots.find(slot=>slot.key==='dock_settings')), 'Settings');
     const { buildGenericDetailPageHtml } = await import('../modules/table-viewer/detail-page-template.js');
     const detail = buildGenericDetailPageHtml({ title: '设置<中文&>', kvPairs: [{ key: '保存', value: '删除<中文&>', rawColIndex: 0 }], state: {}, genericStylePayload: {} });
-    assert.match(detail, /Save changes/);
+    assert.match(detail, /aria-label="Field lock"/);
+    const editing = buildGenericDetailPageHtml({ kvPairs: [], state: { editMode: true }, genericStylePayload: {} });
+    assert.match(editing, /id="phone-save-row"[^>]*aria-label="Save"/);
     assert.match(detail, /设置&lt;中文&amp;&gt;/);
     assert.match(detail, /保存/);
     assert.match(detail, /删除&lt;中文&amp;&gt;/);
@@ -45,7 +47,7 @@ async function main() {
     assert.equal(invalid.message, 'Row update failed: invalid row index', '系统校验错误英译，错误码保持稳定');
     settings.savePhoneSetting('phoneLanguage', 'zh-CN');
     assert.deepEqual(collectAppearanceIconSlots(rawData), englishSlots, '图标身份、匹配名称、类型不随语言改变');
-    assert.match(view(), />上传背景图</, '切回中文恢复原文');
+    assert.match(view(), />更换首页壁纸</, '切回中文恢复原文');
     settings.flushPhoneSettingsSave();
     console.log('[通过] 语言设置默认、保存、回读、隔离与非法值保护');
 }

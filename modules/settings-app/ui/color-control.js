@@ -1,182 +1,119 @@
 import { t } from '../../i18n/index.js';
 import { escapeHtmlAttr } from '../../utils/dom-escape.js';
+import { asArray, createCleanupBag } from './page-helpers.js';
 
 export const MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE = 16;
 export const DEFAULT_FULLSCREEN_OVERLAY_PALETTE = Object.freeze(['#FFFFFF']);
 
-function asArray(value) {
-    return Array.isArray(value) ? value : [];
-}
-
-function asIndex(value) {
+const asIndex = (value) => {
     const index = Number.parseInt(String(value ?? ''), 10);
     return Number.isInteger(index) && index >= 0 ? index : -1;
-}
+};
 
 export function normalizeHexColor(value) {
     const text = String(value ?? '').trim();
     const shortMatch = text.match(/^#?([\da-f]{3})$/iu);
     if (shortMatch) {
-        return `#${shortMatch[1]
-            .split('')
-            .map(char => `${char}${char}`)
-            .join('')
-            .toUpperCase()}`;
+        return `#${shortMatch[1].split('').map(c => c + c).join('').toUpperCase()}`;
     }
     const fullMatch = text.match(/^#?([\da-f]{6})$/iu);
     return fullMatch ? `#${fullMatch[1].toUpperCase()}` : null;
 }
 
 export function normalizeFullscreenOverlayPalette(value, maxSize = MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE) {
-    const safeMaxSize = Math.max(1, Math.min(
+    const safeMax = Math.max(1, Math.min(
         MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE,
         Number.parseInt(String(maxSize ?? ''), 10) || MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE,
     ));
-    const colors = asArray(value)
-        .map(normalizeHexColor)
-        .filter(Boolean)
-        .slice(0, safeMaxSize);
+    const colors = asArray(value).map(normalizeHexColor).filter(Boolean).slice(0, safeMax);
     return colors.length > 0 ? colors : [...DEFAULT_FULLSCREEN_OVERLAY_PALETTE];
 }
 
-export function isEyeDropperSupported(scope = globalThis) {
-    return typeof scope?.EyeDropper === 'function';
-}
+export const isEyeDropperSupported = (scope = globalThis) => typeof scope?.EyeDropper === 'function';
 
 export async function requestEyeDropperColor(currentColor, scope = globalThis) {
     const fallbackColor = normalizeHexColor(currentColor) || DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0];
-    if (!isEyeDropperSupported(scope)) {
-        return {
-            ok: true,
-            changed: false,
-            color: fallbackColor,
-            reason: 'unsupported',
-        };
-    }
-
+    if (!isEyeDropperSupported(scope)) return { ok: true, changed: false, color: fallbackColor, reason: 'unsupported' };
     try {
         const result = await new scope.EyeDropper().open();
         const nextColor = normalizeHexColor(result?.sRGBHex);
-        if (!nextColor) {
-            return {
-                ok: true,
-                changed: false,
-                color: fallbackColor,
-                reason: 'invalid_result',
-            };
-        }
-        return {
-            ok: true,
-            changed: nextColor !== fallbackColor,
-            color: nextColor,
-            reason: '',
-        };
+        if (!nextColor) return { ok: true, changed: false, color: fallbackColor, reason: 'invalid_result' };
+        return { ok: true, changed: nextColor !== fallbackColor, color: nextColor, reason: '' };
     } catch (error) {
-        return {
-            ok: true,
-            changed: false,
-            color: fallbackColor,
-            reason: error?.name === 'AbortError' ? 'cancelled' : 'failed',
-        };
+        return { ok: true, changed: false, color: fallbackColor, reason: error?.name === 'AbortError' ? 'cancelled' : 'failed' };
     }
+}
+
+function buildColorRowHtml({ color, eyeDropperSupported, rowClass = '', rowAttr = '', indexHtml = '', swatchTitle, inputAttr, inputAria, hexAttr, hexAria, eyeAttr, eyeAria, deleteHtml = '' }) {
+    return `<div class="phone-fullscreen-overlay-color-row${rowClass ? ` ${rowClass}` : ''}"${rowAttr}>
+        ${indexHtml}
+        <label class="phone-fullscreen-overlay-color-swatch" title="${escapeHtmlAttr(swatchTitle)}">
+            <input type="color" value="${escapeHtmlAttr(color)}" ${inputAttr} aria-label="${escapeHtmlAttr(inputAria)}">
+            <span style="--yuzi-phone-fullscreen-overlay-swatch:${escapeHtmlAttr(color)}"></span>
+        </label>
+        <input type="text" class="phone-settings-input phone-fullscreen-overlay-color-hex" value="${escapeHtmlAttr(color)}" maxlength="7" spellcheck="false" inputmode="text" ${hexAttr} aria-label="${escapeHtmlAttr(hexAria)}">
+        <button type="button" class="phone-settings-btn phone-fullscreen-overlay-icon-btn" ${eyeAttr} title="${escapeHtmlAttr(eyeDropperSupported ? t("吸取界面颜色") : t("当前浏览器不支持吸管取色"))}" aria-label="${escapeHtmlAttr(eyeAria)}"${eyeDropperSupported ? '' : ' disabled'}>◉</button>
+        ${deleteHtml}
+    </div>`;
 }
 
 export function buildFullscreenOverlayColorRowsHtml(palette, options = {}) {
     const colors = normalizeFullscreenOverlayPalette(palette);
     const eyeDropperSupported = options.eyeDropperSupported === true;
-    return colors.map((color, index) => `
-        <div class="phone-fullscreen-overlay-color-row" data-fullscreen-overlay-color-row="${index}">
-            <span class="phone-fullscreen-overlay-color-index">${index + 1}</span>
-            <label class="phone-fullscreen-overlay-color-swatch" title="${t`选择颜色`}">
-                <input type="color"
-                    value="${escapeHtmlAttr(color)}"
-                    data-fullscreen-overlay-color-input="${index}"
-                    aria-label="${t`选择第 ${index + 1} 种弹幕颜色`}">
-                <span style="--yuzi-phone-fullscreen-overlay-swatch:${escapeHtmlAttr(color)}"></span>
-            </label>
-            <input type="text"
-                class="phone-settings-input phone-fullscreen-overlay-color-hex"
-                value="${escapeHtmlAttr(color)}"
-                maxlength="7"
-                spellcheck="false"
-                inputmode="text"
-                data-fullscreen-overlay-color-hex="${index}"
-                aria-label="${t`第 ${index + 1} 种弹幕颜色 HEX`}">
-            <button type="button"
-                class="phone-settings-btn phone-fullscreen-overlay-icon-btn"
-                data-fullscreen-overlay-eyedropper="${index}"
-                title="${eyeDropperSupported ? t("吸取界面颜色") : t("当前浏览器不支持吸管取色")}"
-                aria-label="${t`吸取第 ${index + 1} 种弹幕颜色`}"
-                ${eyeDropperSupported ? '' : 'disabled'}>◉</button>
-            <button type="button"
-                class="phone-settings-btn phone-settings-btn-danger phone-fullscreen-overlay-icon-btn"
-                data-fullscreen-overlay-color-delete="${index}"
-                aria-label="${t`删除第 ${index + 1} 种弹幕颜色`}"
-                ${colors.length <= 1 ? 'disabled' : ''}>×</button>
-        </div>
-    `).join('');
+    return colors.map((color, index) => buildColorRowHtml({
+        color,
+        eyeDropperSupported,
+        rowAttr: ` data-fullscreen-overlay-color-row="${index}"`,
+        indexHtml: `<span class="phone-fullscreen-overlay-color-index">${index + 1}</span>`,
+        swatchTitle: t`选择颜色`,
+        inputAttr: `data-fullscreen-overlay-color-input="${index}"`,
+        inputAria: t`选择第 ${index + 1} 种弹幕颜色`,
+        hexAttr: `data-fullscreen-overlay-color-hex="${index}"`,
+        hexAria: t`第 ${index + 1} 种弹幕颜色 HEX`,
+        eyeAttr: `data-fullscreen-overlay-eyedropper="${index}"`,
+        eyeAria: t`吸取第 ${index + 1} 种弹幕颜色`,
+        deleteHtml: `<button type="button" class="phone-settings-btn phone-settings-btn-danger phone-fullscreen-overlay-icon-btn" data-fullscreen-overlay-color-delete="${index}" aria-label="${escapeHtmlAttr(t`删除第 ${index + 1} 种弹幕颜色`)}"${colors.length <= 1 ? ' disabled' : ''}>×</button>`,
+    })).join('');
 }
 
 export function buildFullscreenOverlaySingleColorHtml(value, options = {}) {
-    const color = normalizeHexColor(value) || DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0];
-    const eyeDropperSupported = options.eyeDropperSupported === true;
-    return `
-        <div class="phone-fullscreen-overlay-color-row phone-fullscreen-overlay-single-color-row">
-            <label class="phone-fullscreen-overlay-color-swatch" title="${t`选择背景色`}">
-                <input type="color"
-                    value="${escapeHtmlAttr(color)}"
-                    data-fullscreen-overlay-single-color-input
-                    aria-label="${t`选择弹窗背景色`}">
-                <span style="--yuzi-phone-fullscreen-overlay-swatch:${escapeHtmlAttr(color)}"></span>
-            </label>
-            <input type="text"
-                class="phone-settings-input phone-fullscreen-overlay-color-hex"
-                value="${escapeHtmlAttr(color)}"
-                maxlength="7"
-                spellcheck="false"
-                inputmode="text"
-                data-fullscreen-overlay-single-color-hex
-                aria-label="${t`弹窗背景色 HEX`}">
-            <button type="button"
-                class="phone-settings-btn phone-fullscreen-overlay-icon-btn"
-                data-fullscreen-overlay-single-eyedropper
-                title="${eyeDropperSupported ? t("吸取界面颜色") : t("当前浏览器不支持吸管取色")}"
-                aria-label="${t`吸取弹窗背景色`}"
-                ${eyeDropperSupported ? '' : 'disabled'}>◉</button>
-        </div>
-    `;
+    return buildColorRowHtml({
+        color: normalizeHexColor(value) || DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0],
+        eyeDropperSupported: options.eyeDropperSupported === true,
+        rowClass: 'phone-fullscreen-overlay-single-color-row',
+        swatchTitle: t`选择背景色`,
+        inputAttr: 'data-fullscreen-overlay-single-color-input',
+        inputAria: t`选择弹窗背景色`,
+        hexAttr: 'data-fullscreen-overlay-single-color-hex',
+        hexAria: t`弹窗背景色 HEX`,
+        eyeAttr: 'data-fullscreen-overlay-single-eyedropper',
+        eyeAria: t`吸取弹窗背景色`,
+    });
 }
 
-function createRuntimeBinder(runtime) {
-    return (target, type, listener, options) => {
-        if (!target || typeof runtime?.addEventListener !== 'function') return () => {};
-        return runtime.addEventListener(target, type, listener, options);
-    };
+function reportEyeDropperReason(reason, showToast) {
+    if (reason === 'unsupported') showToast(t("当前浏览器不支持吸管取色。"), true);
+    else if (reason === 'failed') showToast(t("吸管取色失败，请重试。"), true);
 }
 
-function readIndex(target, attributeName) {
-    return asIndex(target?.getAttribute?.(attributeName));
-}
+const syncSwatch = (colorInput, color) => {
+    colorInput.value = color;
+    colorInput.parentElement?.querySelector('span')?.style.setProperty('--yuzi-phone-fullscreen-overlay-swatch', color);
+};
 
-export function createFullscreenOverlayColorControl(options = {}) {
-    const {
-        container,
-        pageRuntime,
-        getPalette = () => DEFAULT_FULLSCREEN_OVERLAY_PALETTE,
-        onPaletteChange = () => {},
-        showToast = () => {},
-        scope = globalThis,
-    } = options;
-    const cleanupFns = [];
-    const bindEvent = createRuntimeBinder(pageRuntime);
+export function createFullscreenOverlayColorControl({
+    container,
+    pageRuntime,
+    getPalette = () => DEFAULT_FULLSCREEN_OVERLAY_PALETTE,
+    onPaletteChange = () => {},
+    showToast = () => {},
+    scope = globalThis,
+} = {}) {
+    const bag = createCleanupBag({ runtime: pageRuntime });
     let disposed = false;
-
     const currentPalette = () => normalizeFullscreenOverlayPalette(getPalette());
-
-    const emitPalette = (nextPalette) => {
-        if (disposed) return;
-        onPaletteChange(normalizeFullscreenOverlayPalette(nextPalette));
-    };
+    const emit = next => { if (!disposed) onPaletteChange(normalizeFullscreenOverlayPalette(next)); };
+    const readIndex = (el, attr) => asIndex(el?.getAttribute?.(attr));
 
     const updateColor = (index, value, input = null) => {
         const palette = currentPalette();
@@ -187,104 +124,67 @@ export function createFullscreenOverlayColorControl(options = {}) {
             return;
         }
         palette[index] = color;
-        emitPalette(palette);
+        emit(palette);
     };
 
     const colorInputs = container?.querySelectorAll?.('[data-fullscreen-overlay-color-input]') || [];
-    colorInputs.forEach((input) => {
-        cleanupFns.push(bindEvent(input, 'change', () => {
-            updateColor(readIndex(input, 'data-fullscreen-overlay-color-input'), input.value, input);
-        }));
-    });
-
     const hexInputs = container?.querySelectorAll?.('[data-fullscreen-overlay-color-hex]') || [];
-    hexInputs.forEach((input) => {
-        cleanupFns.push(bindEvent(input, 'change', () => {
-            updateColor(readIndex(input, 'data-fullscreen-overlay-color-hex'), input.value, input);
-        }));
-    });
-
-    const eyeDropperButtons = container?.querySelectorAll?.('[data-fullscreen-overlay-eyedropper]') || [];
-    eyeDropperButtons.forEach((button) => {
-        cleanupFns.push(bindEvent(button, 'click', async () => {
+    colorInputs.forEach(input => bag.bind(input, 'change', () => updateColor(readIndex(input, 'data-fullscreen-overlay-color-input'), input.value, input)));
+    hexInputs.forEach(input => bag.bind(input, 'change', () => updateColor(readIndex(input, 'data-fullscreen-overlay-color-hex'), input.value, input)));
+    (container?.querySelectorAll?.('[data-fullscreen-overlay-eyedropper]') || []).forEach((button) => {
+        bag.bind(button, 'click', async () => {
             const index = readIndex(button, 'data-fullscreen-overlay-eyedropper');
             const palette = currentPalette();
             if (index < 0 || index >= palette.length) return;
             const result = await requestEyeDropperColor(palette[index], scope);
-            if (disposed || result.changed !== true) {
-                if (result.reason === 'unsupported') showToast(t("当前浏览器不支持吸管取色。"), true);
-                else if (result.reason === 'failed') showToast(t("吸管取色失败，请重试。"), true);
-                return;
-            }
+            if (disposed || result.changed !== true) { reportEyeDropperReason(result.reason, showToast); return; }
             palette[index] = result.color;
-            emitPalette(palette);
-        }));
+            emit(palette);
+        });
     });
-
-    const deleteButtons = container?.querySelectorAll?.('[data-fullscreen-overlay-color-delete]') || [];
-    deleteButtons.forEach((button) => {
-        cleanupFns.push(bindEvent(button, 'click', () => {
+    (container?.querySelectorAll?.('[data-fullscreen-overlay-color-delete]') || []).forEach((button) => {
+        bag.bind(button, 'click', () => {
             const palette = currentPalette();
             const index = readIndex(button, 'data-fullscreen-overlay-color-delete');
             if (palette.length <= 1 || index < 0 || index >= palette.length) return;
             palette.splice(index, 1);
-            emitPalette(palette);
-        }));
+            emit(palette);
+        });
     });
-
-    const addButton = container?.querySelector?.('#phone-fullscreen-overlay-add-color');
-    cleanupFns.push(bindEvent(addButton, 'click', () => {
+    bag.bind(container?.querySelector?.('#phone-fullscreen-overlay-add-color'), 'click', () => {
         const palette = currentPalette();
         if (palette.length >= MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE) {
             showToast(t`最多可以添加 ${MAX_FULLSCREEN_OVERLAY_PALETTE_SIZE} 种颜色。`, true);
             return;
         }
-        emitPalette([...palette, DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0]]);
-    }));
-
-    const resetButton = container?.querySelector?.('#phone-fullscreen-overlay-reset-palette');
-    cleanupFns.push(bindEvent(resetButton, 'click', () => {
-        emitPalette(DEFAULT_FULLSCREEN_OVERLAY_PALETTE);
-    }));
+        emit([...palette, DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0]]);
+    });
+    bag.bind(container?.querySelector?.('#phone-fullscreen-overlay-reset-palette'), 'click', () => emit(DEFAULT_FULLSCREEN_OVERLAY_PALETTE));
 
     return Object.freeze({
         refresh() {
             if (disposed) return;
             const palette = currentPalette();
-            colorInputs.forEach(input => {
-                const color = palette[readIndex(input, 'data-fullscreen-overlay-color-input')];
-                input.value = color;
-                input.parentElement?.querySelector('span')?.style.setProperty('--yuzi-phone-fullscreen-overlay-swatch', color);
-            });
-            hexInputs.forEach(input => {
+            colorInputs.forEach(input => syncSwatch(input, palette[readIndex(input, 'data-fullscreen-overlay-color-input')]));
+            hexInputs.forEach((input) => {
                 if (input !== globalThis.document?.activeElement) input.value = palette[readIndex(input, 'data-fullscreen-overlay-color-hex')];
             });
         },
-        dispose() {
-            disposed = true;
-            cleanupFns.splice(0).forEach((cleanup) => {
-                if (typeof cleanup === 'function') cleanup();
-            });
-        },
+        dispose() { disposed = true; bag.dispose(); },
     });
 }
 
-export function createFullscreenOverlaySingleColorControl(options = {}) {
-    const {
-        container,
-        pageRuntime,
-        getColor = () => DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0],
-        onColorChange = () => {},
-        showToast = () => {},
-        scope = globalThis,
-    } = options;
-    const cleanupFns = [];
-    const bindEvent = createRuntimeBinder(pageRuntime);
+export function createFullscreenOverlaySingleColorControl({
+    container,
+    pageRuntime,
+    getColor = () => DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0],
+    onColorChange = () => {},
+    showToast = () => {},
+    scope = globalThis,
+} = {}) {
+    const bag = createCleanupBag({ runtime: pageRuntime });
     let disposed = false;
-
-    const currentColor = () => (
-        normalizeHexColor(getColor()) || DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0]
-    );
+    const currentColor = () => normalizeHexColor(getColor()) || DEFAULT_FULLSCREEN_OVERLAY_PALETTE[0];
     const updateColor = (value, input = null) => {
         const color = normalizeHexColor(value);
         if (!color) {
@@ -296,39 +196,22 @@ export function createFullscreenOverlaySingleColorControl(options = {}) {
     };
 
     const colorInput = container?.querySelector?.('[data-fullscreen-overlay-single-color-input]');
-    cleanupFns.push(bindEvent(colorInput, 'change', () => {
-        updateColor(colorInput.value, colorInput);
-    }));
-
     const hexInput = container?.querySelector?.('[data-fullscreen-overlay-single-color-hex]');
-    cleanupFns.push(bindEvent(hexInput, 'change', () => {
-        updateColor(hexInput.value, hexInput);
-    }));
-
-    const eyeDropperButton = container?.querySelector?.(
-        '[data-fullscreen-overlay-single-eyedropper]',
-    );
-    cleanupFns.push(bindEvent(eyeDropperButton, 'click', async () => {
+    bag.bind(colorInput, 'change', () => updateColor(colorInput.value, colorInput));
+    bag.bind(hexInput, 'change', () => updateColor(hexInput.value, hexInput));
+    bag.bind(container?.querySelector?.('[data-fullscreen-overlay-single-eyedropper]'), 'click', async () => {
         const result = await requestEyeDropperColor(currentColor(), scope);
-        if (disposed || result.changed !== true) {
-            if (result.reason === 'unsupported') showToast(t("当前浏览器不支持吸管取色。"), true);
-            else if (result.reason === 'failed') showToast(t("吸管取色失败，请重试。"), true);
-            return;
-        }
+        if (disposed || result.changed !== true) { reportEyeDropperReason(result.reason, showToast); return; }
         onColorChange(result.color);
-    }));
+    });
 
     return Object.freeze({
         refresh() {
             if (disposed) return;
             const color = currentColor();
-            if (colorInput) colorInput.value = color;
+            if (colorInput) syncSwatch(colorInput, color);
             if (hexInput && hexInput !== globalThis.document?.activeElement) hexInput.value = color;
-            colorInput?.parentElement?.querySelector('span')?.style.setProperty('--yuzi-phone-fullscreen-overlay-swatch', color);
         },
-        dispose() {
-            disposed = true;
-            cleanupFns.splice(0).forEach((cleanup) => cleanup?.());
-        },
+        dispose() { disposed = true; bag.dispose(); },
     });
 }

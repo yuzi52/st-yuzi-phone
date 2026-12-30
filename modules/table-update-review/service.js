@@ -1,8 +1,7 @@
 import { t } from '../i18n/index.js';
 import { Logger } from '../error-handler.js';
 import { createRuntimeScope } from '../runtime-manager.js';
-import { subscribeTableUpdate } from '../phone-core/callbacks.js';
-import { ensureTableUpdateListenerCurrent } from '../phone-core/callbacks.js';
+import { ensureTableUpdateListenerCurrent, subscribeTableUpdate } from '../phone-core/callbacks.js';
 import {
     onGenerationStarted,
     onMessageReceived,
@@ -16,7 +15,7 @@ import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
 import { readUnupdatedFloorCount, recordTableUpdateFloor } from './update-gap.js';
 import { getTavernHelper } from '../integration/tavern-helper-bridge.js';
 import { TABLE_UPDATE_REVIEW_DEBOUNCE_MS } from './constants.js';
-import { createTableUpdateReviewFloorWindow, getCurrentReviewFloorWindow } from './floor-window.js';
+import { createTableUpdateReviewFloorWindow, getCurrentReviewFloorWindow, resolveReviewFloorId } from './floor-window.js';
 import {
     cloneRawTableSnapshot,
     hasRequiredChangedRawTableSnapshot,
@@ -34,13 +33,6 @@ import { publishTableUpdateReviewResult } from './result-channel.js';
 const logger = Logger.withScope({ scope: 'table-update-review/service', feature: 'table-update-review' });
 const SUBSCRIPTION_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 5000]);
 const SUBSCRIPTION_HEALTH_CHECK_INTERVAL_MS = 30000;
-
-function subscribeReviewTableUpdate(callback) {
-    const unsubscribe = subscribeTableUpdate((event) => {
-        callback(event);
-    });
-    return unsubscribe;
-}
 
 function normalizeChatKey(value) {
     return String(value ?? '').trim();
@@ -62,24 +54,22 @@ function readCurrentChatKey() {
 const defaultDeps = Object.freeze({
     getContext: getFreshSillyTavernContext,
     createRuntimeScope: () => createRuntimeScope('table-update-review-service'),
-    createFloorWindow: scope => createTableUpdateReviewFloorWindow(scope),
-    createSession: options => createTableUpdateReviewSession(options),
-    readSnapshot: () => readCurrentTableSnapshot(),
-    readRawSnapshot: () => readCurrentRawTableSnapshot(),
-    normalizeSnapshot: rawData => normalizeTableSnapshot(rawData),
+    createFloorWindow: createTableUpdateReviewFloorWindow,
+    createSession: createTableUpdateReviewSession,
+    readSnapshot: readCurrentTableSnapshot,
+    readRawSnapshot: readCurrentRawTableSnapshot,
+    normalizeSnapshot: normalizeTableSnapshot,
     mergeUpdatePayload: (payload, currentRawSnapshot, lastCompleteRawSnapshot) => (
-        mergeTableUpdatePayload(payload, currentRawSnapshot, lastCompleteRawSnapshot)
+        mergeTableUpdatePayload(payload, currentRawSnapshot, lastCompleteRawSnapshot, { reuseOwnedBase: true })
     ),
-    cloneRawSnapshot: rawData => cloneRawTableSnapshot(rawData),
-    selectChangedRawSnapshot: (rawData, tables) => selectChangedRawTableSnapshot(rawData, tables),
-    hasRequiredChangedRawSnapshot: (rawData, tables) => (
-        hasRequiredChangedRawTableSnapshot(rawData, tables)
-    ),
-    isCompleteRawSnapshot: rawData => isCompleteRawTableSnapshot(rawData),
-    publishResult: result => publishTableUpdateReviewResult(result),
-    subscribeTableUpdate: callback => subscribeReviewTableUpdate(callback),
-    ensureTableUpdateListenerCurrent: () => ensureTableUpdateListenerCurrent(),
-    readCurrentChatKey: () => readCurrentChatKey(),
+    cloneRawSnapshot: cloneRawTableSnapshot,
+    selectChangedRawSnapshot: selectChangedRawTableSnapshot,
+    hasRequiredChangedRawSnapshot: hasRequiredChangedRawTableSnapshot,
+    isCompleteRawSnapshot: isCompleteRawTableSnapshot,
+    publishResult: publishTableUpdateReviewResult,
+    subscribeTableUpdate,
+    ensureTableUpdateListenerCurrent,
+    readCurrentChatKey,
     onGenerationStarted,
     onMessageReceived,
     onCharacterMessageRendered,
@@ -145,53 +135,15 @@ function clearPendingPayloads() {
     pendingRawSnapshot = null;
 }
 
-function rememberCompleteRawSnapshot(rawSnapshot, { owned = false } = {}) {
-    if (!deps.isCompleteRawSnapshot(rawSnapshot)) return false;
-    lastCompleteRawSnapshot = owned
-        ? rawSnapshot
-        : deps.cloneRawSnapshot(rawSnapshot);
-    return true;
-}
-
 function readRawSnapshot() {
     const rawSnapshot = deps.readRawSnapshot();
     if (!deps.isCompleteRawSnapshot(rawSnapshot)) return rawSnapshot;
-    const ownedSnapshot = deps.cloneRawSnapshot(rawSnapshot);
-    rememberCompleteRawSnapshot(ownedSnapshot, { owned: true });
-    return ownedSnapshot;
+    lastCompleteRawSnapshot = deps.cloneRawSnapshot(rawSnapshot);
+    return lastCompleteRawSnapshot;
 }
 
 function readNormalizedSnapshot() {
     return deps.normalizeSnapshot(readRawSnapshot());
-}
-
-function normalizeFloorId(value) {
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : -1;
-}
-
-function resolveEventFloorId(payload) {
-    if (Array.isArray(payload)) {
-        for (const item of payload) {
-            const resolved = resolveEventFloorId(item);
-            if (resolved >= 0) return resolved;
-        }
-        return -1;
-    }
-    if (payload && typeof payload === 'object') {
-        return normalizeFloorId(payload.messageId ?? payload.message_id ?? payload.id ?? payload.index ?? payload.mesId);
-    }
-    return normalizeFloorId(payload);
-}
-
-function resolveEventFloorPayload(payload) {
-    const eventFloorId = resolveEventFloorId(payload);
-    const floorWindowState = getCurrentReviewFloorWindow();
-    const floorId = eventFloorId >= 0 ? eventFloorId : normalizeFloorId(floorWindowState.floorId);
-    return {
-        floorId,
-        messageRef: String(floorId >= 0 ? floorId : payload?.messageId ?? payload?.id ?? 'unknown'),
-    };
 }
 
 function publishReviewState(reviewState, rawSnapshot = null) {
@@ -203,19 +155,10 @@ function publishReviewState(reviewState, rawSnapshot = null) {
         status: reviewState.changeCount > 0 ? 'ready' : 'empty',
         message: reviewState.changeCount > 0 ? reviewState.message : t("这一楼没有表格更新"),
     });
-    if (!committedState.sessionKey
-        || (committedState.status !== 'ready' && committedState.status !== 'empty')) {
-        return {
-            committedState,
-            published: false,
-        };
-    }
+    if (!committedState.sessionKey) return false;
 
     if (committedState.status === 'empty') {
-        return {
-            committedState,
-            published: deps.publishResult(committedState) === true,
-        };
+        return deps.publishResult(committedState) === true;
     }
 
     const changedSnapshot = deps.selectChangedRawSnapshot(
@@ -234,19 +177,10 @@ function publishReviewState(reviewState, rawSnapshot = null) {
                 sheetKeys: committedState.tables.map(table => table.sheetKey),
             },
         });
-        return {
-            committedState,
-            published: false,
-        };
+        return false;
     }
 
-    return {
-        committedState,
-        published: deps.publishResult({
-            ...committedState,
-            changedSnapshot,
-        }) === true,
-    };
+    return deps.publishResult({ ...committedState, changedSnapshot }) === true;
 }
 
 
@@ -259,8 +193,7 @@ function computeAndPublish(reason = 'manual') {
             : pendingRawSnapshot;
         // 差异计算与发布共用这份原始快照；会话需要时才逐行整理。
         const reviewState = reviewSession.applyTableUpdate(reason, () => deps.normalizeSnapshot(rawSnapshot));
-        const publication = publishReviewState(reviewState, rawSnapshot);
-        if (publication?.published) {
+        if (publishReviewState(reviewState, rawSnapshot)) {
             clearPendingPayloads();
             return true;
         }
@@ -306,11 +239,12 @@ function handleTableUpdate(event) {
         currentRawSnapshot,
         lastCompleteRawSnapshot,
     );
-    rememberCompleteRawSnapshot(pendingRawSnapshot, { owned: true });
+    const complete = deps.isCompleteRawSnapshot(pendingRawSnapshot);
+    if (complete) lastCompleteRawSnapshot = pendingRawSnapshot;
     const session = reviewSession?.getReviewSessionStatus?.();
     const context = deps.getContext();
     // 回调抵达时就记录所属楼，不能等审核防抖后再误记到下一条 AI 回复。
-    if (session?.receivingOpen && deps.isCompleteRawSnapshot(pendingRawSnapshot)
+    if (session?.receivingOpen && complete
         && recordTableUpdateFloor(context, session.activeFloor?.floorId)) {
         setUnupdatedFloorCount(readUnupdatedFloorCount(context));
     }
@@ -440,10 +374,17 @@ function handleGenerationStarted() {
 function handleAiFloor(payload, reason) {
     try {
         if (reviewSession) {
-            const floor = resolveEventFloorPayload(payload);
-            // 单表通知仍需最近的完整原始快照；只有缺少楼层基准时才整理这份数据。
-            const rawSnapshot = readRawSnapshot();
-            reviewSession.openAiFloor(floor, reason, () => deps.normalizeSnapshot(rawSnapshot));
+            const floorId = resolveReviewFloorId(payload);
+            const floor = { floorId, messageRef: String(floorId >= 0 ? floorId : payload?.messageId ?? payload?.id ?? 'unknown') };
+            const previousKey = reviewSession.getReviewSessionStatus?.()?.sessionKey;
+            let readFallback = false;
+            const session = reviewSession.openAiFloor(floor, reason, () => {
+                readFallback = true;
+                return readNormalizedSnapshot();
+            });
+            if (session?.sessionKey && session.sessionKey === previousKey) return;
+            // 即使已有生成前基准，新楼仍需保留最近一次完整数据供单表通知合并。
+            if (!readFallback) readRawSnapshot();
         }
         resetPendingReview();
     } catch (error) {
@@ -524,26 +465,16 @@ export function stopTableUpdateReviewService() {
     clearPendingRefresh();
     clearSubscriptionRetry();
     clearSubscriptionHealthCheck();
-    clearPendingPayloads();
-    lastCompleteRawSnapshot = null;
-    const unsubscribe = unsubscribeTableUpdate;
-    unsubscribeTableUpdate = null;
-    try { unsubscribe?.(); } catch {}
     try { floorWindow?.dispose?.(); } catch {}
     floorWindow = null;
     reviewSession?.resetReviewSession('service-stopped');
     reviewSession = null;
     runtime.dispose();
     runtime = null;
-    debounceTimer = null;
-    subscriptionRetryTimer = null;
-    subscriptionRetryAttempt = 0;
-    subscriptionHealthTimer = null;
     subscriptionHealthCheckCount = 0;
     lastSubscriptionHealthCheckAt = 0;
     lastSubscriptionHealthCheckOk = null;
     lastSubscriptionHealthCheckReason = '';
-    pendingRawSnapshot = null;
     lastCompleteRawSnapshot = null;
     currentChatKey = '';
     deps = { ...defaultDeps };

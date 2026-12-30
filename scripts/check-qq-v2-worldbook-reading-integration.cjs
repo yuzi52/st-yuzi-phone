@@ -124,29 +124,22 @@ async function testManualRequestUsesTypedSemanticsForWorldbookActivation() {
 async function testProactiveRequestUsesTypedSemanticsForWorldbookActivation() {
     const { createMemoryQQV2StateStore } = await importModule('modules/qq-v2/storage/state-store.js');
     const { createQQV2Repository } = await importModule('modules/qq-v2/domain/repository.js');
-    const { createWorldbookContextResolver } = await importModule('modules/worldbook-reading/context-resolver.js');
+    const { createSillyTavernWorldbookReadingCatalog } = await importModule('modules/worldbook-reading/st-catalog-adapter.js');
     const { createQQV2ProductionRuntime } = await importModule('modules/qq-v2/application/production-runtime.js');
     const scopeId = 'st:character:alice:chat-worldbook-reading-proactive';
     const generatedPrompts = [];
     let storyMessages = [];
     const stateStore = createMemoryQQV2StateStore();
     const repository = createQQV2Repository({ stateStore });
-    const worldbookContextResolver = createWorldbookContextResolver({
-        async loadWorldbooks() {
-            return [{
-                name: '角色主书',
-                entries: [{
-                    uid: 8,
-                    content: '林知夏会在雨天主动问候朋友。',
-                    key: ['语音：第三近况'],
-                    constant: false,
-                    disable: false,
-                }],
-            }];
-        },
-        async readSelection() {
-            return {};
-        },
+    const worldbookReadingCatalog = createSillyTavernWorldbookReadingCatalog({
+        getContext: () => ({ characterId: 'alice', chatId: 'chat-worldbook-reading-proactive' }),
+        getPhoneSettings: () => ({ worldbookReadingSources: { [scopeId]: { mode: 'chat' } } }),
+        getCurrentChatWorldbook: () => '当前聊天书',
+        getWorldbook: name => name === '当前聊天书' ? [{
+            uid: 8,
+            content: '林知夏会在雨天主动问候朋友。',
+            key: ['语音：第三近况'],
+        }] : [],
     });
     const runtime = createQQV2ProductionRuntime({
         host: {
@@ -186,7 +179,7 @@ async function testProactiveRequestUsesTypedSemanticsForWorldbookActivation() {
         worldbookGateway: {
             async getCurrentCharacterBookNames() { return { primary: null, additional: [] }; },
         },
-        worldbookContextResolver,
+        worldbookReadingCatalog,
     });
 
     await runtime.initialize();
@@ -244,7 +237,7 @@ async function testProactiveRequestUsesTypedSemanticsForWorldbookActivation() {
     runtime.destroy();
 }
 
-async function testDefaultProductionAdapterReadsCurrentCharacterWorldbooks() {
+async function testProductionRequestsFollowCurrentReadingSource() {
     const { createMemoryQQV2StateStore } = await importModule('modules/qq-v2/storage/state-store.js');
     const { createSillyTavernWorldbookReadingCatalog } = await importModule(
         'modules/worldbook-reading/st-catalog-adapter.js',
@@ -253,13 +246,23 @@ async function testDefaultProductionAdapterReadsCurrentCharacterWorldbooks() {
     const scopeId = 'st:character:alice:chat-worldbook-reading-production';
     const generatedPrompts = [];
     const loadedBooks = [];
-    const rawContext = { getRequestHeaders: () => ({}) };
+    const rawContext = { getRequestHeaders: () => ({}), characterId: 'alice', chatId: 'chat-worldbook-reading-production' };
+    const phoneSettings = { worldbookReadingSelection: { 聊天档案: { 3: false } } };
     const worldbookReadingCatalog = createSillyTavernWorldbookReadingCatalog({
+        getContext: () => rawContext,
+        getCurrentChatWorldbook: () => '聊天档案',
         async getCurrentCharacterWorldbooks() {
             return { primary: '角色主书', additional: ['角色附加书'] };
         },
         async getWorldbook(name) {
             loadedBooks.push(name);
+            if (name === '独立设定') return [{ uid: 11, constant: true, content: '她住在海边。' }];
+            if (name === '聊天档案') return [
+                { uid: 11, name: '聊天专属人设', constant: true, content: '聊天档案记载她是画师。' },
+                { uid: 2, name: '匹配词条', key: ['水彩'], content: '她喜欢画海棠。' },
+                { uid: 3, name: '取消项', constant: true, content: '取消勾选的内容' },
+                { uid: 4, name: 'YuziQQ｜旧消息', constant: true, content: '不能读回投影' },
+            ];
             return name === '角色主书'
                 ? [{
                     uid: 11,
@@ -281,10 +284,8 @@ async function testDefaultProductionAdapterReadsCurrentCharacterWorldbooks() {
                 }]
                 : [];
         },
-        getPhoneSettings() {
-            return { worldbookReadingSelection: {} };
-        },
-        savePhoneSetting() { return true; },
+        getPhoneSettings: () => phoneSettings,
+        savePhoneSetting(key, value) { phoneSettings[key] = value; return true; },
         async onWorldInfoUpdated() { return () => {}; },
     });
     const runtime = createQQV2ProductionRuntime({
@@ -352,6 +353,8 @@ async function testDefaultProductionAdapterReadsCurrentCharacterWorldbooks() {
         settings: {
             activeApiPresetId: apiPreset.id,
             privateReplyPresetId: promptPreset.id,
+            groupReplyPresetId: promptPreset.id,
+            assistantReplyPresetId: promptPreset.id,
         },
     });
 
@@ -364,7 +367,55 @@ async function testDefaultProductionAdapterReadsCurrentCharacterWorldbooks() {
 
     assert.deepEqual(loadedBooks, ['角色主书', '角色附加书']);
     assert.equal(generatedPrompts[0][0].content, '默认生产读取器取得了主书蓝灯正文。');
-    runtime.destroy();
+    const { chatKey } = await worldbookReadingCatalog.load();
+    await worldbookReadingCatalog.setSource(chatKey, { mode: 'chat' });
+    const checkChatPrompt = async ({ conversation }, scenario) => {
+        const before = generatedPrompts.length;
+        await runtime.sendManual({
+            scopeId, conversationId: conversation.conversationId,
+            message: { type: 'text', content: '聊聊水彩吧。' },
+        });
+        await waitUntil(() => generatedPrompts.length > before, `${scenario} 的聊天世界书请求`);
+        assert.equal(generatedPrompts[before][0].content, '聊天档案记载她是画师。\n\n她喜欢画海棠。', scenario);
+    };
+    for (const platform of ['qq', 'wechat', 'line', 'whatsapp', 'kakaotalk']) {
+        const chat = await runtime.createPrivateConversation({ scopeId, platform, name: `新朋友${platform}` });
+        assert.equal(chat.conversation.platform, platform);
+        await checkChatPrompt(chat, platform);
+        if (platform === 'qq') {
+            const group = await runtime.createGroupConversation({
+                scopeId, name: '画室', memberIds: [privateChat.person.personId, chat.person.personId],
+            });
+            await checkChatPrompt(group, '群聊');
+        }
+    }
+    const [assistant] = await runtime.listAssistantCharacters();
+    await checkChatPrompt(await runtime.openAssistant({ scopeId, characterId: assistant.characterId }), '陪聊');
+    const conversationId = privateChat.conversation.conversationId;
+    await runtime.runCallTurn({ scopeId, conversationId, mode: 'voice', phase: 'ring' });
+    const ringPrompt = generatedPrompts.at(-1)[0].content;
+    assert.match(ringPrompt, /聊天档案记载她是画师。/);
+    assert.doesNotMatch(ringPrompt, /主书蓝灯正文|取消勾选的内容|不能读回投影/);
+
+    await worldbookReadingCatalog.setSource(chatKey, { mode: 'combined' });
+    await runtime.runCallTurn({ scopeId, conversationId, mode: 'video', phase: 'turn', userLine: '你好' });
+    const videoPrompt = generatedPrompts.at(-1)[0].content;
+    assert.match(videoPrompt, /默认生产读取器取得了主书蓝灯正文。\n\n聊天档案记载她是画师。/);
+    assert.doesNotMatch(videoPrompt, /取消勾选的内容|不能读回投影/);
+
+    const { getGlobalUxSettings, updateGlobalUxSettings } = await import('../modules/qq-v2/storage/ux-state-store.js');
+    const originalUx = getGlobalUxSettings();
+    try {
+        updateGlobalUxSettings({ socialFeedEnabled: true });
+        await worldbookReadingCatalog.setSource(chatKey, { mode: 'custom', names: ['独立设定', '聊天档案'] });
+        await runtime.runSocialFeedPrompt({ scopeId, platform: 'wechat', userPrompt: '写一条动态。' });
+        const feedPrompt = generatedPrompts.at(-1)[0].content;
+        assert.match(feedPrompt, /她住在海边。\n\n聊天档案记载她是画师。\n\n她喜欢画海棠。/);
+        assert.doesNotMatch(feedPrompt, /主书蓝灯正文|取消勾选的内容|不能读回投影/);
+    } finally {
+        updateGlobalUxSettings(originalUx);
+        runtime.destroy();
+    }
 }
 
 async function testDefaultProductionRuntimesRenderPluginBackedWorldbookContent() {
@@ -510,7 +561,7 @@ async function testDefaultProductionRuntimesRenderPluginBackedWorldbookContent()
 async function main() {
     await testManualRequestUsesTypedSemanticsForWorldbookActivation();
     await testProactiveRequestUsesTypedSemanticsForWorldbookActivation();
-    await testDefaultProductionAdapterReadsCurrentCharacterWorldbooks();
+    await testProductionRequestsFollowCurrentReadingSource();
     await testDefaultProductionRuntimesRenderPluginBackedWorldbookContent();
     console.log('[qq-v2-worldbook-reading-integration] passed');
 }

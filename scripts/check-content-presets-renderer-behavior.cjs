@@ -146,6 +146,7 @@ async function renderCase(factory, overrides = {}, options = {}) {
     const render = factory(deps);
     const page = new FakeHTMLElement('page');
     const result = await render(page, { sheetKey: 'sheet-a', route: 'table:sheet-a' }, {
+        ...options,
         renderToken: 7,
         onCommitted() { rootState.commitCalls += 1; options.onCommitted?.(); },
         originalRenderer() { rootState.fallbackCalls += 1; },
@@ -158,6 +159,18 @@ async function main() {
     installDom();
     const moduleUrl = pathToFileURL(path.resolve('modules/content-presets/renderer.js')).href;
     const { __test__createTryRenderContentPreset: factory } = await import(moduleUrl);
+    let enumerations = 0;
+    const initialTableData = new Proxy({ 'sheet-a': { name: '测试表', content: [['字段'], ['值']] } }, {
+        ownKeys(target) { enumerations++; return Reflect.ownKeys(target); },
+    });
+    const initialNavigationContext = { catalog: [{ sheetKey: 'sheet-a' }, { sheetKey: 'sheet-b' }] };
+    const routed = await renderCase(factory, {}, { initialTableData, initialNavigationContext });
+    assert.equal(enumerations, 0, '首屏已有目录时不再枚举整库');
+    assert.equal(routed.rootState.contextOptions.initialState.canNext, true);
+    routed.rootState.updateCallback();
+    assert.equal(routed.rootState.publishCalls[0].canNext, false, '刷新时不沿用首屏目录');
+    routed.rootState.instance.dispose();
+
     const cases = [
         ['onCommitted 异常', {}, { onCommitted: () => { throw new Error('observer'); } }],
         ['订阅注册异常', { subscribeTableUpdate: () => { throw new Error('subscribe'); } }, {}],

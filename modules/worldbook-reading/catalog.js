@@ -1,12 +1,6 @@
-function asArray(value) {
-    return Array.isArray(value) ? value : [];
-}
+import { asArray, asObject, asText } from '../utils/value-coercion.js';
 
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-function entryEnabled(entry) {
+export function entryEnabled(entry) {
     return entry?.disable !== true && entry?.enabled !== false;
 }
 
@@ -22,21 +16,15 @@ function isEntryBlockedByKeyword(entry, blockedKeywords) {
     return blockedKeywords.some((keyword) => comment.includes(keyword));
 }
 
-function isQQProjection(entry) {
+export function isQQProjection(entry) {
     return entry?.extensions?.yuziPhoneQQV2?.version === 2
         || String(entry?.comment || entry?.name || '').startsWith('YuziQQ｜');
-}
-
-function entrySelected(selection, entry, bookName, uid, enabled, blockedKeywords) {
-    if (!enabled || isEntryBlockedByKeyword(entry, blockedKeywords)) return false;
-    const bookPreferences = asObject(asObject(selection)[bookName]);
-    return bookPreferences[uid] !== false;
 }
 
 export function createWorldbookReadingCatalog({ source, preferences, blockedKeywords } = {}) {
     return Object.freeze({
         async load(request = {}) {
-            const [worldbooks, selection, rawBlockedKeywords] = await Promise.all([
+            const [result, selection, rawBlockedKeywords] = await Promise.all([
                 source.load(request),
                 preferences.read(request),
                 typeof blockedKeywords?.read === 'function' ? blockedKeywords.read(request) : [],
@@ -45,22 +33,23 @@ export function createWorldbookReadingCatalog({ source, preferences, blockedKeyw
             const books = [];
             const entries = [];
 
-            for (const worldbook of asArray(worldbooks)) {
-                const bookName = String(worldbook?.name ?? '').trim();
+            for (const worldbook of asArray(result?.books ?? result)) {
+                const bookName = asText(worldbook?.name);
                 if (!bookName) continue;
-                const sourceRole = worldbook?.sourceRole === 'primary' ? 'primary' : 'additional';
+                const sourceRole = worldbook?.sourceRole || 'additional';
+                const bookPreferences = asObject(asObject(selection)[bookName]);
                 books.push(Object.freeze({ name: bookName, sourceRole }));
 
                 for (const value of asArray(worldbook?.entries)) {
                     if (isQQProjection(value)) continue;
-                    const uid = String(value?.uid ?? '').trim();
+                    const uid = asText(value?.uid);
                     if (!uid) continue;
                     const enabled = entryEnabled(value);
                     entries.push(Object.freeze({
                         ref: Object.freeze({ bookName, uid }),
                         sourceRole,
                         enabled,
-                        selected: entrySelected(selection, value, bookName, uid, enabled, normalizedBlockedKeywords),
+                        selected: enabled && bookPreferences[uid] !== false && !isEntryBlockedByKeyword(value, normalizedBlockedKeywords),
                         value,
                     }));
                 }
@@ -69,47 +58,35 @@ export function createWorldbookReadingCatalog({ source, preferences, blockedKeyw
             return Object.freeze({
                 books: Object.freeze(books),
                 entries: Object.freeze(entries),
-                issues: Object.freeze([]),
+                chatKey: result?.chatKey ?? '',
+                readingSource: result?.readingSource,
+                issues: Object.freeze(asArray(result?.issues)),
                 blockedKeywords: Object.freeze(normalizedBlockedKeywords),
             });
         },
+        async listBookNames() {
+            return source.listBookNames();
+        },
+        async setSource(chatKey, choice) {
+            return source.setSource(chatKey, choice);
+        },
         async setSelected(refs, selected, request = {}) {
             const current = asObject(await preferences.read(request));
-            const next = {};
-
-            for (const [bookName, values] of Object.entries(current)) {
-                next[bookName] = { ...asObject(values) };
-            }
-
-            if (selected === false) {
-                for (const ref of asArray(refs)) {
-                    const bookName = String(ref?.bookName ?? '').trim();
-                    const uid = String(ref?.uid ?? '').trim();
-                    if (!bookName || !uid) continue;
-                    // Reuse this operation's copy; computed keys retain their original semantics.
-                    if (!Object.hasOwn(next, bookName) || bookName === '__proto__' || uid === '__proto__') {
-                        next[bookName] = { ...asObject(next[bookName]), [uid]: false };
-                    } else {
-                        next[bookName][uid] = false;
-                    }
-                }
-            } else if (selected === true) {
-                const touchedBooks = new Set();
-                for (const ref of asArray(refs)) {
-                    const bookName = String(ref?.bookName ?? '').trim();
-                    const uid = String(ref?.uid ?? '').trim();
-                    if (!bookName || !uid || !next[bookName]) continue;
-                    delete next[bookName][uid];
-                    // Keep legacy cleanup for inherited names and custom prototypes.
-                    if (Object.getPrototypeOf(next) === Object.prototype && !Object.hasOwn(Object.prototype, bookName)) {
-                        touchedBooks.add(bookName);
-                    } else if (Object.keys(next[bookName]).length === 0) delete next[bookName];
-                }
-                for (const bookName of touchedBooks) {
-                    if (Object.keys(next[bookName]).length === 0) delete next[bookName];
+            const byBook = new Map(Object.entries(current).map(([name, values]) => [name, new Map(Object.entries(asObject(values)))]));
+            for (const ref of asArray(refs)) {
+                const bookName = asText(ref?.bookName);
+                const uid = asText(ref?.uid);
+                if (!bookName || !uid) continue;
+                let entries = byBook.get(bookName);
+                if (selected === false) {
+                    if (!entries) byBook.set(bookName, entries = new Map());
+                    entries.set(uid, false);
+                } else if (selected === true && entries) {
+                    entries.delete(uid);
+                    if (!entries.size) byBook.delete(bookName);
                 }
             }
-
+            const next = Object.fromEntries([...byBook].map(([name, entries]) => [name, Object.fromEntries(entries)]));
             await preferences.write(next, request);
         },
         async setBlockedKeywords(value, request = {}) {

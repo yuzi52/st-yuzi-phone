@@ -2,7 +2,7 @@ import { t } from '../i18n/index.js';
 import { getSheetKeys, getTableData } from '../phone-core/data-api.js';
 import { resolveTableViewerContext } from '../table-viewer/context.js';
 import { escapeHtml as html, escapeHtmlAttr as attr } from '../utils/dom-escape.js';
-import { shouldHideLeadingPlaceholderColumn, shouldSkipAutoManagedColumn } from '../utils/table-column-metadata.js';
+import { isAutoManagedRowIdColumn, shouldHideLeadingPlaceholderColumn } from '../utils/table-column-metadata.js';
 import { createDdlFieldMetadata, getDdlFieldMetadataForIndex } from '../table-viewer/ddl-field-metadata.js';
 import { buildDetailEditControlHtml } from '../table-viewer/detail-edit-field.js';
 import { detectGenericTemplateForTable } from '../phone-beautify-templates/matcher.js';
@@ -14,8 +14,8 @@ export function iconButton(action, label, path, disabled = false) {
 export const controls = () => iconButton('collapse', t('收起'), 'm6 9 6 6 6-6')
     + iconButton('settings', t('设置'), 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0');
 
-export function buildNavigation(raw, active = '') {
-    return [{ key: 'review', name: t('审核') }, ...getSheetKeys(raw).map(key => ({ key, name: raw[key].name || key }))]
+export function buildNavigation(raw, active = '', sheetKeys = getSheetKeys(raw)) {
+    return [{ key: 'review', name: t('审核') }, ...sheetKeys.map(key => ({ key, name: raw?.[key]?.name || key }))]
         .map(({ key, name }) => `<button type="button" class="yuzi-bottom-tab" data-sheet="${attr(key)}" aria-pressed="${key === active}" title="${attr(name)}"><span>${html(name)}</span></button>`).join('');
 }
 
@@ -40,23 +40,28 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
     if (editor?.active) {
         const ddlFieldMetadata = createDdlFieldMetadata({ ddl: context.sheet.sourceData?.ddl, headers, rawHeaders });
         const style = createGenericTemplateStylePayload(detectGenericTemplateForTable({ sheetKey: key, tableName, headers }), 'detail');
-        const cards = entries.map(({ row, index }) => `
+        const fields = headers.flatMap((header, col) => isAutoManagedRowIdColumn(headers, rawHeaders, col)
+            ? [] : [{ header, col, metadata: getDdlFieldMetadataForIndex(ddlFieldMetadata, col) }]);
+        const cards = entries.map(({ row, index }) => {
+            const hideLeadingPlaceholder = shouldHideLeadingPlaceholderColumn(rawHeaders, row);
+            return `
             <article class="yuzi-bottom-card yuzi-bottom-edit-card phone-generic-root ${style.className || 'phone-generic-template-scope'}" ${style.dataAttrs} style="${style.styleAttr}" data-sheet="${attr(key)}" data-row-index="${index}" data-row="${attr(String(row[0] ?? index))}">
                 <header class="yuzi-bottom-card-heading"><span>#${html(String(row[0] ?? index + 1))}</span></header>
                 <div class="phone-row-detail-card phone-generic-slot-detail phone-generic-detail-flow-list">
-                    ${headers.map((header, col) => {
-                        if (shouldSkipAutoManagedColumn({ headers, rawHeaders, row, colIndex: col, hideLeadingPlaceholder: shouldHideLeadingPlaceholderColumn(rawHeaders, row) })) return '';
+                    ${fields.map(({ header, col, metadata }) => {
+                        if (col === 0 && hideLeadingPlaceholder) return '';
                         return `<div class="phone-row-detail-kv phone-generic-slot-detail-field">
                             <div class="phone-generic-field-header"><span class="phone-row-detail-key">${html(header)}</span></div>
                             ${buildDetailEditControlHtml({
                                 key: header, value: editor.value(key, index, col, row[col]), rawColIndex: col,
-                                fieldMetadata: getDdlFieldMetadataForIndex(ddlFieldMetadata, col),
+                                fieldMetadata: metadata,
                                 isLocked: editor.saving,
                             })}
                         </div>`;
                     }).join('')}
                 </div>
-            </article>`).join('');
+            </article>`;
+        }).join('');
         return (style.scopedCss ? `<style>${style.scopedCss}</style>` : '') + (cards || `<p class="yuzi-bottom-empty">${t('暂无数据')}</p>`);
     }
     const rowLocks = deletion?.active && entries.length ? deletion.lockedRows() : null;
@@ -78,10 +83,11 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
         </article>`).join('') || `<p class="yuzi-bottom-empty">${t('暂无数据')}</p>`;
 }
 
-export function getOptionTexts(raw) {
-    const key = getSheetKeys(raw).find(key => String(raw[key]?.name || '').includes('选项'));
-    if (!key) return [];
-    return (resolveTableViewerContext(key, { initialTableData: raw })?.rows || [])
+export function getOptionTexts(raw, sheetKeys = getSheetKeys(raw)) {
+    const key = sheetKeys.find(key => String(raw?.[key]?.name || '').includes('选项'));
+    const rows = raw?.[key]?.content;
+    if (!key || !Array.isArray(rows)) return [];
+    return rows.slice(1)
         .flatMap(row => Array.isArray(row) ? row.slice(1) : [])
         .map(value => String(value ?? '').trim()).filter(Boolean);
 }

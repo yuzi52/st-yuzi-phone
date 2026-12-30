@@ -1,9 +1,7 @@
 import { navigateBack, navigateTo } from '../phone-core/routing.js';
 import { requestTableNavigationSwitch } from '../table-navigation/controls.js';
 
-function result(action, status, fromRoute, extra = {}) {
-    return Object.freeze({ ok: status === 'navigated', action, status, fromRoute, ...extra });
-}
+const result = (action, status, fromRoute, extra = {}) => Object.freeze({ ok: status === 'navigated', action, status, fromRoute, ...extra });
 
 export function createContentPresetActions(options = {}) {
     const sheetKey = String(options.sheetKey || '').trim();
@@ -13,6 +11,7 @@ export function createContentPresetActions(options = {}) {
     const navigate = options.navigateTo || navigateTo;
     const switchTable = options.requestTableNavigationSwitch || requestTableNavigationSwitch;
     const pending = new Map();
+
     const run = (action, execute) => {
         if (pending.has(action)) return pending.get(action);
         const promise = Promise.resolve().then(() => {
@@ -25,18 +24,18 @@ export function createContentPresetActions(options = {}) {
         pending.set(action, promise);
         return promise;
     };
-    const switchDirection = (action, direction) => run(action, (fromRoute) => {
-        const response = switchTable(sheetKey, direction, { isActive: isCurrent });
-        if (!response?.navigated) return result(action, response?.reason === 'inactive' ? 'stale' : 'unavailable', fromRoute);
-        return result(action, 'navigated', fromRoute, { targetRoute: response.target.route });
+
+    const switchDir = (action, direction) => run(action, (fromRoute) => {
+        const res = switchTable(sheetKey, direction, { isActive: isCurrent });
+        return res?.navigated
+            ? result(action, 'navigated', fromRoute, { targetRoute: res.target.route })
+            : result(action, res?.reason === 'inactive' ? 'stale' : 'unavailable', fromRoute);
     });
+
     return Object.freeze({
-        back: () => run('back', (fromRoute) => {
-            const targetRoute = back();
-            return result('back', 'navigated', fromRoute, { targetRoute });
-        }),
-        previousTable: () => switchDirection('previousTable', 'previous'),
-        nextTable: () => switchDirection('nextTable', 'next'),
+        back: () => run('back', fromRoute => result('back', 'navigated', fromRoute, { targetRoute: back() })),
+        previousTable: () => switchDir('previousTable', 'previous'),
+        nextTable: () => switchDir('nextTable', 'next'),
         editCurrentTable: () => run('editCurrentTable', (fromRoute) => {
             const targetRoute = `table-generic:${sheetKey}`;
             navigate(targetRoute);

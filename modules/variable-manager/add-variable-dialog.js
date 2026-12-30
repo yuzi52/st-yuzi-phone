@@ -4,15 +4,12 @@ import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
 import { addFloorVariable } from './variable-api.js';
 import { findVariableGroup, isVariableGroup, isVariableKey } from './variable-path.js';
 
-function childGroups(data, location) {
-    return Object.entries(findVariableGroup(data, location) || {})
-        .filter(([key, value]) => isVariableKey(key) && isVariableGroup(value))
-        .map(([key]) => key);
-}
+const childGroups = (data, location) => Object.entries(findVariableGroup(data, location) || {})
+    .filter(([key, value]) => isVariableKey(key) && isVariableGroup(value))
+    .map(([key]) => key);
 
 function automaticType(text) {
     const trimmed = text.trim();
-    // Codes such as 001 and long integer identifiers should stay as entered.
     if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) return 'text';
     const value = Number(trimmed);
     return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)) ? 'number' : 'text';
@@ -20,8 +17,7 @@ function automaticType(text) {
 
 function hasEditableKeys(value) {
     if (Array.isArray(value)) return value.every(hasEditableKeys);
-    return !isVariableGroup(value) || Object.entries(value)
-        .every(([key, child]) => isVariableKey(key) && hasEditableKeys(child));
+    return !isVariableGroup(value) || Object.entries(value).every(([key, child]) => isVariableKey(key) && hasEditableKeys(child));
 }
 
 function readContent(raw, type) {
@@ -36,7 +32,7 @@ function readContent(raw, type) {
             throw new Error(t("请输入「是」或「否」。"));
         case 'json': {
             let value;
-            try { value = JSON.parse(text); } catch { /* Invalid JSON retains the draft. */ }
+            try { value = JSON.parse(text); } catch { /* retain draft */ }
             if (value !== null && typeof value !== 'object') throw new Error(t("请输入有效的 JSON 数组、对象或 null。"));
             if (!hasEditableKeys(value)) throw new Error(t("JSON 对象中的名称不能含有点号、方括号、换行或使用保留名称。"));
             return value;
@@ -92,13 +88,10 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
     overlay.setAttribute('aria-labelledby', 'vm-add-title');
     overlay.innerHTML = buildAddVariableForm();
     const form = overlay.firstElementChild;
-    const locationRow = form.querySelector('.vm-add-location');
-    const locationHint = form.querySelector('[data-vm-add-location-hint]');
-    const nameInput = form.querySelector('#vm-add-name');
-    const valueInput = form.querySelector('#vm-add-value');
-    const typeValue = form.querySelector('[data-vm-add-type]');
-    const errorBox = form.querySelector('#vm-add-error');
-    const submit = form.querySelector('button[type="submit"]');
+    const [locationRow, locationHint, nameInput, valueInput, typeValue, errorBox, submit] = [
+        '.vm-add-location', '[data-vm-add-location-hint]', '#vm-add-name',
+        '#vm-add-value', '[data-vm-add-type]', '#vm-add-error', 'button[type="submit"]',
+    ].map((sel) => form.querySelector(sel));
     const typeLabels = { auto: t("自动识别"), text: t("文字"), number: t("数字"), boolean: t("是 / 否"), json: t("JSON（数组、对象或空值）") };
     let location = [];
     let contentType = 'auto';
@@ -127,18 +120,26 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
         field?.focus();
     };
 
+    const setBusy = (busy) => {
+        saving = busy;
+        for (const control of [...form.elements]) control.disabled = busy;
+        form.toggleAttribute('aria-busy', busy);
+        if (busy) form.setAttribute('aria-busy', 'true');
+        submit.textContent = busy ? t("添加中…") : t("添加");
+    };
+
     const renderLocation = () => {
         const canGoDeeper = location.length > 0 && childGroups(target.data, location).length > 0;
-        const other = t("其他");
-        locationRow.innerHTML = (location.length ? location : [other]).map((key, index) => `
+        const chips = (location.length ? location : [t("其他")]).map((key, index) => `
             ${index ? '<span class="vm-add-path-chevron" aria-hidden="true">›</span>' : ''}
             <span class="vm-add-path-chip">
                 <button type="button" class="phone-ios-mini-btn vm-add-path-choice" data-vm-add-location="${index}" title="${escapeHtmlAttr(key)}" aria-haspopup="dialog">${escapeHtml(key)}</button>
                 ${index ? `<button type="button" class="phone-ios-mini-btn vm-add-path-remove" data-vm-add-remove="${index}" aria-label="${escapeHtmlAttr(t`去掉「${key}」这一级`)}">×</button>` : ''}
             </span>
-        `).join('') + (canGoDeeper ? `
-            <span class="vm-add-path-chevron" aria-hidden="true">›</span>
-            <button type="button" class="phone-ios-mini-btn vm-add-path-next" data-vm-add-location="${location.length}" aria-haspopup="dialog">${t`＋ 选子分组`}</button>` : '');
+        `).join('');
+        locationRow.innerHTML = chips + (canGoDeeper
+            ? `<span class="vm-add-path-chevron" aria-hidden="true">›</span><button type="button" class="phone-ios-mini-btn vm-add-path-next" data-vm-add-location="${location.length}" aria-haspopup="dialog">${t`＋ 选子分组`}</button>`
+            : '');
         locationHint.hidden = !canGoDeeper;
         locationHint.textContent = canGoDeeper ? t`不选子分组，也可以直接加到「${location.at(-1)}」。` : '';
     };
@@ -158,11 +159,11 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
 
     const choose = (title, groups, onSelect) => {
         closePicker = showSettingsOptionSheet({
-            title, groups, runtime, onSelect,
-            onClose: () => {
-                closePicker = null;
-                overlay.inert = false;
-            },
+            title,
+            groups,
+            runtime,
+            onSelect,
+            onClose: () => { closePicker = null; overlay.inert = false; },
         });
         overlay.inert = Boolean(closePicker);
     };
@@ -176,14 +177,16 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
             const index = Number(button.dataset.vmAddLocation);
             const parent = location.slice(0, index);
             const keys = childGroups(target.data, parent);
-            const options = (index === 0 ? ['', ...keys] : keys).map(value => ({
-                value, label: value || t("其他"), selected: value === (location[index] ?? ''),
+            const options = (index === 0 ? ['', ...keys] : keys).map((value) => ({
+                value,
+                label: value || t("其他"),
+                selected: value === (location[index] ?? ''),
             }));
-            choose(index === 0 ? t("选择添加位置") : t("选择子分组"), [{ options }], value => {
+            choose(index === 0 ? t("选择添加位置") : t("选择子分组"), [{ options }], (value) => {
                 changeLocation(value ? [...parent, value] : []);
             });
         } else if (button.dataset.vmAddAction === 'type') {
-            const optionsFor = keys => keys.map(value => ({ value, label: typeLabels[value], selected: value === contentType }));
+            const optionsFor = (keys) => keys.map((value) => ({ value, label: typeLabels[value], selected: value === contentType }));
             choose(t("内容类型"), [
                 { options: optionsFor(['auto', 'text', 'number', 'boolean']) },
                 { header: t("高级选项"), options: optionsFor(['json']) },
@@ -197,10 +200,7 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
         }
     });
 
-    layer.bind(form, 'input', () => {
-        setError();
-        renderType();
-    });
+    layer.bind(form, 'input', () => { setError(); renderType(); });
 
     layer.bind(form, 'submit', async (event) => {
         event.preventDefault();
@@ -209,18 +209,10 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
         if (!name) return setError(t("请填写变量名称。"), nameInput);
         if (!isVariableKey(name)) return setError(t("变量名称不能含有点号、方括号、换行或使用保留名称。"), nameInput);
         let value;
-        try {
-            value = readContent(valueInput.value, contentType);
-        } catch (error) {
-            return setError(error.message, valueInput);
-        }
+        try { value = readContent(valueInput.value, contentType); } catch (error) { return setError(error.message, valueInput); }
 
         setError();
-        saving = true;
-        const controls = [...form.elements];
-        for (const control of controls) control.disabled = true;
-        form.setAttribute('aria-busy', 'true');
-        submit.textContent = t("添加中…");
+        setBusy(true);
         let added;
         let failure;
         try {
@@ -236,10 +228,7 @@ export function showAddVariableDialog(page, { target, runtime, onAdded }) {
             onAdded(added);
             return;
         }
-        saving = false;
-        for (const control of controls) control.disabled = false;
-        form.removeAttribute('aria-busy');
-        submit.textContent = t("添加");
+        setBusy(false);
         const field = failure?.code === 'duplicate' ? nameInput : null;
         setError(failure?.message || t("添加失败"), field);
         if (!field) submit.focus({ preventScroll: true });

@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { asText as plainText } from '../utils/value-coercion.js';
 /**
  * Stable generated-image ownership for table content.
  *
@@ -11,10 +12,6 @@ const OWNERSHIP_KEY_VERSION = 'yuzi-stable-image-ownership/v1';
 
 function text(value) {
     return String(value ?? '').normalize('NFKC').trim();
-}
-
-function plainText(value) {
-    return String(value ?? '').trim();
 }
 
 function valuesEqual(left, right) {
@@ -86,21 +83,17 @@ function normalizeCandidate(candidate, identityRule) {
 
 function validateCandidates(target, candidates) {
     if (!Array.isArray(candidates)) return { ok: false, reason: 'identity-candidates-required' };
-    const matchingTargets = candidates
-        .map(candidate => normalizeCandidate(candidate, target.identityRule))
-        .filter(Boolean)
-        .filter(candidate => valuesEqual(candidate, target.identityValues));
-
-    if (matchingTargets.length !== 1) {
-        return {
-            ok: false,
-            reason: matchingTargets.length > 1 ? 'identity-duplicate' : 'identity-not-found',
-        };
+    let matched = false;
+    for (const candidate of candidates) {
+        const values = normalizeCandidate(candidate, target.identityRule);
+        if (!values || !valuesEqual(values, target.identityValues)) continue;
+        if (matched) return { ok: false, reason: 'identity-duplicate' };
+        matched = true;
     }
-    return { ok: true };
+    return matched ? { ok: true } : { ok: false, reason: 'identity-not-found' };
 }
 
-function copyRecord(record) {
+export function copyStableImageOwnershipRecord(record) {
     if (!record || typeof record !== 'object') return null;
     return {
         chatScope: plainText(record.chatScope),
@@ -177,7 +170,7 @@ export function createStableImageOwnershipService(options = {}) {
     async function read(targetInput) {
         const resolved = resolveTarget(targetInput);
         if (!resolved.ok) return null;
-        const record = copyRecord(await store.read(resolved.target.key));
+        const record = copyStableImageOwnershipRecord(await store.read(resolved.target.key));
         return record?.key === resolved.target.key ? record : null;
     }
 
@@ -229,7 +222,7 @@ export function createStableImageOwnershipService(options = {}) {
             isStillOwned = false;
         }
         if (isStillOwned !== true) {
-            activeTickets.delete(ticket.key);
+            if (ticketIsActive(ticket)) activeTickets.delete(ticket.key);
             return { ok: false, status: 'stale', reason: 'ownership-changed' };
         }
         if (!ticketIsActive(ticket)) {
@@ -247,12 +240,12 @@ export function createStableImageOwnershipService(options = {}) {
                 savedAt: Number(now()) || 0,
             };
             await store.write(record);
-            activeTickets.delete(ticket.key);
+            if (ticketIsActive(ticket)) activeTickets.delete(ticket.key);
             return {
                 ok: true,
                 status: 'replaced',
                 previousImagePath: readImagePath(previous),
-                record: copyRecord(record),
+                record: copyStableImageOwnershipRecord(record),
             };
         } catch (_error) {
             return { ok: false, status: 'failed', reason: 'ownership-save-failed' };

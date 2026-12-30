@@ -1,5 +1,5 @@
 import { Logger } from '../error-handler.js';
-import { getSillyTavernContext } from './context-bridge.js';
+import { getFreshSillyTavernContext, getSillyTavernContext } from './context-bridge.js';
 
 let tavernHelper = null;
 
@@ -184,6 +184,12 @@ export async function getCurrentCharacterWorldbooks(options = {}) {
     }
 }
 
+export async function getCurrentChatWorldbook(options = {}) {
+    const method = resolveHelperOrGlobalMethod('getChatWorldbookName', options);
+    const name = method ? await method('current') : getFreshSillyTavernContext()?.chatMetadata?.world_info;
+    return typeof name === 'string' ? name.trim() || null : null;
+}
+
 export async function getWorldbook(worldbookName, options = {}) {
     const strict = options.strict === true;
     const safeWorldbookName = String(worldbookName || '').trim();
@@ -200,6 +206,7 @@ export async function getWorldbook(worldbookName, options = {}) {
 
     try {
         const result = await Promise.resolve(method(safeWorldbookName));
+        if (strict && !Array.isArray(result)) throw new Error('getWorldbook returned no entries array');
         return Array.isArray(result) ? result : [];
     } catch (error) {
         warnUnlessSilent(options, '[玉子手机] 获取世界书条目失败:', error);

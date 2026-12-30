@@ -6,21 +6,16 @@ let fusionPageCleanup = null;
 
 export function revokeFusionDownloadUrl() {
     if (!activeDownloadUrl) return;
-
     try {
         URL.revokeObjectURL(activeDownloadUrl);
     } catch (error) {
         Logger.warn('[phone-fusion] revokeObjectURL failed:', error);
     }
-
     activeDownloadUrl = null;
 }
 
 export function setFusionDownloadUrl(nextUrl) {
-    if (activeDownloadUrl && activeDownloadUrl !== nextUrl) {
-        revokeFusionDownloadUrl();
-    }
-
+    if (activeDownloadUrl && activeDownloadUrl !== nextUrl) revokeFusionDownloadUrl();
     activeDownloadUrl = nextUrl || null;
 }
 
@@ -32,16 +27,12 @@ export function cleanupFusionPageResources() {
             Logger.warn('[phone-fusion] page cleanup failed:', error);
         }
     }
-
     fusionPageCleanup = null;
     revokeFusionDownloadUrl();
 }
 
 export function createFusionPageRuntime(container) {
-    if (!(container instanceof HTMLElement)) {
-        return null;
-    }
-
+    if (!(container instanceof HTMLElement)) return null;
     cleanupFusionPageResources();
 
     const runtime = createRuntimeScope('phone-fusion-runtime');
@@ -52,49 +43,32 @@ export function createFusionPageRuntime(container) {
         disposed = true;
         runtime.dispose();
         revokeFusionDownloadUrl();
-        if (fusionPageCleanup === dispose) {
-            fusionPageCleanup = null;
-        }
+        if (fusionPageCleanup === dispose) fusionPageCleanup = null;
     };
 
-    const observeAfterConnected = () => {
-        const observerRoot = document.body;
-        if (!(observerRoot instanceof HTMLElement)) return;
-
-        const register = () => {
-            if (disposed || runtime.isDisposed?.()) return;
-            runtime.observeDisconnection(container, dispose, {
-                observerRoot,
-                childList: true,
-                subtree: true,
-            });
-        };
-
-        if (container.isConnected) {
-            register();
-            return;
-        }
-
+    const observerRoot = document.body;
+    if (observerRoot instanceof HTMLElement) {
         let frameCount = 0;
-        const wait = () => {
+        const waitOrObserve = () => {
             if (disposed || runtime.isDisposed?.()) return;
             if (container.isConnected) {
-                register();
+                runtime.observeDisconnection(container, dispose, {
+                    observerRoot,
+                    childList: true,
+                    subtree: true,
+                });
                 return;
             }
-            frameCount += 1;
-            if (frameCount >= 30) {
+            if (++frameCount >= 30) {
                 dispose();
                 return;
             }
-            runtime.requestAnimationFrame(wait);
+            runtime.requestAnimationFrame(waitOrObserve);
         };
-        runtime.requestAnimationFrame(wait);
-    };
+        waitOrObserve();
+    }
 
-    observeAfterConnected();
     fusionPageCleanup = dispose;
-
     return {
         addEventListener: (...args) => runtime.addEventListener(...args),
         registerCleanup: (...args) => runtime.registerCleanup(...args),
@@ -107,14 +81,10 @@ export function createFusionPageRuntime(container) {
     };
 }
 
-export function bindFusionContainerCleanup(container) {
-    return createFusionPageRuntime(container);
-}
+export const bindFusionContainerCleanup = createFusionPageRuntime;
 
 export function clearFusionResult(container) {
     revokeFusionDownloadUrl();
     const resultEl = container?.querySelector?.('#phone-fusion-result');
-    if (resultEl instanceof HTMLElement) {
-        resultEl.innerHTML = '';
-    }
+    if (resultEl instanceof HTMLElement) resultEl.innerHTML = '';
 }

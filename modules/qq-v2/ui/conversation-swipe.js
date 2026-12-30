@@ -20,130 +20,56 @@ export function clampConversationSwipeOffset(offset, revealWidth) {
     return Math.min(0, Math.max(-width, value));
 }
 
-export function bindConversationSwipeGesture({
-    shell,
-    row,
-    deleteAction,
-    threshold = DEFAULT_THRESHOLD,
-    axisThreshold = DEFAULT_AXIS_THRESHOLD,
-    onSettle = () => {},
-} = {}) {
-    if (!(shell instanceof HTMLElement) || !(row instanceof HTMLElement) || !(deleteAction instanceof HTMLElement)) {
-        return () => {};
-    }
-
+// 会话行按下即捕获指针。消息行等到确实左滑再捕获，保留气泡内按钮的点击。
+export function bindRowSwipe(row, { axisThreshold = DEFAULT_AXIS_THRESHOLD, start, move, finish, cancel, reset }) {
     let activePointer = null;
     let suppressClickUntil = 0;
-
-    const readRevealWidth = () => Math.max(
-        1,
-        deleteAction.getBoundingClientRect().width || deleteAction.offsetWidth || 0,
-    );
-
-    const resetDragVisual = (open) => {
-        shell.classList.remove('is-dragging', 'is-revealing');
-        shell.style.removeProperty('--yuzi-qq-swipe-offset');
-        shell.classList.toggle('is-swiped', open);
+    const capture = (id) => {
+        try { row.setPointerCapture?.(id); } catch {}
     };
-
-    const settle = (open, reason) => {
-        resetDragVisual(open);
-        onSettle({ open, reason });
-    };
-
-    const releasePointer = () => {
-        const pointerId = activePointer?.pointerId;
+    const release = () => {
+        const id = activePointer?.pointerId;
         activePointer = null;
-        if (pointerId == null) return;
-        try {
-            if (row.hasPointerCapture?.(pointerId)) row.releasePointerCapture(pointerId);
-        } catch {
-            // Losing capture during rerender is harmless; the visual state is already settled.
-        }
+        if (id == null) return;
+        try { if (row.hasPointerCapture?.(id)) row.releasePointerCapture(id); } catch {}
     };
+    const suppressClick = () => { suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS; };
+    const point = (event) => ({ x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 });
+    const current = (event) => activePointer?.pointerId === event.pointerId ? activePointer : null;
 
     const handlePointerDown = (event) => {
-        if (event.isPrimary === false) return;
-        if (event.pointerType === 'mouse' && event.button !== 0) return;
-
-        activePointer = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            startOpen: shell.classList.contains('is-swiped'),
-            axis: '',
-            verticalSettled: false,
-        };
-        try {
-            row.setPointerCapture?.(event.pointerId);
-        } catch {
-            // Pointer capture is an enhancement; document hit testing still provides a usable fallback.
-        }
+        if (event.isPrimary === false || (event.pointerType === 'mouse' && event.button !== 0)) return;
+        activePointer = { pointerId: event.pointerId, origin: point(event), axis: '' };
+        start?.(activePointer, capture);
     };
-
     const handlePointerMove = (event) => {
-        const state = activePointer;
-        if (!state || state.pointerId !== event.pointerId) return;
-
-        const horizontal = event.clientX - state.startX;
-        const vertical = event.clientY - state.startY;
+        const state = current(event);
+        if (!state) return;
+        const { x, y } = point(event);
+        const horizontal = x - state.origin.x;
+        const vertical = y - state.origin.y;
         if (!state.axis) {
             if (Math.max(Math.abs(horizontal), Math.abs(vertical)) < axisThreshold) return;
             state.axis = Math.abs(horizontal) >= Math.abs(vertical) ? 'horizontal' : 'vertical';
         }
-
-        if (state.axis === 'vertical') {
-            if (!state.verticalSettled) {
-                state.verticalSettled = true;
-                settle(false, 'vertical');
-            }
-            return;
-        }
-
-        event.preventDefault();
-        const revealWidth = readRevealWidth();
-        const startOffset = state.startOpen ? -revealWidth : 0;
-        const offset = clampConversationSwipeOffset(startOffset + horizontal, revealWidth);
-        shell.classList.add('is-dragging');
-        shell.classList.toggle('is-revealing', offset < 0);
-        shell.style.setProperty('--yuzi-qq-swipe-offset', `${offset}px`);
+        move(state, horizontal, event, capture);
     };
-
     const handlePointerUp = (event) => {
-        const state = activePointer;
-        if (!state || state.pointerId !== event.pointerId) return;
-
-        const end = { x: event.clientX, y: event.clientY };
-        if (state.axis === 'horizontal') {
-            const direction = resolveConversationSwipe(
-                { x: state.startX, y: state.startY },
-                end,
-                { threshold },
-            );
-            const open = direction === 'open'
-                ? true
-                : direction === 'close'
-                    ? false
-                    : state.startOpen;
-            suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
-            event.preventDefault();
-            settle(open, direction);
-        } else if (state.axis === 'vertical') {
-            suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
-        }
-        releasePointer();
+        const state = current(event);
+        if (!state) return;
+        finish(state, { x: event.clientX, y: event.clientY }, event, suppressClick);
+        release();
     };
-
     const handlePointerCancel = (event) => {
-        const state = activePointer;
-        if (!state || state.pointerId !== event.pointerId) return;
-        settle(state.axis === 'vertical' ? false : state.startOpen, 'cancel');
-        releasePointer();
+        const state = current(event);
+        if (!state) return;
+        cancel(state, 'cancel');
+        release();
     };
-
     const handleLostPointerCapture = (event) => {
-        if (!activePointer || activePointer.pointerId !== event.pointerId) return;
-        settle(activePointer.axis === 'vertical' ? false : activePointer.startOpen, 'capture-lost');
+        const state = current(event);
+        if (!state) return;
+        cancel(state, 'capture-lost');
         activePointer = null;
     };
 
@@ -172,7 +98,66 @@ export function bindConversationSwipeGesture({
         row.removeEventListener('lostpointercapture', handleLostPointerCapture);
         row.removeEventListener('dragstart', preventNativeDrag);
         row.removeEventListener('click', handleClick, true);
-        resetDragVisual(false);
+        reset();
         activePointer = null;
     };
+}
+
+export function bindConversationSwipeGesture({
+    shell,
+    row,
+    deleteAction,
+    threshold = DEFAULT_THRESHOLD,
+    axisThreshold = DEFAULT_AXIS_THRESHOLD,
+    onSettle = () => {},
+} = {}) {
+    if (!(shell instanceof HTMLElement) || !(row instanceof HTMLElement) || !(deleteAction instanceof HTMLElement)) {
+        return () => {};
+    }
+
+    const readRevealWidth = () => Math.max(
+        1,
+        deleteAction.getBoundingClientRect().width || deleteAction.offsetWidth || 0,
+    );
+
+    const resetDragVisual = (open) => {
+        shell.classList.remove('is-dragging', 'is-revealing');
+        shell.style.removeProperty('--yuzi-qq-swipe-offset');
+        shell.classList.toggle('is-swiped', open);
+    };
+
+    const settle = (open, reason) => {
+        resetDragVisual(open);
+        onSettle({ open, reason });
+    };
+
+    return bindRowSwipe(row, {
+        axisThreshold,
+        start(state, capture) {
+            state.startOpen = shell.classList.contains('is-swiped');
+            capture(state.pointerId);
+        },
+        move(state, horizontal, event) {
+            if (state.axis === 'vertical') {
+                if (!state.verticalSettled) settle(false, 'vertical');
+                state.verticalSettled = true;
+                return;
+            }
+            event.preventDefault();
+            const width = readRevealWidth();
+            const offset = clampConversationSwipeOffset((state.startOpen ? -width : 0) + horizontal, width);
+            shell.classList.add('is-dragging');
+            shell.classList.toggle('is-revealing', offset < 0);
+            shell.style.setProperty('--yuzi-qq-swipe-offset', `${offset}px`);
+        },
+        finish(state, end, event, suppressClick) {
+            if (state.axis) suppressClick();
+            if (state.axis !== 'horizontal') return;
+            const direction = resolveConversationSwipe(state.origin, end, { threshold });
+            event.preventDefault();
+            settle(direction === 'ignore' ? state.startOpen : direction === 'open', direction);
+        },
+        cancel: (state, reason) => settle(state.axis === 'vertical' ? false : state.startOpen, reason),
+        reset: () => resetDragVisual(false),
+    });
 }

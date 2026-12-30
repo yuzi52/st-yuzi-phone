@@ -105,7 +105,6 @@ async function testViewerRuntimeStartSession(runtimeModule) {
         sheetKey: 'sheet_runtime',
         rerenderViewer: () => {},
         runtimeDeps: {
-            getModalById: () => null,
             acquireCurrentViewingSheet: (sheetKey) => {
                 order.push(`acquire:${sheetKey}`);
                 return { sheetKey };
@@ -135,6 +134,33 @@ async function testViewerRuntimeStartSession(runtimeModule) {
     assert.ok(order.includes('release:sheet_runtime'));
 }
 
+async function testCancelledViewer(runtimeModule) {
+    const { removeRoutePage } = await import('../modules/phone-core/route-page-lifecycle.js');
+    const { windowTarget } = installDomGlobals();
+    const frames = new Set();
+    windowTarget.requestAnimationFrame = fn => { frames.add(fn); return fn; };
+    windowTarget.cancelAnimationFrame = fn => frames.delete(fn);
+    let releases = 0;
+    let unrelatedModalClosed = false;
+    document.getElementById = () => ({ __yuziCleanup() { unrelatedModalClosed = true; } });
+    const page = new FakeHTMLElement('pending');
+    page.isConnected = false;
+    const runtime = runtimeModule.createViewerRuntime({
+        container: page, sheetKey: 'sheet_pending',
+        runtimeDeps: {
+            acquireCurrentViewingSheet: () => ({}),
+            releaseCurrentViewingSheet: () => { releases++; },
+        },
+    });
+    runtime.startViewerSession();
+    removeRoutePage(page);
+    assert.equal(frames.size, 0, '未挂载的候选页被丢弃后不能逐帧轮询');
+    assert.equal(runtime.isDisposed(), true);
+    runtime.dispose();
+    assert.equal(releases, 1);
+    assert.equal(unrelatedModalClosed, false, '取消候选页不影响当前页的弹窗');
+}
+
 async function testViewingSheetLeaseRace(callbacksModule) {
     callbacksModule.setCurrentViewingSheet(null);
     const ownerA = callbacksModule.acquireCurrentViewingSheet('sheet_a');
@@ -145,6 +171,18 @@ async function testViewingSheetLeaseRace(callbacksModule) {
     assert.equal(callbacksModule.releaseCurrentViewingSheet(ownerB), true);
     assert.equal(callbacksModule.getCurrentViewingSheet(), null);
     assert.equal(callbacksModule.releaseCurrentViewingSheet(ownerA), false);
+
+    const visible = callbacksModule.acquireCurrentViewingSheet('visible');
+    const first = callbacksModule.acquireCurrentViewingSheet('first');
+    const second = callbacksModule.acquireCurrentViewingSheet('second');
+    assert.equal(callbacksModule.releaseCurrentViewingSheet(first), false);
+    assert.equal(callbacksModule.releaseCurrentViewingSheet(second), true);
+    assert.equal(callbacksModule.getCurrentViewingSheet(), 'visible', '取消候选页后原页继续接收更新');
+    assert.equal(callbacksModule.isCurrentViewingSheetOwner(visible), true);
+    const { resetPhoneCoreState } = await import('../modules/phone-core/state.js');
+    resetPhoneCoreState();
+    assert.equal(callbacksModule.releaseCurrentViewingSheet(visible), false);
+    assert.equal(callbacksModule.getCurrentViewingSheet(), null);
 }
 
 async function testViewerRuntimeSuppressDepth(runtimeModule) {
@@ -315,6 +353,7 @@ async function main() {
     const { runtimeModule, genericRuntimeModule, callbacksModule } = await importViewerModules();
 
     await testViewerRuntimeStartSession(runtimeModule);
+    await testCancelledViewer(runtimeModule);
     await testViewingSheetLeaseRace(callbacksModule);
     await testViewerRuntimeSuppressDepth(runtimeModule);
     await testGenericRuntimeStartOrder(genericRuntimeModule);

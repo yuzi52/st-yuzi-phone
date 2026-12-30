@@ -110,6 +110,10 @@ class FakeElement {
         return child;
     }
 
+    prepend(...children) {
+        this.replaceChildren(...children, ...this.children);
+    }
+
     removeChild(child) {
         const index = this.children.indexOf(child);
         if (index >= 0) this.children.splice(index, 1);
@@ -120,6 +124,15 @@ class FakeElement {
     replaceChildren(...children) {
         [...this.children].forEach((child) => this.removeChild(child));
         this.append(...children);
+    }
+
+    replaceWith(node) {
+        const parent = this.parentNode;
+        if (!parent || node === this) return;
+        node.remove();
+        parent.children[parent.children.indexOf(this)] = node;
+        node.parentNode = parent;
+        this.parentNode = null;
     }
 
     remove() {

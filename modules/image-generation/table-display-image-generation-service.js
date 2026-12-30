@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { asText as plainText } from '../utils/value-coercion.js';
 import {
     createStableImageOwnershipTarget,
     validateStableImageOwnershipTarget,
@@ -8,10 +9,6 @@ const GENERATED_IMAGE_FOLDER = 'yuzi-phone-generated';
 
 function text(value) {
     return String(value ?? '').normalize('NFKC').trim();
-}
-
-function plainText(value) {
-    return String(value ?? '').trim();
 }
 
 function copyCanvas(canvas) {
@@ -39,12 +36,6 @@ function copyCanvas(canvas) {
     };
 }
 
-function valuesForFields(rowValues, fields) {
-    if (Array.isArray(rowValues)) return rowValues.length === fields.length ? [...rowValues] : null;
-    if (!rowValues || typeof rowValues !== 'object') return null;
-    return fields.map(field => rowValues[field]);
-}
-
 function promptValuesForFields(rowValues, fields) {
     if (!rowValues || typeof rowValues !== 'object' || Array.isArray(rowValues)) return null;
     return Object.fromEntries(fields.map(field => [field, rowValues[field]]));
@@ -60,24 +51,14 @@ function targetContext(input = {}) {
             chatScope: input.chatScope,
             physicalTable: canvas.tableName,
             identityFields: canvas.stableIdentityFields,
-            identityValues: valuesForFields(input.rowValues, canvas.stableIdentityFields),
+            identityValues: typeof input.rowValues === 'object' ? input.rowValues : null,
             canvas: canvas.id,
         });
     } catch (_error) {
         return { ok: false, reason: 'target-invalid' };
     }
 
-    const candidateRows = Array.isArray(input.candidateRows) ? input.candidateRows : null;
-    const identityCandidates = candidateRows?.map(row => (
-        valuesForFields(row, canvas.stableIdentityFields)
-    ));
-    return {
-        ok: true,
-        canvas,
-        target,
-        identityCandidates,
-        promptValues: promptValuesForFields(input.rowValues, canvas.promptFields),
-    };
+    return { ok: true, canvas, target };
 }
 
 function invalidTargetResult(reason) {
@@ -150,21 +131,42 @@ export function createTableDisplayImageGenerationService(options = {}) {
         publish(request.target, result);
     }
 
-    async function runOperation(context, operation, signal, work) {
-        if (inFlight.has(context.target.key)) {
+    async function runOperation(input, operation, work) {
+        const context = targetContext(input);
+        if (!context.ok) return invalidTargetResult(context.reason);
+        const { target } = context;
+        const identityCandidates = Array.isArray(input.candidateRows) ? input.candidateRows.map(row => {
+            if (Array.isArray(row)) return [...row];
+            return row && typeof row === 'object' ? target.identityRule.map(field => row[field]) : null;
+        }) : null;
+        const validation = validateStableImageOwnershipTarget({ target, identityCandidates });
+        if (!validation.ok) return invalidTargetResult(validation.reason);
+        if (inFlight.has(target.key)) {
             return { ok: false, status: 'busy', reason: 'generation-in-progress' };
         }
-        signal ||= options.getSessionSignal?.();
+        const signal = input.signal || options.getSessionSignal?.();
         if (signal?.aborted) return staleResult();
-        const request = { target: context.target, operation, signal };
+        const request = { target, operation, signal };
         request.cancel = () => finishRequest(request, staleResult());
-        const isCurrent = () => inFlight.get(context.target.key) === request && !signal?.aborted;
-        inFlight.set(context.target.key, request);
+        const isCurrent = () => inFlight.get(target.key) === request && !signal?.aborted;
+        const begin = () => ownershipService.beginReplacement({ target, identityCandidates, isCurrent });
+        const commit = (ticket, imagePath, clear = false) => ownershipService.commitReplacement({
+            ticket, imagePath, clear,
+            recheckOwnership: async target => isCurrent() && await isCurrentTarget({
+                target,
+                canvas: input.canvas,
+                chatScope: context.target.chatScope,
+                rowValues: input.rowValues,
+                ...(operation === 'generate' ? { candidateRows: input.candidateRows } : {}),
+                requestContext: input.requestContext,
+            }) && isCurrent(),
+        });
+        inFlight.set(target.key, request);
         signal?.addEventListener('abort', request.cancel, { once: true });
-        publish(context.target);
+        publish(target);
         let result;
         try {
-            result = await work({ isCurrent, signal });
+            result = isCurrent() ? await work(context, { isCurrent, signal, begin, commit }) : staleResult();
             return result;
         } catch {
             result = { ok: false, status: 'failed', reason: operation === 'generate' ? 'image-generation-failed' : 'image-storage-failed' };
@@ -181,14 +183,15 @@ export function createTableDisplayImageGenerationService(options = {}) {
         const composePrompt = typeof input.composePrompt === 'function'
             ? input.composePrompt
             : defaultComposePrompt;
-        if (!composePrompt || !context.promptValues) {
+        const promptValues = promptValuesForFields(input.rowValues, context.canvas.promptFields);
+        if (!composePrompt || !promptValues) {
             return { ok: false, reason: 'natural-prompt-required' };
         }
         try {
             const naturalPrompt = plainText(await composePrompt({
                 canvas: input.canvas,
                 chatScope: context.target.chatScope,
-                promptValues: context.promptValues,
+                promptValues,
             }));
             return naturalPrompt
                 ? { ok: true, naturalPrompt }
@@ -199,16 +202,7 @@ export function createTableDisplayImageGenerationService(options = {}) {
     }
 
     async function generate(input = {}) {
-        const context = targetContext(input);
-        if (!context.ok) return invalidTargetResult(context.reason);
-
-        const validation = validateStableImageOwnershipTarget({
-            target: context.target,
-            identityCandidates: context.identityCandidates,
-        });
-        if (!validation.ok) return invalidTargetResult(validation.reason);
-
-        return runOperation(context, 'generate', input.signal, async ({ isCurrent, signal }) => {
+        return runOperation(input, 'generate', async (context, { isCurrent, signal, begin, commit }) => {
             let enabled;
             try {
                 enabled = await isTableEnabled({ chatScope: context.target.chatScope, tableName: context.canvas.tableName, canvas: input.canvas });
@@ -218,11 +212,7 @@ export function createTableDisplayImageGenerationService(options = {}) {
             const prompt = await composeNaturalPrompt(input, context);
             if (!isCurrent()) return staleResult();
             if (!prompt.ok) return { ok: false, status: 'invalid-input', reason: prompt.reason };
-            const started = await ownershipService.beginReplacement({
-                target: context.target,
-                identityCandidates: context.identityCandidates,
-                isCurrent,
-            });
+            const started = await begin();
             if (!started.ok) return started;
             if (!isCurrent()) return staleResult();
 
@@ -247,18 +237,7 @@ export function createTableDisplayImageGenerationService(options = {}) {
                 return failureResult(generation, started.previousImagePath);
             }
 
-            const committed = await ownershipService.commitReplacement({
-                ticket: started.ticket,
-                imagePath,
-                recheckOwnership: async target => isCurrent() && await isCurrentTarget({
-                    target,
-                    canvas: input.canvas,
-                    chatScope: context.target.chatScope,
-                    rowValues: input.rowValues,
-                    candidateRows: input.candidateRows,
-                    requestContext: input.requestContext,
-                }) && isCurrent(),
-            });
+            const committed = await commit(started.ticket, imagePath);
             if (!committed.ok) {
                 return { ...committed, previousImagePath: started.previousImagePath };
             }
@@ -276,13 +255,9 @@ export function createTableDisplayImageGenerationService(options = {}) {
     // Upload and clear share exactly the same stable target and lock as generation.
     // Clear removes the association, not the shared file from disk.
     async function replaceImage(input = {}, clear = false) {
-        const context = targetContext(input);
-        if (!context.ok) return invalidTargetResult(context.reason);
-        const validation = validateStableImageOwnershipTarget({ target: context.target, identityCandidates: context.identityCandidates });
-        if (!validation.ok) return invalidTargetResult(validation.reason);
-        if (!clear && typeof options.storeImage !== 'function') return { ok: false, status: 'unavailable', reason: 'image-storage-unavailable' };
-        return runOperation(context, clear ? 'delete' : 'save', input.signal, async ({ isCurrent }) => {
-            const started = await ownershipService.beginReplacement({ target: context.target, identityCandidates: context.identityCandidates, isCurrent });
+        return runOperation(input, clear ? 'delete' : 'save', async (_context, { isCurrent, begin, commit }) => {
+            if (!clear && typeof options.storeImage !== 'function') return { ok: false, status: 'unavailable', reason: 'image-storage-unavailable' };
+            const started = await begin();
             if (!started.ok) return started;
             if (!isCurrent()) return staleResult();
             let imagePath = '';
@@ -291,10 +266,7 @@ export function createTableDisplayImageGenerationService(options = {}) {
                 if (!stored?.ok || !plainText(stored.path)) return { ok: false, status: 'failed', reason: 'image-storage-failed', previousImagePath: started.previousImagePath };
                 imagePath = plainText(stored.path);
             }
-            const committed = await ownershipService.commitReplacement({
-                ticket: started.ticket, imagePath, clear,
-                recheckOwnership: async target => isCurrent() && await isCurrentTarget({ target, canvas: input.canvas, chatScope: context.target.chatScope, rowValues: input.rowValues, requestContext: input.requestContext }) && isCurrent(),
-            });
+            const committed = await commit(started.ticket, imagePath, clear);
             if (!committed.ok) return { ...committed, previousImagePath: started.previousImagePath };
             return { ok: true, status: clear ? 'deleted' : 'saved', imagePath, previousImagePath: committed.previousImagePath, record: committed.record };
         });

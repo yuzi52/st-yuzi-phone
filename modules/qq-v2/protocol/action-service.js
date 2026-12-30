@@ -1,11 +1,8 @@
+import { asObject } from '../../utils/value-coercion.js';
 import { t } from '../../i18n/index.js';
 import { validateQQV2ActionBatch } from './xml.js';
 import { parseQQResponse } from './response.js';
 import { mapQQV2StickerActionReferences } from '../prompt/sticker-catalog.js';
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function asReferenceSet(value) {
     if (value instanceof Map) return new Set(value.keys());
@@ -58,10 +55,16 @@ export function createQQV2ActionService(options = {}) {
                 throw error;
             }
             const references = asObject(input.references);
-            const conversations = new Map();
-            for (const [reference, conversationId] of Object.entries(references)) {
-                conversations.set(reference, await repository.getConversation(scopeId, conversationId));
-            }
+            const referenceEntries = Object.entries(references);
+            const conversationIds = [...new Set(referenceEntries.map(([, conversationId]) => String(conversationId ?? '').trim()).filter(Boolean))];
+            const conversationsById = typeof repository.getConversations === 'function'
+                ? await repository.getConversations(scopeId, conversationIds)
+                : Object.fromEntries(await Promise.all(conversationIds.map(async (conversationId) => (
+                    [conversationId, await repository.getConversation(scopeId, conversationId)]
+                ))));
+            const conversations = new Map(referenceEntries.map(([reference, conversationId]) => (
+                [reference, conversationsById[String(conversationId ?? '').trim()] || null]
+            )));
             const personReferences = asObject(input.personReferences);
             const protocolNames = asObject(input.protocolNames);
             // Names refer to the roster shown to the model; commit-time permissions still use live state.
@@ -126,6 +129,7 @@ export function createQQV2ActionService(options = {}) {
                     references,
                     storyTime: input.storyTime,
                     handledUserSequences: input.handledUserSequences,
+                    getOpenedConversationId: options.getOpenedConversationId,
                     scopeSession: input.scopeSession,
                     isCurrent,
                 });

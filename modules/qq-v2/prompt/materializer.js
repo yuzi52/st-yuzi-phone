@@ -1,4 +1,5 @@
 import { formatQQHistorySection } from './history.js';
+import { isEligibleStoryReply } from '../domain/message-semantics.js';
 import { filterQQV2StoryContent } from '../domain/story-context-tags.js';
 import { resolveBuiltInChatPromptPreset } from './chat-presets.js';
 import {
@@ -57,16 +58,6 @@ function sameMessage(left, right) {
 function positiveInteger(value) {
     const number = Number(value);
     return Number.isInteger(number) && number > 0 ? number : 0;
-}
-
-function isSuccessfulStoryReply(message) {
-    return message?.role === 'assistant'
-        && message?.isSystem !== true
-        && message?.is_system !== true
-        && message?.isHidden !== true
-        && message?.is_hidden !== true
-        && message?.isSuccessful !== false
-        && message?.is_successful !== false;
 }
 
 const NON_QQ_PLATFORM_REPLACEMENTS = Object.freeze([
@@ -185,7 +176,7 @@ export function buildQQV2StoryContext(messages, turns = 0, tagSettings = {}) {
     const selectedReplies = [];
     for (let index = history.length - 1; index >= 0 && selectedReplies.length < limit; index -= 1) {
         const message = history[index];
-        if (isSuccessfulStoryReply(message)) selectedReplies.push(message);
+        if (isEligibleStoryReply(message)) selectedReplies.push(message);
     }
     const text = selectedReplies
         .reverse()

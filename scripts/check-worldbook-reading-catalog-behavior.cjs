@@ -422,6 +422,7 @@ async function testSillyTavernAdapterPublishesWorldbookInvalidation() {
                 disposeCount += 1;
             };
         },
+        onChatChanged: () => () => {},
     });
 
     const dispose = await catalog.subscribe((event) => received.push(event));
@@ -453,7 +454,9 @@ async function testSillyTavernAdapterSilentlyDegradesWhenWorldbookApiIsMissing()
             onWorldInfoUpdated: async () => () => {},
         });
 
-        await assert.rejects(catalog.load(), /getCharWorldbookNames API unavailable/);
+        const snapshot = await catalog.load();
+        assert.deepEqual(snapshot.issues, [{ code: 'character' }]);
+        assert.deepEqual(snapshot.entries, []);
 
         assert.deepEqual(warnings, []);
     } finally {

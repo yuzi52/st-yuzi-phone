@@ -1,43 +1,28 @@
 import { t } from '../i18n/index.js';
-/**
- * 变量管理器 - 变量接口封装层
- * 自动检测 MVU 框架，提供统一的变量读写接口
- */
-
 import { Logger } from '../error-handler.js';
 import { getTavernHelper } from '../integration/tavern-helper-bridge.js';
-import { findVariableGroup, isVariableGroup, isVariableKey } from './variable-path.js';
+import {
+    findVariableGroup,
+    isMvuTupleLeaf as isMvuTupleLeafValue,
+    isVariableGroup,
+    isVariableKey,
+} from './variable-path.js';
 
 const logger = Logger.withScope ? Logger.withScope({ scope: 'variable-manager/api' }) : Logger;
+const DEFAULT_MVU_READ_OPTIONS = Object.freeze({ waitMvu: true, timeoutMs: 1200, retryIntervalMs: 120 });
+const messageScope = (messageId) => ({ type: 'message', message_id: messageId });
 
-const DEFAULT_MVU_READ_OPTIONS = Object.freeze({
-    waitMvu: true,
-    timeoutMs: 1200,
-    retryIntervalMs: 120,
-});
-
-/**
- * 检测 MVU 变量框架是否可用
- */
 export function isMvuAvailable() {
     try {
-        return !!(typeof window !== 'undefined'
-            && window.Mvu
-            && typeof window.Mvu.getMvuData === 'function');
+        return typeof window !== 'undefined' && typeof window.Mvu?.getMvuData === 'function';
     } catch {
         return false;
     }
 }
 
-/**
- * 获取最新楼层 ID
- * @returns {number} 最新楼层号，失败返回 -1
- */
 export function getLastMessageId() {
     const helper = getTavernHelper();
-    if (!helper || typeof helper.getLastMessageId !== 'function') {
-        return -1;
-    }
+    if (typeof helper?.getLastMessageId !== 'function') return -1;
     try {
         return helper.getLastMessageId();
     } catch (error) {
@@ -52,18 +37,16 @@ function normalizeMessageId(messageId = 'latest') {
 }
 
 function normalizePlainObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    return isVariableGroup(value) ? value : {};
 }
 
-function hasUsableVariableData(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+function toSafeNumber(value, fallback, strictPositive = false) {
+    const num = Number(value);
+    return Number.isFinite(num) && (strictPositive ? num > 0 : num >= 0) ? num : fallback;
 }
 
 function delay(ms) {
-    const safeMs = Number.isFinite(Number(ms)) && Number(ms) >= 0 ? Number(ms) : 0;
-    return new Promise((resolve) => {
-        globalThis.setTimeout(resolve, safeMs);
-    });
+    return new Promise((resolve) => globalThis.setTimeout(resolve, toSafeNumber(ms, 0)));
 }
 
 function resolveWaitGlobalInitialized() {
@@ -79,17 +62,11 @@ function resolveWaitGlobalInitialized() {
 async function waitForMvuInitialized(timeoutMs) {
     const waitGlobalInitialized = resolveWaitGlobalInitialized();
     if (typeof waitGlobalInitialized !== 'function') return false;
-
-    const safeTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
-        ? Number(timeoutMs)
-        : DEFAULT_MVU_READ_OPTIONS.timeoutMs;
-
+    const safeTimeout = toSafeNumber(timeoutMs, DEFAULT_MVU_READ_OPTIONS.timeoutMs, true);
     try {
         await Promise.race([
             Promise.resolve().then(() => waitGlobalInitialized('Mvu')),
-            delay(safeTimeout).then(() => {
-                throw new Error(t`等待 MVU 初始化超时: ${safeTimeout}ms`);
-            }),
+            delay(safeTimeout).then(() => { throw new Error(t`等待 MVU 初始化超时: ${safeTimeout}ms`); }),
         ]);
         return true;
     } catch (error) {
@@ -99,41 +76,28 @@ async function waitForMvuInitialized(timeoutMs) {
 }
 
 async function readMvuDataWithRetry(messageId, options = {}) {
-    const opts = {
-        ...DEFAULT_MVU_READ_OPTIONS,
-        ...(options && typeof options === 'object' ? options : {}),
-    };
-    const timeoutMs = Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) >= 0
-        ? Number(opts.timeoutMs)
-        : DEFAULT_MVU_READ_OPTIONS.timeoutMs;
-    const retryIntervalMs = Number.isFinite(Number(opts.retryIntervalMs)) && Number(opts.retryIntervalMs) > 0
-        ? Number(opts.retryIntervalMs)
-        : DEFAULT_MVU_READ_OPTIONS.retryIntervalMs;
+    const opts = { ...DEFAULT_MVU_READ_OPTIONS, ...(isVariableGroup(options) ? options : {}) };
+    const timeoutMs = toSafeNumber(opts.timeoutMs, DEFAULT_MVU_READ_OPTIONS.timeoutMs);
+    const retryIntervalMs = toSafeNumber(opts.retryIntervalMs, DEFAULT_MVU_READ_OPTIONS.retryIntervalMs, true);
     const maxAttempts = Math.max(1, Math.ceil(Math.max(timeoutMs, retryIntervalMs) / retryIntervalMs));
     const waitedMvu = opts.waitMvu === true ? await waitForMvuInitialized(timeoutMs) : false;
 
     let lastMvuData = null;
     let lastError = null;
-
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         if (!isMvuAvailable()) break;
-
         try {
-            const mvuData = window.Mvu.getMvuData({ type: 'message', message_id: messageId });
+            const mvuData = window.Mvu.getMvuData(messageScope(messageId));
             lastMvuData = mvuData || null;
-            if (hasUsableVariableData(mvuData?.stat_data)) {
+            if (isVariableGroup(mvuData?.stat_data) && Object.keys(mvuData.stat_data).length > 0) {
                 return { mvuData, waitedMvu, attempts: attempt, error: null };
             }
         } catch (error) {
             lastError = error;
             logger.warn?.({ action: 'readMvuDataWithRetry.read', message: '读取 MVU 数据失败，将继续有限重试', error });
         }
-
-        if (attempt < maxAttempts) {
-            await delay(retryIntervalMs);
-        }
+        if (attempt < maxAttempts) await delay(retryIntervalMs);
     }
-
     return { mvuData: lastMvuData, waitedMvu, attempts: maxAttempts, error: lastError };
 }
 
@@ -144,64 +108,31 @@ function buildReadResult(status, data, isMvu, raw, messageId, meta = {}, error =
         isMvu: !!isMvu,
         raw: raw || {},
         messageId,
-        meta: {
-            source: 'none',
-            waitedMvu: false,
-            attempts: 0,
-            ...meta,
-        },
+        meta: { source: 'none', waitedMvu: false, attempts: 0, ...meta },
         ...(error ? { error } : {}),
     };
 }
 
 function readTavernHelperVariables(messageId, fallbackError = null, meta = {}) {
     const helper = getTavernHelper();
-    if (!helper || typeof helper.getVariables !== 'function') {
-        return buildReadResult(
-            fallbackError ? 'error' : 'unavailable',
-            {},
-            false,
-            {},
-            messageId,
-            { source: 'none', ...meta },
-            fallbackError || undefined,
-        );
+    if (typeof helper?.getVariables !== 'function') {
+        return buildReadResult(fallbackError ? 'error' : 'unavailable', {}, false, {}, messageId, { source: 'none', ...meta }, fallbackError || undefined);
     }
-
     try {
-        const vars = helper.getVariables({ type: 'message', message_id: messageId });
+        const vars = helper.getVariables(messageScope(messageId));
         const data = normalizePlainObject(vars);
-        return buildReadResult(
-            Object.keys(data).length > 0 ? 'ready' : 'empty',
-            data,
-            false,
-            vars || {},
-            messageId,
-            { source: 'tavern-helper', ...meta },
-        );
+        return buildReadResult(Object.keys(data).length > 0 ? 'ready' : 'empty', data, false, vars || {}, messageId, { source: 'tavern-helper', ...meta });
     } catch (error) {
         logger.error?.({ action: 'readTavernHelperVariables', message: '获取楼层变量失败', error });
         return buildReadResult('error', {}, false, {}, messageId, { source: 'tavern-helper', ...meta }, error);
     }
 }
 
-/**
- * 异步获取指定楼层变量数据。
- * 首次打开变量管理器时必须走该入口，以等待 MVU 初始化或有限重试，避免把瞬时空数据当成最终状态。
- * @param {number|'latest'} messageId 楼层号
- * @param {{ waitMvu?: boolean, timeoutMs?: number, retryIntervalMs?: number }} options 读取选项
- * @returns {Promise<{ status: string, data: object, isMvu: boolean, raw: object, messageId: number, meta: object, error?: unknown }>}
- */
 export async function getFloorVariablesAsync(messageId = 'latest', options = {}) {
     const resolvedId = normalizeMessageId(messageId);
-    if (resolvedId < 0) {
-        return buildReadResult('unavailable', {}, false, {}, resolvedId, { source: 'none' });
-    }
+    if (resolvedId < 0) return buildReadResult('unavailable', {}, false, {}, resolvedId, { source: 'none' });
 
-    const opts = {
-        ...DEFAULT_MVU_READ_OPTIONS,
-        ...(options && typeof options === 'object' ? options : {}),
-    };
+    const opts = { ...DEFAULT_MVU_READ_OPTIONS, ...(isVariableGroup(options) ? options : {}) };
     const mvuInitiallyAvailable = isMvuAvailable();
     let waitedMvu = false;
     let mvuAvailableAfterWait = mvuInitiallyAvailable;
@@ -211,87 +142,56 @@ export async function getFloorVariablesAsync(messageId = 'latest', options = {})
         mvuAvailableAfterWait = isMvuAvailable();
     }
 
-    const availabilityMeta = {
-        waitedMvu,
-        mvuInitiallyAvailable,
-        mvuAvailableAfterWait,
-    };
+    const availabilityMeta = { waitedMvu, mvuInitiallyAvailable, mvuAvailableAfterWait };
 
     if (mvuInitiallyAvailable || mvuAvailableAfterWait) {
         const result = await readMvuDataWithRetry(resolvedId, {
             ...options,
             waitMvu: mvuInitiallyAvailable && opts.waitMvu === true,
         });
+        const mvuMeta = {
+            source: 'mvu',
+            waitedMvu: waitedMvu || result.waitedMvu,
+            attempts: result.attempts,
+            mvuInitiallyAvailable,
+            mvuAvailableAfterWait,
+        };
         if (result.mvuData) {
             const data = normalizePlainObject(result.mvuData.stat_data);
             if (Object.keys(data).length > 0) {
-                return buildReadResult('ready', data, true, result.mvuData, resolvedId, {
-                    source: 'mvu',
-                    waitedMvu: waitedMvu || result.waitedMvu,
-                    attempts: result.attempts,
-                    mvuInitiallyAvailable,
-                    mvuAvailableAfterWait,
-                });
+                return buildReadResult('ready', data, true, result.mvuData, resolvedId, { ...mvuMeta });
             }
-
             const fallback = readTavernHelperVariables(resolvedId, result.error, availabilityMeta);
             // TavernHelper may expose the MVU envelope itself, even before there are any variables.
             if (fallback.status === 'ready' && !isVariableGroup(fallback.data.stat_data)) return fallback;
-
-            return buildReadResult('empty', data, true, result.mvuData, resolvedId, {
-                source: 'mvu',
-                waitedMvu: waitedMvu || result.waitedMvu,
-                attempts: result.attempts,
-                mvuInitiallyAvailable,
-                mvuAvailableAfterWait,
-            }, result.error || undefined);
+            return buildReadResult('empty', data, true, result.mvuData, resolvedId, { ...mvuMeta }, result.error || undefined);
         }
-
         if (result.error) {
             const fallback = readTavernHelperVariables(resolvedId, result.error, availabilityMeta);
             if (fallback.status !== 'unavailable') return fallback;
-            return buildReadResult('error', {}, true, {}, resolvedId, {
-                source: 'mvu',
-                waitedMvu: waitedMvu || result.waitedMvu,
-                attempts: result.attempts,
-                mvuInitiallyAvailable,
-                mvuAvailableAfterWait,
-            }, result.error);
+            return buildReadResult('error', {}, true, {}, resolvedId, mvuMeta, result.error);
         }
     }
 
     return readTavernHelperVariables(resolvedId, null, availabilityMeta);
 }
 
-/**
- * 设置指定楼层的单个变量
- * @param {number} messageId 楼层号
- * @param {string} path 变量路径（如 '角色.络络.好感度'）
- * @param {any} newValue 新值
- * @returns {Promise<boolean>} 是否成功
- */
 export async function setFloorVariable(messageId, path, newValue) {
     if (messageId < 0 || !path) return false;
-
     if (isMvuAvailable()) {
         try {
-            const mvuData = window.Mvu.getMvuData({ type: 'message', message_id: messageId });
+            const mvuData = window.Mvu.getMvuData(messageScope(messageId));
             if (mvuData) {
                 const oldValue = getNestedValue(mvuData.stat_data, path);
-                const oldDescription = isMvuTupleLeafValue(oldValue) && typeof oldValue[1] === 'string'
-                    ? oldValue[1]
-                    : '';
-
+                const oldDescription = isMvuTupleLeafValue(oldValue) && typeof oldValue[1] === 'string' ? oldValue[1] : '';
                 const updated = await window.Mvu.setMvuVariable(mvuData, path, newValue, { reason: '变量管理器手动修改' });
                 if (updated === false) return false;
-
                 if (oldDescription) {
                     const updatedValue = getNestedValue(mvuData.stat_data, path);
                     if (!isMvuTupleLeafValue(updatedValue) || updatedValue[1] !== oldDescription) {
                         setNestedValue(mvuData.stat_data, path, [newValue, oldDescription]);
                     }
                 }
-
                 const written = await window.Mvu.replaceMvuData(mvuData, { type: 'message', message_id: messageId });
                 return written !== false;
             }
@@ -301,22 +201,13 @@ export async function setFloorVariable(messageId, path, newValue) {
     }
 
     const helper = getTavernHelper();
-    if (!helper || typeof helper.updateVariablesWith !== 'function') {
-        return false;
-    }
-
+    if (typeof helper?.updateVariablesWith !== 'function') return false;
     try {
-        await helper.updateVariablesWith(
-            (vars) => {
-                if (typeof _ !== 'undefined' && typeof _.set === 'function') {
-                    _.set(vars, path, newValue);
-                } else {
-                    setNestedValue(vars, path, newValue);
-                }
-                return vars;
-            },
-            { type: 'message', message_id: messageId },
-        );
+        await helper.updateVariablesWith((vars) => {
+            if (typeof _ !== 'undefined' && typeof _.set === 'function') _.set(vars, path, newValue);
+            else setNestedValue(vars, path, newValue);
+            return vars;
+        }, messageScope(messageId));
         return true;
     } catch (error) {
         logger.error?.({ action: 'setFloorVariable', message: '设置变量失败', error });
@@ -324,19 +215,12 @@ export async function setFloorVariable(messageId, path, newValue) {
     }
 }
 
-/**
- * 删除指定楼层的变量
- * @param {number} messageId 楼层号
- * @param {string} path 变量路径
- * @returns {Promise<boolean>} 是否成功
- */
 export async function deleteFloorVariable(messageId, path) {
     if (messageId < 0 || !path) return false;
-
     if (isMvuAvailable()) {
         try {
-            const mvuData = window.Mvu.getMvuData({ type: 'message', message_id: messageId });
-            if (mvuData && mvuData.stat_data) {
+            const mvuData = window.Mvu.getMvuData(messageScope(messageId));
+            if (mvuData?.stat_data) {
                 if (typeof _ !== 'undefined' && typeof _.unset === 'function') {
                     _.unset(mvuData.stat_data, path);
                     _.unset(mvuData.display_data, path);
@@ -344,7 +228,7 @@ export async function deleteFloorVariable(messageId, path) {
                 } else {
                     deleteMvuVariablePath(mvuData, path);
                 }
-                await window.Mvu.replaceMvuData(mvuData, { type: 'message', message_id: messageId });
+                await window.Mvu.replaceMvuData(mvuData, messageScope(messageId));
                 return true;
             }
         } catch (error) {
@@ -353,12 +237,9 @@ export async function deleteFloorVariable(messageId, path) {
     }
 
     const helper = getTavernHelper();
-    if (!helper || typeof helper.deleteVariable !== 'function') {
-        return false;
-    }
-
+    if (typeof helper?.deleteVariable !== 'function') return false;
     try {
-        await helper.deleteVariable(path, { type: 'message', message_id: messageId });
+        await helper.deleteVariable(path, messageScope(messageId));
         return true;
     } catch (error) {
         logger.error?.({ action: 'deleteFloorVariable', message: '删除变量失败', error });
@@ -366,17 +247,14 @@ export async function deleteFloorVariable(messageId, path) {
     }
 }
 
-/** 在显示给用户的楼层及数据源内新增，成功时返回经过回读的页面快照。 */
 export async function addFloorVariable(messageId, { source, location, name, value, isCurrent }) {
     if (!isVariableKey(name) || !location.every(isVariableKey)) {
         throw new Error(t("变量名称不能含有点号、方括号、换行或使用保留名称。"));
     }
 
-    const assertCurrent = () => {
-        if (!isCurrent()) throw new Error(t("聊天或楼层已变化，请关闭弹窗并刷新。"));
-    };
+    const assertCurrent = () => { if (!isCurrent()) throw new Error(t("聊天或楼层已变化，请关闭弹窗并刷新。")); };
     const read = () => getFloorVariablesAsync(messageId, { waitMvu: false, timeoutMs: 0 });
-    const scope = { type: 'message', message_id: messageId };
+    const scope = messageScope(messageId);
     const insert = (data) => {
         assertCurrent();
         const next = { ...data };
@@ -405,7 +283,6 @@ export async function addFloorVariable(messageId, { source, location, name, valu
     const helper = source === 'tavern-helper' ? getTavernHelper() : null;
     let written;
     if (source === 'mvu' && typeof window.Mvu?.replaceMvuData === 'function') {
-        // MVU 的 setMvuVariable 不一定能创建新键；保留原数据的其它层和元数据。
         written = await window.Mvu.replaceMvuData({
             initialized_lorebooks: {},
             ...current.raw,
@@ -440,43 +317,31 @@ function hasAddedValue(actual, expected) {
         && keys.every(key => Object.hasOwn(actual, key) && hasAddedValue(actual[key], expected[key]));
 }
 
-// ---- 辅助函数 ----
-
-function isMvuTupleLeafValue(value) {
-    return Array.isArray(value)
-        && value.length >= 1
-        && value.length <= 2
-        && (value.length === 1 || typeof value[1] === 'string');
-}
-
-function getNestedValue(obj, path) {
-    if (!obj || typeof obj !== 'object' || !path) return undefined;
-    if (typeof _ !== 'undefined' && typeof _.get === 'function') {
-        return _.get(obj, path);
-    }
-
-    const keys = path.split('.');
-    let current = obj;
-    for (const key of keys) {
-        if (!current || typeof current !== 'object') return undefined;
-        current = current[key];
-    }
-    return current;
-}
-
-function setNestedValue(obj, path, value) {
-    if (!obj || typeof obj !== 'object' || !path) return;
-
+function resolveNestedParent(obj, path, createMissing = false) {
     const keys = path.split('.');
     let current = obj;
     for (let i = 0; i < keys.length - 1; i++) {
         const key = keys[i];
-        if (current[key] === undefined || current[key] === null || typeof current[key] !== 'object') {
+        if (!current[key] || typeof current[key] !== 'object') {
+            if (!createMissing) return null;
             current[key] = {};
         }
         current = current[key];
     }
-    current[keys[keys.length - 1]] = value;
+    return { parent: current, leafKey: keys[keys.length - 1] };
+}
+
+function getNestedValue(obj, path) {
+    if (!obj || typeof obj !== 'object' || !path) return undefined;
+    if (typeof _ !== 'undefined' && typeof _.get === 'function') return _.get(obj, path);
+    const resolved = resolveNestedParent(obj, path, false);
+    return resolved ? resolved.parent[resolved.leafKey] : undefined;
+}
+
+function setNestedValue(obj, path, value) {
+    if (!obj || typeof obj !== 'object' || !path) return;
+    const resolved = resolveNestedParent(obj, path, true);
+    if (resolved) resolved.parent[resolved.leafKey] = value;
 }
 
 function deleteMvuVariablePath(mvuData, path) {
@@ -487,13 +352,6 @@ function deleteMvuVariablePath(mvuData, path) {
 
 function deleteNestedValue(obj, path) {
     if (!obj || typeof obj !== 'object') return;
-
-    const keys = path.split('.');
-    let current = obj;
-    for (let i = 0; i < keys.length - 1; i++) {
-        const key = keys[i];
-        if (!current[key] || typeof current[key] !== 'object') return;
-        current = current[key];
-    }
-    delete current[keys[keys.length - 1]];
+    const resolved = resolveNestedParent(obj, path, false);
+    if (resolved) delete resolved.parent[resolved.leafKey];
 }

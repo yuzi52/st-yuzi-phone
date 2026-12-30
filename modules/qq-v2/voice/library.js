@@ -3,6 +3,7 @@
  * 解析器同时认识 QQ 自己的配置包和 FISH 对话音声导出的音色库 / 音声预设，
  * 这样从 FISH 迁过来的用户不需要手抄音色 ID。
  */
+import { asArray, asObject, asText } from '../../utils/value-coercion.js';
 import { normalizeQQVoiceVolume } from './speech-controls.js';
 
 export const QQ_VOICE_LIBRARY_STORAGE_KEY = 'qq-v2.resources.voice-library';
@@ -11,19 +12,6 @@ export const QQ_VOICE_PACK_VERSION = 1;
 
 export const QQ_VOICE_CATEGORIES = Object.freeze({ zh: '中文', ja: '日语', en: '英语' });
 export const QQ_VOICE_CATEGORY_KEYS = Object.freeze(Object.keys(QQ_VOICE_CATEGORIES));
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function asArray(value) {
-    return Array.isArray(value) ? value : [];
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function createId() {
     return typeof globalThis.crypto?.randomUUID === 'function'

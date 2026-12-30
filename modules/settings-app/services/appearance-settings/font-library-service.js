@@ -8,7 +8,8 @@ import {
     normalizeAppearanceFontLibrarySettings,
     savePhoneSetting,
 } from '../../../settings.js';
-import { fileToDataUrl, estimateBase64Bytes } from '../media-upload.js';
+import { estimateBase64Bytes, fileToDataUrl } from '../media-upload.js';
+import { cloneJson, resolvePhoneContainer } from '../../ui/page-helpers.js';
 
 const FONT_STYLE_ELEMENT_ID = 'yuzi-phone-font-library-style';
 const FONT_CONTAINER_ID = 'yuzi-phone-standalone';
@@ -33,20 +34,8 @@ const BUILTIN_FONTS = Object.freeze([
         family: '"YuziPhoneChillRoundF", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif',
         get previewText() { return t('玉子手机 · 柔和圆润的内置中文圆体'); },
         fontFaces: Object.freeze([
-            Object.freeze({
-                family: 'YuziPhoneChillRoundF',
-                file: 'assets/fonts/chill-round-f/ChillRoundFRegular.otf',
-                format: 'opentype',
-                weight: '400',
-                style: 'normal',
-            }),
-            Object.freeze({
-                family: 'YuziPhoneChillRoundF',
-                file: 'assets/fonts/chill-round-f/ChillRoundFBold.otf',
-                format: 'opentype',
-                weight: '700',
-                style: 'normal',
-            }),
+            Object.freeze({ family: 'YuziPhoneChillRoundF', file: 'assets/fonts/chill-round-f/ChillRoundFRegular.otf', format: 'opentype', weight: '400', style: 'normal' }),
+            Object.freeze({ family: 'YuziPhoneChillRoundF', file: 'assets/fonts/chill-round-f/ChillRoundFBold.otf', format: 'opentype', weight: '700', style: 'normal' }),
         ]),
     }),
     Object.freeze({
@@ -65,68 +54,34 @@ const FONT_FORMATS = Object.freeze({
 });
 
 const FONT_MIME_ALIASES = Object.freeze({
-    'font/woff2': 'woff2',
-    'application/font-woff2': 'woff2',
-    'application/x-font-woff2': 'woff2',
-    'font/woff': 'woff',
-    'application/font-woff': 'woff',
-    'application/x-font-woff': 'woff',
-    'font/ttf': 'ttf',
-    'font/truetype': 'ttf',
-    'application/x-font-ttf': 'ttf',
-    'application/x-font-truetype': 'ttf',
-    'font/otf': 'otf',
-    'font/opentype': 'otf',
-    'application/x-font-otf': 'otf',
+    'font/woff2': 'woff2', 'application/font-woff2': 'woff2', 'application/x-font-woff2': 'woff2',
+    'font/woff': 'woff', 'application/font-woff': 'woff', 'application/x-font-woff': 'woff',
+    'font/ttf': 'ttf', 'font/truetype': 'ttf', 'application/x-font-ttf': 'ttf', 'application/x-font-truetype': 'ttf',
+    'font/otf': 'otf', 'font/opentype': 'otf', 'application/x-font-otf': 'otf',
 });
 
-function clone(value) {
-    try {
-        return JSON.parse(JSON.stringify(value));
-    } catch {
-        return value;
-    }
-}
-
-function normalizeString(value, fallback = '') {
-    if (value === null || value === undefined) return fallback;
-    return String(value).trim();
-}
-
-function getBuiltinFontById(id) {
-    return BUILTIN_FONTS.find((font) => font.id === id) || BUILTIN_FONTS[0];
-}
-
-function getFileExtension(file) {
-    const name = normalizeString(file?.name).toLowerCase();
-    const match = name.match(/\.([a-z0-9]+)$/i);
-    return match?.[1] || '';
-}
-
-function getDataUrlMime(dataUrl) {
-    const match = normalizeString(dataUrl).match(/^data:([^;,]+)[;,]/i);
-    return match?.[1] ? String(match[1]).trim().toLowerCase() : '';
-}
+const normalizeString = (value, fallback = '') => (value === null || value === undefined ? fallback : String(value).trim());
+const getBuiltinFontById = id => BUILTIN_FONTS.find(font => font.id === id) || BUILTIN_FONTS[0];
+const cssString = value => String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n|\r|\f/g, ' ');
+const cssUrl = value => String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n|\r|\f/g, '');
+const createResult = (success, message, extra = {}) => ({ success, message, ...extra });
+const getNormalizedFontLibrary = () => getPhoneSettings().appearanceFontLibrary;
+const resolveExtensionAssetUrl = (assetPath) => {
+    const moduleUrl = String(import.meta.url || '');
+    return new URL(assetPath, moduleUrl.includes('/dist/') ? new URL('../', moduleUrl) : new URL('../../../../', moduleUrl)).href;
+};
 
 function detectFontFormat(file, dataUrl = '') {
-    const ext = getFileExtension(file);
+    const ext = normalizeString(file?.name).toLowerCase().match(/\.([a-z0-9]+)$/i)?.[1] || '';
     if (FONT_FORMATS[ext]) return ext;
-
-    const mime = normalizeString(file?.type || getDataUrlMime(dataUrl)).toLowerCase();
+    const mime = normalizeString(file?.type || normalizeString(dataUrl).match(/^data:([^;,]+)[;,]/i)?.[1]).toLowerCase();
     return FONT_MIME_ALIASES[mime] || '';
 }
 
 function normalizeFontDataUrl(dataUrl, format) {
-    const normalizedFormat = FONT_FORMATS[format] ? format : '';
-    if (!normalizedFormat) return '';
-    const mime = FONT_FORMATS[normalizedFormat].mime;
+    if (!FONT_FORMATS[format]) return '';
     const source = normalizeString(dataUrl);
-    if (!source.startsWith('data:')) return '';
-    return source.replace(/^data:([^;,]+)([;,])/i, `data:${mime}$2`);
-}
-
-function cssString(value) {
-    return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n|\r|\f/g, ' ');
+    return source.startsWith('data:') ? source.replace(/^data:([^;,]+)([;,])/i, `data:${FONT_FORMATS[format].mime}$2`) : '';
 }
 
 function normalizeCssFontUrlInput(value) {
@@ -140,44 +95,11 @@ function normalizeCssFontUrlInput(value) {
     }
 }
 
-function cssUrl(value) {
-    return String(value || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n|\r|\f/g, '');
-}
-
-function buildInternalFamily(hash) {
-    return normalizeAppearanceFontFamilyName(`YuziPhoneUserFont_${normalizeString(hash).replace(/[^a-zA-Z0-9_-]/g, '_')}`);
-}
-
-function getNormalizedFontLibrary() {
-    return getPhoneSettings().appearanceFontLibrary;
-}
-
 function saveFontLibrary(library) {
     const normalized = normalizeAppearanceFontLibrarySettings(library);
     const saved = savePhoneSetting('appearanceFontLibrary', normalized);
-    if (saved) {
-        applyAppearanceFontLibrary();
-    }
+    if (saved) applyAppearanceFontLibrary();
     return saved;
-}
-
-function createResult(success, message, extra = {}) {
-    return {
-        success,
-        message,
-        ...extra,
-    };
-}
-
-function getExtensionRootUrl() {
-    const moduleUrl = String(import.meta.url || '');
-    return moduleUrl.includes('/dist/')
-        ? new URL('../', moduleUrl)
-        : new URL('../../../../', moduleUrl);
-}
-
-function resolveExtensionAssetUrl(assetPath) {
-    return new URL(assetPath, getExtensionRootUrl()).href;
 }
 
 function buildFontImportCss(font) {
@@ -200,122 +122,70 @@ function buildUserFontCssFamily(font) {
 
 function buildBuiltinFontFaceCss(font) {
     if (!font || !Array.isArray(font.fontFaces)) return '';
-
     return font.fontFaces.map((face) => {
-        const family = cssString(face?.family);
-        const file = normalizeString(face?.file);
+        const family = cssString(face?.family), file = normalizeString(face?.file);
         if (!family || !file) return '';
-
-        const url = resolveExtensionAssetUrl(file);
-        const format = cssString(face?.format || 'opentype');
-        const weight = cssString(face?.weight || '400');
-        const style = cssString(face?.style || 'normal');
-
-        return `@font-face { font-family: "${family}"; src: url("${cssUrl(url)}") format("${format}"); font-weight: ${weight}; font-style: ${style}; font-display: swap; }`;
+        return `@font-face { font-family: "${family}"; src: url("${cssUrl(resolveExtensionAssetUrl(file))}") format("${cssString(face?.format || 'opentype')}"); font-weight: ${cssString(face?.weight || '400')}; font-style: ${cssString(face?.style || 'normal')}; font-display: swap; }`;
     }).filter(Boolean).join('\n');
 }
 
 function buildScopedFontOverrideCss(activeFont) {
     const cssFamily = activeFont?.cssFamily ? String(activeFont.cssFamily) : getBuiltinFontById(DEFAULT_FONT_ID).family;
-    const phoneRoot = `#${FONT_CONTAINER_ID}[data-yuzi-phone-font-id]`;
-    const scopedRoots = `:is(${phoneRoot}, .yuzi-bottom-root, .yuzi-bottom-dock, .yuzi-bottom-dialog, .yuzi-bottom-options, .yuzi-phone-fullscreen-overlay-layer)`;
+    const scopedRoots = `:is(#${FONT_CONTAINER_ID}[data-yuzi-phone-font-id], .yuzi-bottom-root, .yuzi-bottom-dock, .yuzi-bottom-dialog, .yuzi-bottom-options, .yuzi-phone-fullscreen-overlay-layer)`;
     const preserveFont = ':not(:is(svg, .fa, .fas, .far, .fal, .fab, .fa-solid, .fa-regular, .fa-brands, .monospace, .monospace *, .phone-monospace, .phone-monospace *, code, code *, pre, pre *, kbd, kbd *, samp, samp *, .phone-content-preset-root, .phone-content-preset-root *))';
-
     return `${scopedRoots},\n${scopedRoots} *${preserveFont} { font-family: ${cssFamily} !important; }`;
 }
 
-function getStyleElement() {
-    if (typeof document === 'undefined') return null;
-    let style = document.getElementById(FONT_STYLE_ELEMENT_ID);
-    if (!style) {
-        style = document.createElement('style');
-        style.id = FONT_STYLE_ELEMENT_ID;
-        style.setAttribute('data-yuzi-phone-font-library', 'true');
-        document.head.appendChild(style);
-    }
-    return style;
-}
-
 function resolveActiveFont(library = getNormalizedFontLibrary()) {
-    const userFont = library.userFonts.find((font) => font.id === library.activeFontId);
-    if (userFont) {
-        return {
-            ...userFont,
-            builtin: false,
-            cssFamily: buildUserFontCssFamily(userFont),
-            previewText: t`玉子手机 · ${userFont.name}`,
-        };
-    }
-
+    const userFont = library.userFonts.find(font => font.id === library.activeFontId);
+    if (userFont) return { ...userFont, builtin: false, cssFamily: buildUserFontCssFamily(userFont), previewText: t`玉子手机 · ${userFont.name}` };
     const builtin = getBuiltinFontById(library.activeFontId);
-    return {
-        ...builtin,
-        builtin: true,
-        cssFamily: builtin.family,
-    };
+    return { ...builtin, builtin: true, cssFamily: builtin.family };
 }
 
-export function getAppearanceBuiltinFonts() {
-    return BUILTIN_FONTS.map((font) => ({ ...font, builtin: true }));
+function commitNewUserFont(library, font) {
+    const nextLibrary = normalizeAppearanceFontLibrarySettings({ activeFontId: font.id, userFonts: [...library.userFonts, font] });
+    return saveFontLibrary(nextLibrary)
+        ? createResult(true, t`已导入并应用字体：${font.name}`, { font: nextLibrary.userFonts.find(item => item.id === font.id) || font })
+        : createResult(false, t("导入失败：设置保存失败"));
 }
 
-// 运行时只读路径：复用字体校验与解析，不构建管理页数据或复制字体列表。
-export function getAppearanceFontFamily() {
-    return resolveActiveFont().cssFamily;
-}
+export const getAppearanceBuiltinFonts = () => BUILTIN_FONTS.map(font => ({ ...font, builtin: true }));
+export const getAppearanceFontFamily = () => resolveActiveFont().cssFamily;
 
 export function getAppearanceFontLibraryViewModel() {
     const library = getNormalizedFontLibrary();
-    const activeFont = resolveActiveFont(library);
-    const totalBytes = library.userFonts.reduce((sum, font) => sum + Math.max(0, Number(font.bytes) || 0), 0);
-    const options = [
-        ...getAppearanceBuiltinFonts(),
-        ...library.userFonts.map((font) => ({ ...font, builtin: false })),
-    ];
-
+    const totalBytes = library.userFonts.reduce((sum, f) => sum + Math.max(0, Number(f.bytes) || 0), 0);
     return {
         activeFontId: library.activeFontId,
-        activeFont,
-        options,
-        userFonts: clone(library.userFonts),
+        activeFont: resolveActiveFont(library),
+        options: [...getAppearanceBuiltinFonts(), ...library.userFonts.map(f => ({ ...f, builtin: false }))],
+        userFonts: cloneJson(library.userFonts),
         limits: {
             maxFonts: APPEARANCE_FONT_LIBRARY_LIMITS.userFonts,
             singleFontBytes: APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes,
             totalFontBytes: APPEARANCE_FONT_LIBRARY_LIMITS.totalFontBytes,
         },
-        stats: {
-            userFontCount: library.userFonts.length,
-            totalBytes,
-        },
+        stats: { userFontCount: library.userFonts.length, totalBytes },
     };
 }
 
 export function importAppearanceFontCssUrl({ name, cssUrl, family } = {}) {
     const normalizedUrl = normalizeCssFontUrlInput(cssUrl);
-    if (!normalizedUrl) {
-        return createResult(false, t("导入失败：字体 CSS URL 必须是 https:// 完整地址"));
-    }
-
+    if (!normalizedUrl) return createResult(false, t("导入失败：字体 CSS URL 必须是 https:// 完整地址"));
     const normalizedFamily = normalizeAppearanceFontFamilyName(family);
-    if (!normalizedFamily) {
-        return createResult(false, t("导入失败：字体族名不能为空"));
-    }
-
+    if (!normalizedFamily) return createResult(false, t("导入失败：字体族名不能为空"));
     const library = getNormalizedFontLibrary();
     if (library.userFonts.length >= APPEARANCE_FONT_LIBRARY_LIMITS.userFonts) {
         return createResult(false, t`导入失败：最多只能保存 ${APPEARANCE_FONT_LIBRARY_LIMITS.userFonts} 个用户字体`);
     }
-
     const hash = computeAppearanceFontHash(`${normalizedUrl}#${normalizedFamily}`);
-    const duplicate = library.userFonts.find((font) => font.hash === hash);
-    if (duplicate) {
-        return createResult(false, t`字体已存在：${duplicate.name}`, { duplicateId: duplicate.id });
-    }
+    const duplicate = library.userFonts.find(f => f.hash === hash);
+    if (duplicate) return createResult(false, t`字体已存在：${duplicate.name}`, { duplicateId: duplicate.id });
 
-    const normalizedName = normalizeString(name, normalizedFamily).slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.nameLength) || normalizedFamily;
-    const font = {
+    return commitNewUserFont(library, {
         id: `user_font_css_url_${hash.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.idLength),
-        name: normalizedName,
+        name: normalizeString(name, normalizedFamily).slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.nameLength) || normalizedFamily,
         family: normalizedFamily,
         format: 'css',
         cssUrl: normalizedUrl,
@@ -324,73 +194,43 @@ export function importAppearanceFontCssUrl({ name, cssUrl, family } = {}) {
         source: 'user',
         sourceType: 'css-url',
         createdAt: Date.now(),
-    };
-
-    const nextLibrary = normalizeAppearanceFontLibrarySettings({
-        activeFontId: font.id,
-        userFonts: [...library.userFonts, font],
     });
-    const saved = saveFontLibrary(nextLibrary);
-    return saved
-        ? createResult(true, t`已导入并应用字体：${font.name}`, { font: nextLibrary.userFonts.find((item) => item.id === font.id) || font })
-        : createResult(false, t("导入失败：设置保存失败"));
 }
 
 export async function importAppearanceFontFile(file) {
-    if (!file) {
-        return createResult(false, t("导入失败：没有选择字体文件"));
-    }
-
+    if (!file) return createResult(false, t("导入失败：没有选择字体文件"));
     const size = Number(file.size) || 0;
-    if (size <= 0) {
-        return createResult(false, t("导入失败：字体文件为空"));
-    }
-    if (size > APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes) {
-        return createResult(false, t`导入失败：单个字体不能超过 ${Math.round(APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes / 1024 / 1024)}MB`);
-    }
+    if (size <= 0) return createResult(false, t("导入失败：字体文件为空"));
+    const maxSingleMb = Math.round(APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes / 1024 / 1024);
+    if (size > APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes) return createResult(false, t`导入失败：单个字体不能超过 ${maxSingleMb}MB`);
 
     let rawDataUrl = '';
-    try {
-        rawDataUrl = await fileToDataUrl(file);
-    } catch {
-        return createResult(false, t("导入失败：无法读取字体文件"));
-    }
-
+    try { rawDataUrl = await fileToDataUrl(file); } catch { return createResult(false, t("导入失败：无法读取字体文件")); }
     const format = detectFontFormat(file, rawDataUrl);
-    if (!format || !FONT_FORMATS[format]) {
-        return createResult(false, t("导入失败：仅支持 woff2、woff、ttf、otf 字体"));
-    }
-
+    if (!format || !FONT_FORMATS[format]) return createResult(false, t("导入失败：仅支持 woff2、woff、ttf、otf 字体"));
     const dataUrl = normalizeFontDataUrl(rawDataUrl, format);
     const bytes = estimateBase64Bytes(dataUrl);
-    if (!dataUrl || bytes <= 0) {
-        return createResult(false, t("导入失败：字体数据无效"));
-    }
-    if (bytes > APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes) {
-        return createResult(false, t`导入失败：字体编码后超过 ${Math.round(APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes / 1024 / 1024)}MB`);
-    }
+    if (!dataUrl || bytes <= 0) return createResult(false, t("导入失败：字体数据无效"));
+    if (bytes > APPEARANCE_FONT_LIBRARY_LIMITS.singleFontBytes) return createResult(false, t`导入失败：字体编码后超过 ${maxSingleMb}MB`);
 
     const library = getNormalizedFontLibrary();
     if (library.userFonts.length >= APPEARANCE_FONT_LIBRARY_LIMITS.userFonts) {
         return createResult(false, t`导入失败：最多只能保存 ${APPEARANCE_FONT_LIBRARY_LIMITS.userFonts} 个用户字体`);
     }
-
-    const totalBytes = library.userFonts.reduce((sum, font) => sum + Math.max(0, Number(font.bytes) || 0), 0);
+    const totalBytes = library.userFonts.reduce((sum, f) => sum + Math.max(0, Number(f.bytes) || 0), 0);
     if (totalBytes + bytes > APPEARANCE_FONT_LIBRARY_LIMITS.totalFontBytes) {
         return createResult(false, t`导入失败：字体库总容量不能超过 ${Math.round(APPEARANCE_FONT_LIBRARY_LIMITS.totalFontBytes / 1024 / 1024)}MB`);
     }
-
     const hash = computeAppearanceFontHash(dataUrl);
-    const duplicate = library.userFonts.find((font) => font.hash === hash);
-    if (duplicate) {
-        return createResult(false, t`字体已存在：${duplicate.name}`, { duplicateId: duplicate.id });
-    }
+    const duplicate = library.userFonts.find(f => f.hash === hash);
+    if (duplicate) return createResult(false, t`字体已存在：${duplicate.name}`, { duplicateId: duplicate.id });
 
+    const safeHash = normalizeString(hash).replace(/[^a-zA-Z0-9_-]/g, '_');
     const rawName = normalizeString(file.name).replace(/\.[a-z0-9]+$/i, '') || t`用户字体 ${library.userFonts.length + 1}`;
-    const font = {
-        id: `user_font_${hash.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.idLength),
+    return commitNewUserFont(library, {
+        id: `user_font_${safeHash}`.slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.idLength),
         name: rawName.slice(0, APPEARANCE_FONT_LIBRARY_LIMITS.nameLength),
-        family: buildInternalFamily(hash),
+        family: normalizeAppearanceFontFamilyName(`YuziPhoneUserFont_${safeHash}`),
         mime: FONT_FORMATS[format].mime,
         format,
         dataUrl,
@@ -399,82 +239,56 @@ export async function importAppearanceFontFile(file) {
         bytes,
         source: 'user',
         createdAt: Date.now(),
-    };
-
-    const nextLibrary = normalizeAppearanceFontLibrarySettings({
-        activeFontId: font.id,
-        userFonts: [...library.userFonts, font],
     });
-    const saved = saveFontLibrary(nextLibrary);
-    return saved
-        ? createResult(true, t`已导入并应用字体：${font.name}`, { font: nextLibrary.userFonts.find((item) => item.id === font.id) || font })
-        : createResult(false, t("导入失败：设置保存失败"));
 }
 
 export function selectAppearanceFont(fontId) {
-    const library = getNormalizedFontLibrary();
-    const nextLibrary = normalizeAppearanceFontLibrarySettings({
-        ...library,
-        activeFontId: fontId,
-    });
-    const saved = saveFontLibrary(nextLibrary);
+    const nextLibrary = normalizeAppearanceFontLibrarySettings({ ...getNormalizedFontLibrary(), activeFontId: fontId });
     const activeFont = resolveActiveFont(nextLibrary);
-    return saved
+    return saveFontLibrary(nextLibrary)
         ? createResult(true, t`已应用字体：${activeFont.name}`, { activeFont })
         : createResult(false, t("字体应用失败：设置保存失败"));
 }
 
 export function deleteAppearanceFont(fontId) {
     const targetId = normalizeString(fontId);
-    if (!targetId || targetId.startsWith('builtin.')) {
-        return createResult(false, t("内置字体不能删除"));
-    }
-
+    if (!targetId || targetId.startsWith('builtin.')) return createResult(false, t("内置字体不能删除"));
     const library = getNormalizedFontLibrary();
-    const target = library.userFonts.find((font) => font.id === targetId);
-    if (!target) {
-        return createResult(false, t("删除失败：字体不存在"));
-    }
-
-    const nextFonts = library.userFonts.filter((font) => font.id !== targetId);
-    const nextActiveFontId = library.activeFontId === targetId ? DEFAULT_FONT_ID : library.activeFontId;
+    const target = library.userFonts.find(f => f.id === targetId);
+    if (!target) return createResult(false, t("删除失败：字体不存在"));
     const saved = saveFontLibrary({
-        activeFontId: nextActiveFontId,
-        userFonts: nextFonts,
+        activeFontId: library.activeFontId === targetId ? DEFAULT_FONT_ID : library.activeFontId,
+        userFonts: library.userFonts.filter(f => f.id !== targetId),
     });
-    return saved
-        ? createResult(true, t`已删除字体：${target.name}`)
-        : createResult(false, t("删除失败：设置保存失败"));
+    return saved ? createResult(true, t`已删除字体：${target.name}`) : createResult(false, t("删除失败：设置保存失败"));
 }
 
-// 可复用本轮已校验的字体库；独立调用仍读取当前设置。
 export function applyAppearanceFontLibrary(root = null, fontLibrary = null) {
     if (typeof document === 'undefined') return false;
-
     const library = fontLibrary ?? getNormalizedFontLibrary();
     const activeFont = resolveActiveFont(library);
-    const style = getStyleElement();
-    if (style) {
-        const userFontImports = library.userFonts.map(buildFontImportCss).filter(Boolean);
-        const userFontFaces = library.userFonts.map(buildFontFaceCss).filter(Boolean);
-        const css = [
-            ...userFontImports,
-            buildBuiltinFontFaceCss(activeFont),
-            ...userFontFaces,
-            buildScopedFontOverrideCss(activeFont),
-        ].filter(Boolean).join('\n');
-        if (style.textContent !== css) style.textContent = css;
+    let style = document.getElementById(FONT_STYLE_ELEMENT_ID);
+    if (!style) {
+        style = document.createElement('style');
+        style.id = FONT_STYLE_ELEMENT_ID;
+        style.setAttribute('data-yuzi-phone-font-library', 'true');
+        document.head.appendChild(style);
     }
+    const userFontImports = library.userFonts.map(buildFontImportCss).filter(Boolean);
+    const userFontFaces = library.userFonts.map(buildFontFaceCss).filter(Boolean);
+    const css = [
+        ...userFontImports,
+        buildBuiltinFontFaceCss(activeFont),
+        ...userFontFaces,
+        buildScopedFontOverrideCss(activeFont),
+    ].filter(Boolean).join('\n');
+    if (style.textContent !== css) style.textContent = css;
 
-    const container = root && typeof root.querySelector === 'function'
-        ? (root.id === FONT_CONTAINER_ID ? root : root.querySelector(`#${FONT_CONTAINER_ID}`))
-        : document.getElementById(FONT_CONTAINER_ID);
-
+    const container = resolvePhoneContainer(root, FONT_CONTAINER_ID);
     if (container instanceof HTMLElement) {
         container.style.setProperty('--yuzi-phone-font-family', activeFont.cssFamily);
         container.setAttribute('data-yuzi-phone-font-id', activeFont.id);
         return true;
     }
-
     return false;
 }

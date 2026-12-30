@@ -1,17 +1,11 @@
 import { t } from '../../i18n/index.js';
+import { asText, isRecord } from '../../utils/value-coercion.js';
 import { formatQQV2MessageSemantic } from '../domain/message-semantics.js';
 import { parseQQVoiceText } from '../voice/emotion-tags.js';
 import { qqV2WorldbookPlacement } from './placement.js';
 import { resolveMessagingPlatformLabel } from '../platforms.js';
-import {
-    getConversationPresence,
-    getGlobalUxSettings,
-    summarizeCallRecordById,
-} from '../storage/ux-state-store.js';
-import {
-    buildConversationStatusMeta,
-    UNREAD_DIVIDER_LINE,
-} from './live-status-worldbook.js';
+import { getConversationPresence, getGlobalUxSettings, summarizeCallRecordById } from '../storage/ux-state-store.js';
+import { buildConversationStatusMeta, UNREAD_DIVIDER_LINE } from './live-status-worldbook.js';
 
 const MARKER_KEY = 'yuziPhoneQQV2';
 const COMMENT_PREFIX = 'YuziQQ｜';
@@ -22,94 +16,52 @@ const SOCIAL_FEED_COMMENT = `${COMMENT_PREFIX}社交动态`;
 const SELF_ID = '__self__';
 const DEFAULT_WORLDBOOK_INJECTION_COUNT = 30;
 
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function clone(value) {
-    if (typeof globalThis.structuredClone === 'function') return globalThis.structuredClone(value);
-    return JSON.parse(JSON.stringify(value));
-}
-
-function isObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function uniqueNames(values) {
-    const result = [];
-    const seen = new Set();
-    for (const value of values) {
-        const name = asText(value, 256);
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
-        result.push(name);
-    }
-    return result;
-}
+const clone = (value) => (typeof globalThis.structuredClone === 'function' ? globalThis.structuredClone(value) : JSON.parse(JSON.stringify(value)));
+const uniqueNames = (values) => [...new Set(values.map((v) => asText(v, 256)).filter(Boolean))];
+const wbError = (message, code) => { const e = new Error(message); e.code = code; return e; };
+const targetError = (message) => wbError(message, 'worldbook_target_invalid');
+const disabledError = () => wbError(t('请先开启 QQ 世界书总闸和当前会话注入'), 'worldbook_injection_disabled');
+const duplicateProjectionError = (conversationId) => wbError(t`QQ 世界书会话 ${conversationId} 存在重复新版投影，请手工删除到只剩一条后重试`, 'worldbook_projection_conflict');
+const inactiveScopeError = () => wbError(t('QQ 作用域已切换，当前世界书操作已取消'), 'worldbook_scope_inactive');
+const isInactiveScopeError = (error) => error?.code === 'scope_inactive' || error?.code === 'worldbook_scope_inactive';
+const pendingResult = (error) => (error?.code === 'worldbook_projection_conflict'
+    ? { status: 'pending', reason: 'projection-conflict', code: error.code, message: error.message }
+    : { status: 'pending' });
+const markerFor = (scopeId, conversationId) => ({ version: 2, scopeId, conversationId });
+const ensureEntries = (book) => { if (!isRecord(book.entries)) book.entries = {}; return book.entries; };
 
 function parseStoryTime(value) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(asText(value, 128));
-    if (!match) return null;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const hour = Number(match[4] || 0);
-    const minute = Number(match[5] || 0);
-    const hasClock = match[4] !== undefined && match[5] !== undefined;
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(asText(value, 128));
+    if (!m) return null;
+    const [year, month, day, hour, minute] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] || 0), Number(m[5] || 0)];
+    const hasClock = m[4] !== undefined && m[5] !== undefined;
     const date = new Date(Date.UTC(year, month - 1, day, hour, minute));
-    if (date.getUTCFullYear() !== year
-        || date.getUTCMonth() !== month - 1
-        || date.getUTCDate() !== day
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day
         || (hasClock && (date.getUTCHours() !== hour || date.getUTCMinutes() !== minute))) return null;
     return date;
 }
 
-function dateLabel(date) {
-    if (!date) return '未知故事时间';
-    const two = (number) => String(number).padStart(2, '0');
-    return `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`;
-}
-
-function timeLabel(value, date) {
-    const text = asText(value, 128);
-    if (!/[ T]\d{2}:\d{2}$/.test(text)) return '';
-    if (!date) return '';
-    const two = (number) => String(number).padStart(2, '0');
-    return `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`;
-}
+const two = (n) => String(n).padStart(2, '0');
+const dateLabel = (date) => (!date ? '未知故事时间' : `${date.getUTCFullYear()}-${two(date.getUTCMonth() + 1)}-${two(date.getUTCDate())}`);
+const timeLabel = (value, date) => (date && /[ T]\d{2}:\d{2}$/.test(asText(value, 128)) ? `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}` : '');
 
 function subtractStoryWindow(now, window) {
     const date = new Date(now.getTime());
     const amount = Number(window?.value);
     if (!Number.isInteger(amount) || amount <= 0) return null;
-    switch (window?.unit) {
-    case 'hour':
-        date.setUTCHours(date.getUTCHours() - amount);
-        return date;
-    case 'day':
-        date.setUTCDate(date.getUTCDate() - amount);
-        return date;
-    case 'month': {
+    if (window?.unit === 'hour') { date.setUTCHours(date.getUTCHours() - amount); return date; }
+    if (window?.unit === 'day') { date.setUTCDate(date.getUTCDate() - amount); return date; }
+    if (window?.unit === 'month' || window?.unit === 'year') {
         const day = date.getUTCDate();
+        const month = date.getUTCMonth();
         date.setUTCDate(1);
-        date.setUTCMonth(date.getUTCMonth() - amount);
+        if (window.unit === 'month') date.setUTCMonth(month - amount);
+        else date.setUTCFullYear(date.getUTCFullYear() - amount, month, 1);
         const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
         date.setUTCDate(Math.min(day, lastDay));
         return date;
     }
-    case 'year': {
-        const month = date.getUTCMonth();
-        const day = date.getUTCDate();
-        date.setUTCDate(1);
-        date.setUTCFullYear(date.getUTCFullYear() - amount, month, 1);
-        const lastDay = new Date(Date.UTC(date.getUTCFullYear(), month + 1, 0)).getUTCDate();
-        date.setUTCDate(Math.min(day, lastDay));
-        return date;
-    }
-    default:
-        return null;
-    }
+    return null;
 }
 
 function createAutomaticWindowMatcher(settings, storyTime) {
@@ -123,60 +75,46 @@ function createAutomaticWindowMatcher(settings, storyTime) {
 }
 
 function sortProjectionMessages(messages) {
-    return [...messages].sort((left, right) => {
-        const sequenceDifference = Number(left.sequence || 0) - Number(right.sequence || 0);
-        if (sequenceDifference) return sequenceDifference;
-        return (parseStoryTime(left.storyTime)?.getTime() || 0) - (parseStoryTime(right.storyTime)?.getTime() || 0);
-    });
+    return [...messages].sort((a, b) => (Number(a.sequence || 0) - Number(b.sequence || 0))
+        || ((parseStoryTime(a.storyTime)?.getTime() || 0) - (parseStoryTime(b.storyTime)?.getTime() || 0)));
 }
 
 function isInjectableMessage(message) {
     if (!asText(message?.messageId, 256)) return false;
     if (message.isTimeSeparator === true || message.kind === 'time-separator' || message.type === 'time-separator') return false;
-    if (message.senderType === 'system' || message.senderId === '__system__' || message.type === 'system') {
-        return message.deletable !== false;
-    }
-    return message.senderId === SELF_ID
-        || message.senderType === 'self'
-        || message.senderType === 'person';
+    if (message.senderType === 'system' || message.senderId === '__system__' || message.type === 'system') return message.deletable !== false;
+    return message.senderId === SELF_ID || message.senderType === 'self' || message.senderType === 'person';
 }
 
 function selectProjectionMessages(data, storyTime) {
     const selectedIds = new Set(data.conversation.injection.selectedMessageIds || []);
     const uniqueMessages = new Map();
-    for (const message of data.messages || []) {
-        if (isInjectableMessage(message) && !uniqueMessages.has(message.messageId)) {
-            uniqueMessages.set(message.messageId, message);
-        }
+    for (const msg of data.messages || []) {
+        if (isInjectableMessage(msg) && !uniqueMessages.has(msg.messageId)) uniqueMessages.set(msg.messageId, msg);
     }
     const manualMessages = [];
-    const manualMessageIds = new Set();
+    const manualIds = new Set();
     const automaticMessages = [];
-    let inAutomaticWindow;
-    for (const message of uniqueMessages.values()) {
-        const manuallySelected = message.selectedForInjection === true || selectedIds.has(message.messageId);
-        if (manuallySelected) {
-            manualMessages.push(message);
-            manualMessageIds.add(message.messageId);
+    let inWindow;
+    for (const msg of uniqueMessages.values()) {
+        if (msg.selectedForInjection === true || selectedIds.has(msg.messageId)) {
+            manualMessages.push(msg);
+            manualIds.add(msg.messageId);
             continue;
         }
-        inAutomaticWindow ||= createAutomaticWindowMatcher(data.settings, storyTime);
-        if (inAutomaticWindow(message)) {
-            automaticMessages.push(message);
-        }
+        inWindow ||= createAutomaticWindowMatcher(data.settings, storyTime);
+        if (inWindow(msg)) automaticMessages.push(msg);
     }
-    const injectionCount = Number(data.settings?.injectionCount);
-    const normalizedInjectionCount = Number.isInteger(injectionCount) && injectionCount >= 0
-        ? injectionCount
-        : DEFAULT_WORLDBOOK_INJECTION_COUNT;
-    let selectedAutomaticMessages = automaticMessages;
-    if (normalizedInjectionCount > 0) {
-        const automaticSource = automaticMessages.length > 0
+    const rawCount = Number(data.settings?.injectionCount);
+    const count = Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : DEFAULT_WORLDBOOK_INJECTION_COUNT;
+    let selectedAutomatic = automaticMessages;
+    if (count > 0) {
+        const source = automaticMessages.length > 0
             ? automaticMessages
-            : [...uniqueMessages.values()].filter((message) => !manualMessageIds.has(message.messageId));
-        selectedAutomaticMessages = sortProjectionMessages(automaticSource).slice(-normalizedInjectionCount);
+            : [...uniqueMessages.values()].filter((m) => !manualIds.has(m.messageId));
+        selectedAutomatic = sortProjectionMessages(source).slice(-count);
     }
-    return sortProjectionMessages([...manualMessages, ...selectedAutomaticMessages]);
+    return sortProjectionMessages([...manualMessages, ...selectedAutomatic]);
 }
 
 function dedupeKeywords(values) {
@@ -189,176 +127,97 @@ function dedupeKeywords(values) {
     });
 }
 
-function markerFor(scopeId, conversationId) {
-    return { version: 2, scopeId, conversationId };
-}
-
 function currentProjectionConversationId(entry) {
     const comment = asText(entry?.comment);
-    const isCurrentTitle = comment.startsWith(`${COMMENT_PREFIX}私聊｜`)
-        || comment.startsWith(`${COMMENT_PREFIX}群聊｜`);
-    if (!isCurrentTitle) return '';
-    const separatorIndex = comment.lastIndexOf('｜');
-    return separatorIndex >= 0 ? asText(comment.slice(separatorIndex + 1)) : '';
+    if (!comment.startsWith(`${COMMENT_PREFIX}私聊｜`) && !comment.startsWith(`${COMMENT_PREFIX}群聊｜`)) return '';
+    const sep = comment.lastIndexOf('｜');
+    return sep >= 0 ? asText(comment.slice(sep + 1)) : '';
 }
 
-function isOwnedEntry(entry, scopeId, conversationId = '') {
-    const entryConversationId = currentProjectionConversationId(entry);
-    return Boolean(entryConversationId && (!conversationId || entryConversationId === conversationId));
-}
+const isOwnedEntry = (entry, _scopeId, conversationId = '') => {
+    const cid = currentProjectionConversationId(entry);
+    return Boolean(cid && (!conversationId || cid === conversationId));
+};
 
-function ensureEntries(book) {
-    if (!isObject(book.entries)) book.entries = {};
-    return book.entries;
-}
+const isLiveStatusEntry = (entry) => (
+    entry?.extensions?.[MARKER_KEY]?.conversationId === LIVE_STATUS_MARKER_CONVERSATION_ID || asText(entry?.comment) === LIVE_STATUS_COMMENT
+);
+const isSocialFeedEntry = (entry) => (
+    entry?.extensions?.[MARKER_KEY]?.conversationId === SOCIAL_FEED_MARKER_CONVERSATION_ID || asText(entry?.comment) === SOCIAL_FEED_COMMENT
+);
+const isAuxProjectionEntryForScope = (entry, scopeId) => {
+    if (!isLiveStatusEntry(entry) && !isSocialFeedEntry(entry)) return false;
+    const markerScope = asText(entry?.extensions?.[MARKER_KEY]?.scopeId, 512);
+    const normScope = asText(scopeId, 512);
+    return !markerScope || !normScope || markerScope === normScope;
+};
 
 function nextUid(entries) {
-    const ids = Object.keys(entries)
-        .map((key) => Number(entries[key]?.uid ?? key))
-        .filter((value) => Number.isInteger(value) && value >= 0);
+    const ids = Object.keys(entries).map((k) => Number(entries[k]?.uid ?? k)).filter((v) => Number.isInteger(v) && v >= 0);
     return ids.length ? Math.max(...ids) + 1 : 0;
 }
 
-function ownedEntries(book, scopeId, conversationId = '') {
-    return Object.entries(ensureEntries(book)).filter(([, entry]) => isOwnedEntry(entry, scopeId, conversationId));
-}
+const filterBookEntries = (book, predicate) => Object.entries(ensureEntries(book)).filter(([, entry]) => predicate(entry));
+const ownedEntries = (book, scopeId, conversationId = '') => filterBookEntries(book, (e) => isOwnedEntry(e, scopeId, conversationId));
+const ownedEntriesForConversations = (book, ids) => {
+    const set = ids instanceof Set ? ids : new Set(ids);
+    return filterBookEntries(book, (e) => set.has(currentProjectionConversationId(e)));
+};
+const auxProjectionEntriesForScope = (book, scopeId) => filterBookEntries(book, (e) => isAuxProjectionEntryForScope(e, scopeId));
 
-function isCurrentProjectionEntry(entry, conversationId) {
-    return currentProjectionConversationId(entry) === conversationId;
-}
-
-function currentProjectionEntries(book, conversationId) {
-    return Object.entries(ensureEntries(book)).filter(([, entry]) => (
-        isCurrentProjectionEntry(entry, conversationId)
-    ));
-}
-
-function removeOwnedEntries(book, scopeId, conversationId = '') {
+function removeMatchingEntries(book, predicate) {
     const entries = ensureEntries(book);
     let removed = false;
     for (const [key, entry] of Object.entries(entries)) {
-        if (!isOwnedEntry(entry, scopeId, conversationId)) continue;
+        if (!predicate(entry)) continue;
         delete entries[key];
         removed = true;
     }
     return removed;
 }
 
-function ownedEntriesForConversations(book, scopeId, conversationIds) {
-    const ids = conversationIds instanceof Set ? conversationIds : new Set(conversationIds);
-    return Object.entries(ensureEntries(book)).filter(([, entry]) => (
-        ids.has(currentProjectionConversationId(entry))
-    ));
-}
+const removeOwnedEntries = (book, scopeId, conversationId = '') => removeMatchingEntries(book, (e) => isOwnedEntry(e, scopeId, conversationId));
+const removeEntriesForConversations = (book, ids) => {
+    const set = ids instanceof Set ? ids : new Set(ids);
+    return removeMatchingEntries(book, (e) => set.has(currentProjectionConversationId(e)));
+};
+const removeAuxProjectionEntriesForScope = (book, scopeId) => removeMatchingEntries(book, (e) => isAuxProjectionEntryForScope(e, scopeId));
 
 function assertNoDuplicateProjectionEntries(entries) {
     const seen = new Set();
     for (const [, entry] of entries) {
-        const conversationId = currentProjectionConversationId(entry);
-        if (seen.has(conversationId)) throw duplicateProjectionError(conversationId);
-        seen.add(conversationId);
+        const cid = currentProjectionConversationId(entry);
+        if (seen.has(cid)) throw duplicateProjectionError(cid);
+        seen.add(cid);
     }
 }
 
-function removeEntriesForConversations(book, scopeId, conversationIds) {
-    const entries = ensureEntries(book);
-    let removed = false;
-    for (const [key] of ownedEntriesForConversations(book, scopeId, conversationIds)) {
-        delete entries[key];
-        removed = true;
-    }
-    return removed;
-}
-
-function restoreOwnedEntries(book, scopeId, snapshot, conversationId = '') {
-    removeOwnedEntries(book, scopeId, conversationId);
+function restoreEntries(book, snapshot, isReplaceable) {
     const entries = ensureEntries(book);
     for (const [key, entry] of snapshot) {
-        if (entries[key] && !isOwnedEntry(entries[key], scopeId, conversationId)) {
-            throw new Error(t`QQ 世界书条目 ${key} 已被占用`);
-        }
-        entries[key] = clone(entry);
-    }
-}
-
-function isLiveStatusEntry(entry) {
-    return entry?.extensions?.[MARKER_KEY]?.conversationId === LIVE_STATUS_MARKER_CONVERSATION_ID
-        || asText(entry?.comment) === LIVE_STATUS_COMMENT;
-}
-
-function isSocialFeedEntry(entry) {
-    return entry?.extensions?.[MARKER_KEY]?.conversationId === SOCIAL_FEED_MARKER_CONVERSATION_ID
-        || asText(entry?.comment) === SOCIAL_FEED_COMMENT;
-}
-
-function isAuxProjectionEntryForScope(entry, scopeId) {
-    if (!isLiveStatusEntry(entry) && !isSocialFeedEntry(entry)) return false;
-    const markerScopeId = asText(entry?.extensions?.[MARKER_KEY]?.scopeId, 512);
-    const normalizedScopeId = asText(scopeId, 512);
-    return !markerScopeId || !normalizedScopeId || markerScopeId === normalizedScopeId;
-}
-
-function auxProjectionEntriesForScope(book, scopeId) {
-    return Object.entries(ensureEntries(book)).filter(([, entry]) => (
-        isAuxProjectionEntryForScope(entry, scopeId)
-    ));
-}
-
-function removeAuxProjectionEntriesForScope(book, scopeId) {
-    const entries = ensureEntries(book);
-    let removed = false;
-    for (const [key] of auxProjectionEntriesForScope(book, scopeId)) {
-        delete entries[key];
-        removed = true;
-    }
-    return removed;
-}
-
-function restoreConversationEntries(book, scopeId, conversationIds, snapshot, { includeAux = false } = {}) {
-    const ids = conversationIds instanceof Set ? conversationIds : new Set(conversationIds);
-    removeEntriesForConversations(book, scopeId, ids);
-    if (includeAux) removeAuxProjectionEntriesForScope(book, scopeId);
-    const entries = ensureEntries(book);
-    for (const [key, entry] of snapshot) {
-        const replaceable = ids.has(currentProjectionConversationId(entries[key]))
-            || (includeAux && isAuxProjectionEntryForScope(entries[key], scopeId));
-        if (entries[key] && !replaceable) {
-            throw new Error(t`QQ 世界书条目 ${key} 已被占用`);
-        }
+        if (entries[key] && !isReplaceable(entries[key])) throw new Error(t`QQ 世界书条目 ${key} 已被占用`);
         entries[key] = clone(entry);
     }
 }
 
 function trackedBookNames(data) {
-    const projection = data?.conversation?.injection?.projection || {};
-    return uniqueNames([
-        data?.settings?.bookName,
-        projection.bookName,
-        ...(projection.pending === true && Array.isArray(projection.managedBookNames)
-            ? projection.managedBookNames
-            : []),
-    ]);
+    const proj = data?.conversation?.injection?.projection || {};
+    return uniqueNames([data?.settings?.bookName, proj.bookName, ...(proj.pending === true && Array.isArray(proj.managedBookNames) ? proj.managedBookNames : [])]);
 }
 
 function resolveParticipantNames(data) {
-    const people = new Map((data.people || []).map((person) => [person.personId, person.formalName]));
-    if (data.conversation.kind === 'private') {
-        return [asText(people.get(data.conversation.personId))].filter(Boolean);
-    }
-    return (data.group?.memberIds || []).map((personId) => asText(people.get(personId))).filter(Boolean);
+    const people = new Map((data.people || []).map((p) => [p.personId, p.formalName]));
+    const ids = data.conversation.kind === 'private' ? [data.conversation.personId] : (data.group?.memberIds || []);
+    return ids.map((id) => asText(people.get(id))).filter(Boolean);
 }
 
-function resolveEntryName(data) {
-    if (data.conversation.kind === 'private') return resolveParticipantNames(data)[0] || '未命名人物';
-    return asText(data.group?.name) || '未命名群聊';
-}
+const resolveEntryName = (data) => (data.conversation.kind === 'private'
+    ? resolveParticipantNames(data)[0] || '未命名人物'
+    : asText(data.group?.name) || '未命名群聊');
 
-function conversationTitle(data) {
-    const conversationId = data.conversation.conversationId;
-    return data.conversation.kind === 'private'
-        ? `${COMMENT_PREFIX}私聊｜${resolveEntryName(data)}｜${conversationId}`
-        : `${COMMENT_PREFIX}群聊｜${resolveEntryName(data)}｜${conversationId}`;
-}
+const conversationTitle = (data) => (
+    `${COMMENT_PREFIX}${data.conversation.kind === 'private' ? '私聊' : '群聊'}｜${resolveEntryName(data)}｜${data.conversation.conversationId}`
+);
 
 function senderName(message, people, userName) {
     if (message.senderType === 'system' || message.senderId === '__system__') return '系统';
@@ -367,7 +226,7 @@ function senderName(message, people, userName) {
 }
 
 function buildProjectionContent(data, userName, storyTime) {
-    const people = new Map((data.people || []).map((person) => [person.personId, person.formalName]));
+    const people = new Map((data.people || []).map((p) => [p.personId, p.formalName]));
     const participants = resolveParticipantNames(data);
     const channelName = resolveMessagingPlatformLabel(data.conversation?.platform, asText(data.settings?.channelName, 64) || 'QQ');
     const header = data.conversation.kind === 'private'
@@ -388,19 +247,13 @@ function buildProjectionContent(data, userName, storyTime) {
             pacingEnabled: ux.pacingEnabled === true,
         })
         : { statusLine: '', unreadDividerIndex: -1, unreadSliceCount: 0 };
-    const quoteCount = data.conversation.kind === 'group'
-        ? messages.reduce((count, message) => count + Boolean(message.quoteMessageId), 0)
-        : 0;
-    const existingMessageIds = quoteCount > 1
-        ? new Set((data.messages || []).map((message) => message.messageId))
-        : null;
+    const quoteCount = data.conversation.kind === 'group' ? messages.reduce((c, m) => c + Boolean(m.quoteMessageId), 0) : 0;
+    const existingIds = quoteCount > 1 ? new Set((data.messages || []).map((m) => m.messageId)) : null;
     let lastDate = '';
     const lines = ['<yuzi>', ...header, ...(statusMeta.statusLine ? [statusMeta.statusLine] : []), ''];
     for (let index = 0; index < messages.length; index += 1) {
         const message = messages[index];
-        if (statusMeta.unreadDividerIndex === index) {
-            lines.push(UNREAD_DIVIDER_LINE);
-        }
+        if (statusMeta.unreadDividerIndex === index) lines.push(UNREAD_DIVIDER_LINE);
         const parsedTime = parseStoryTime(message.storyTime);
         const date = dateLabel(parsedTime);
         if (date !== lastDate) {
@@ -409,10 +262,7 @@ function buildProjectionContent(data, userName, storyTime) {
         }
         const deletedQuote = data.conversation?.kind === 'group'
             && message.quoteMessageId
-            && !(existingMessageIds
-                ? existingMessageIds.has(message.quoteMessageId)
-                : (data.messages || []).some((candidate) => candidate.messageId === message.quoteMessageId));
-        const suffix = deletedQuote ? '（引用原消息已删除）' : '';
+            && !(existingIds ? existingIds.has(message.quoteMessageId) : (data.messages || []).some((c) => c.messageId === message.quoteMessageId));
         const time = timeLabel(message.storyTime, parsedTime);
         const messageForProjection = message.type === 'voice'
             ? { ...message, content: parseQQVoiceText(message.content).displayText }
@@ -421,49 +271,38 @@ function buildProjectionContent(data, userName, storyTime) {
             selfName: userName,
             resolvePersonName: (personId) => people.get(personId),
             resolveCallSummary: sid ? (callId) => summarizeCallRecordById(sid, callId) : null,
-        })}${suffix}`);
+        })}${deletedQuote ? '（引用原消息已删除）' : ''}`);
     }
     lines.push('</yuzi>');
     return { content: lines.join('\n'), hasMessages: true };
 }
 
 function effectiveInjection(data) {
-    const global = data.settings;
-    const local = data.conversation.injection;
-    const hasExplicitOverrides = Object.hasOwn(local, 'useConversationLight') || Object.hasOwn(local, 'useConversationDepth');
-    const useConversationLight = local.useConversationLight === true || (!hasExplicitOverrides && local.followGlobal === false);
-    const useConversationDepth = local.useConversationDepth === true || (!hasExplicitOverrides && local.followGlobal === false);
-    const light = useConversationLight ? local.light : global.light;
-    const depth = useConversationDepth ? local.depth : global.depth;
-    const personKeywords = light === 'green' ? resolveParticipantNames(data) : [];
+    const [global, local] = [data.settings, data.conversation.injection];
+    const hasExplicit = Object.hasOwn(local, 'useConversationLight') || Object.hasOwn(local, 'useConversationDepth');
+    const useLight = local.useConversationLight === true || (!hasExplicit && local.followGlobal === false);
+    const useDepth = local.useConversationDepth === true || (!hasExplicit && local.followGlobal === false);
+    const light = useLight ? local.light : global.light;
+    const depth = useDepth ? local.depth : global.depth;
     return {
         light,
         depth,
-        keywords: light === 'green'
-            ? dedupeKeywords([...personKeywords, ...(global.keywords || []), ...(local.keywords || [])])
-            : [],
+        keywords: light === 'green' ? dedupeKeywords([...resolveParticipantNames(data), ...(global.keywords || []), ...(local.keywords || [])]) : [],
     };
 }
 
 function writeEntry(book, data, content, scopeId) {
     const entries = ensureEntries(book);
     const conversationId = data.conversation.conversationId;
-    const matches = currentProjectionEntries(book, conversationId);
-    if (matches.length > 1) {
-        throw duplicateProjectionError(conversationId);
-    }
+    const matches = filterBookEntries(book, (e) => currentProjectionConversationId(e) === conversationId);
+    if (matches.length > 1) throw duplicateProjectionError(conversationId);
     const preferredUid = data.conversation.injection.projection.entryUid;
-    const preferred = preferredUid !== null && preferredUid !== undefined
-        ? matches.find(([key, entry]) => key === String(preferredUid) || entry?.uid === preferredUid)
-        : null;
-    const first = preferred || matches[0];
-    for (const [key] of matches) {
-        if (key !== first?.[0]) delete entries[key];
-    }
+    const first = (preferredUid !== null && preferredUid !== undefined
+        ? matches.find(([k, e]) => k === String(preferredUid) || e?.uid === preferredUid)
+        : null) || matches[0];
+    for (const [k] of matches) if (k !== first?.[0]) delete entries[k];
     const existing = first?.[1] || null;
-    const preferredEntry = preferredUid !== null ? entries[String(preferredUid)] : null;
-    const uid = existing?.uid
-        ?? (preferredUid !== null && !preferredEntry ? preferredUid : nextUid(entries));
+    const uid = existing?.uid ?? (preferredUid !== null && !entries[String(preferredUid)] ? preferredUid : nextUid(entries));
     const key = String(uid);
     const injection = effectiveInjection(data);
     const entry = {
@@ -478,92 +317,41 @@ function writeEntry(book, data, content, scopeId) {
         addMemo: true,
         disable: false,
         ...qqV2WorldbookPlacement(injection.depth),
-        extensions: {
-            ...(existing?.extensions || {}),
-            [MARKER_KEY]: markerFor(scopeId, data.conversation.conversationId),
-        },
+        extensions: { ...(existing?.extensions || {}), [MARKER_KEY]: markerFor(scopeId, conversationId) },
     };
     entries[key] = entry;
     if (existing && String(existing.uid) !== key) delete entries[String(existing.uid)];
     return entry;
 }
 
-function targetError(message) {
-    const error = new Error(message);
-    error.code = 'worldbook_target_invalid';
-    return error;
-}
-
-function disabledError() {
-    const error = new Error(t("请先开启 QQ 世界书总闸和当前会话注入"));
-    error.code = 'worldbook_injection_disabled';
-    return error;
-}
-
-function duplicateProjectionError(conversationId) {
-    const error = new Error(t`QQ 世界书会话 ${conversationId} 存在重复新版投影，请手工删除到只剩一条后重试`);
-    error.code = 'worldbook_projection_conflict';
-    return error;
-}
-
-function pendingResult(error) {
-    if (error?.code === 'worldbook_projection_conflict') {
-        return {
-            status: 'pending',
-            reason: 'projection-conflict',
-            code: error.code,
-            message: error.message,
-        };
-    }
-    return { status: 'pending' };
-}
-
-function inactiveScopeError() {
-    const error = new Error(t("QQ 作用域已切换，当前世界书操作已取消"));
-    error.code = 'worldbook_scope_inactive';
-    return error;
-}
-
-function isInactiveScopeError(error) {
-    return error?.code === 'scope_inactive' || error?.code === 'worldbook_scope_inactive';
-}
-
 /** QQ 消息到世界书条目的唯一投影模块。只处理调用方传入的作用域和明确记录过的目标书。 */
 export function createQQV2WorldbookProjectionService(options = {}) {
-    const repository = options.repository;
-    const worldbookGateway = options.worldbookGateway;
+    const { repository, worldbookGateway } = options;
     if (!repository || typeof repository.getWorldbookProjectionData !== 'function') {
-        throw new TypeError(t("QQ v2 worldbook projection service 需要 repository"));
+        throw new TypeError(t('QQ v2 worldbook projection service 需要 repository'));
     }
     if (typeof repository.clearAllSelectedMessagesForInjection !== 'function'
         || typeof repository.clearSelectedMessagesForInjection !== 'function'
         || typeof repository.setMessagesSelectedForInjection !== 'function') {
-        throw new TypeError(t("QQ v2 worldbook projection service 需要批量手选消息仓储接口"));
+        throw new TypeError(t('QQ v2 worldbook projection service 需要批量手选消息仓储接口'));
     }
     if (!worldbookGateway || typeof worldbookGateway.loadBook !== 'function' || typeof worldbookGateway.saveBook !== 'function') {
-        throw new TypeError(t("QQ v2 worldbook projection service 需要 worldbookGateway"));
+        throw new TypeError(t('QQ v2 worldbook projection service 需要 worldbookGateway'));
     }
 
     const worldbookSettings = options.worldbookSettings || {
-        get: typeof repository.getWorldbookSettings === 'function'
-            ? (scopeId) => repository.getWorldbookSettings(scopeId)
-            : null,
+        get: typeof repository.getWorldbookSettings === 'function' ? (scopeId) => repository.getWorldbookSettings(scopeId) : null,
         update: typeof repository.updateWorldbookSettings === 'function'
-            ? (scopeId, patch, operationOptions) => repository.updateWorldbookSettings(scopeId, patch, operationOptions)
+            ? (scopeId, patch, opts) => repository.updateWorldbookSettings(scopeId, patch, opts)
             : null,
     };
-    if (options.worldbookSettings
-        && (typeof worldbookSettings.get !== 'function' || typeof worldbookSettings.update !== 'function')) {
-        throw new TypeError(t("QQ v2 worldbook projection service 需要有效的 worldbookSettings"));
+    if (options.worldbookSettings && (typeof worldbookSettings.get !== 'function' || typeof worldbookSettings.update !== 'function')) {
+        throw new TypeError(t('QQ v2 worldbook projection service 需要有效的 worldbookSettings'));
     }
 
     const assertScopeSessionCurrent = (scopeSession, allowInactiveScope = false) => {
         if (allowInactiveScope || !scopeSession) return;
-        try {
-            if (scopeSession.isCurrent?.() === true && scopeSession.signal?.aborted !== true) return;
-        } catch {
-            // The stable public error below hides coordinator implementation details.
-        }
+        try { if (scopeSession.isCurrent?.() === true && scopeSession.signal?.aborted !== true) return; } catch { /* fall through */ }
         throw inactiveScopeError();
     };
 
@@ -575,104 +363,72 @@ export function createQQV2WorldbookProjectionService(options = {}) {
     };
 
     const getProjectionData = async (scopeId, conversationId, scopeSession = null, allowInactiveScope = false) => {
-        const data = await runScoped(
-            () => repository.getWorldbookProjectionData(scopeId, conversationId),
-            scopeSession,
-            allowInactiveScope,
-        );
+        const data = await runScoped(() => repository.getWorldbookProjectionData(scopeId, conversationId), scopeSession, allowInactiveScope);
         if (typeof worldbookSettings.get !== 'function') return { ...data, scopeId };
-        const settings = await runScoped(
-            () => worldbookSettings.get(scopeId, { scopeSession, allowInactiveScope }),
-            scopeSession,
-            allowInactiveScope,
-        );
+        const settings = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
         return { ...data, scopeId, settings: clone(settings) };
-    };
-
-    const loadBook = async (name, scopeId, allowInactiveScope = false, scopeSession = null) => {
-        const bookName = asText(name, 256);
-        if (!bookName) throw targetError('请先选择 QQ 目标世界书');
-        const book = await runScoped(
-            () => worldbookGateway.loadBook(bookName, scopeId, { allowInactiveScope, scopeSession }),
-            scopeSession,
-            allowInactiveScope,
-        );
-        if (!book) throw targetError(`QQ 世界书 ${bookName} 不存在`);
-        return clone(book);
     };
 
     const loadOptionalBook = async (name, scopeId, allowInactiveScope = false, scopeSession = null) => {
         const bookName = asText(name, 256);
         if (!bookName) return null;
-        const book = await runScoped(
-            () => worldbookGateway.loadBook(bookName, scopeId, { allowInactiveScope, scopeSession }),
-            scopeSession,
-            allowInactiveScope,
-        );
+        const book = await runScoped(() => worldbookGateway.loadBook(bookName, scopeId, { allowInactiveScope, scopeSession }), scopeSession, allowInactiveScope);
         return book ? clone(book) : null;
+    };
+
+    const loadBook = async (name, scopeId, allowInactiveScope = false, scopeSession = null) => {
+        const bookName = asText(name, 256);
+        if (!bookName) throw targetError('请先选择 QQ 目标世界书');
+        const book = await loadOptionalBook(bookName, scopeId, allowInactiveScope, scopeSession);
+        if (!book) throw targetError(`QQ 世界书 ${bookName} 不存在`);
+        return book;
     };
 
     const saveBook = (name, book, scopeId, allowInactiveScope = false, scopeSession = null) => runScoped(
         () => worldbookGateway.saveBook(name, book, scopeId, { allowInactiveScope, scopeSession }),
-        scopeSession,
-        allowInactiveScope,
+        scopeSession, allowInactiveScope,
     );
 
-    const scopeConversations = async (scopeId, scopeSession = null, allowInactiveScope = false) => {
-        const conversations = await runScoped(
-            () => repository.listConversations(scopeId),
-            scopeSession,
-            allowInactiveScope,
-        );
-        return conversations.filter((conversation) => (
-            !conversation.assistantCharacterId && (conversation.kind === 'private' || conversation.kind === 'group')
-        ));
+    const scopeConversations = async (scopeId, scopeSession = null, allowInactiveScope = false) => (
+        (await runScoped(() => repository.listConversations(scopeId), scopeSession, allowInactiveScope))
+            .filter((c) => !c.assistantCharacterId && (c.kind === 'private' || c.kind === 'group'))
+    );
+
+    const setPending = (scopeId, conversationId, names = [], scopeSession = null, allowInactiveScope = false) => runScoped(
+        () => repository.setConversationProjection(scopeId, conversationId, { managedBookNames: uniqueNames(names), pending: true }, { scopeSession, allowInactiveScope }),
+        scopeSession, allowInactiveScope,
+    );
+
+    const markPendingMany = async (scopeId, conversationIds, names, scopeSession, allowInactiveScope, { throwInactive = true } = {}) => {
+        for (const cid of conversationIds) {
+            try { await setPending(scopeId, cid, names, scopeSession, allowInactiveScope); }
+            catch (err) {
+                if (isInactiveScopeError(err)) {
+                    if (throwInactive) throw err;
+                    return false;
+                }
+            }
+        }
+        return true;
     };
 
-    const setPending = async (
-        scopeId,
-        conversationId,
-        names = [],
-        scopeSession = null,
-        allowInactiveScope = false,
-    ) => runScoped(
-        () => repository.setConversationProjection(
-            scopeId,
-            conversationId,
-            { managedBookNames: uniqueNames(names), pending: true },
-            { scopeSession, allowInactiveScope },
-        ),
-        scopeSession,
-        allowInactiveScope,
-    );
-
-    const restoreBook = async ({
-        name,
-        entries,
-        scopeId,
-        conversationId = '',
-        conversationIds = null,
-        includeAux = false,
-        allowInactiveScope = false,
-        scopeSession = null,
-    }) => {
+    const restoreBook = async ({ name, entries, scopeId, conversationId = '', conversationIds = null, includeAux = false, allowInactiveScope = false, scopeSession = null }) => {
         const current = await loadBook(name, scopeId, allowInactiveScope, scopeSession);
-        if (conversationIds) restoreConversationEntries(current, scopeId, conversationIds, entries, { includeAux });
-        else restoreOwnedEntries(current, scopeId, entries, conversationId);
+        if (conversationIds) {
+            const ids = conversationIds instanceof Set ? conversationIds : new Set(conversationIds);
+            removeEntriesForConversations(current, ids);
+            if (includeAux) removeAuxProjectionEntriesForScope(current, scopeId);
+            restoreEntries(current, entries, (e) => ids.has(currentProjectionConversationId(e)) || (includeAux && isAuxProjectionEntryForScope(e, scopeId)));
+        } else {
+            removeOwnedEntries(current, scopeId, conversationId);
+            restoreEntries(current, entries, (e) => isOwnedEntry(e, scopeId, conversationId));
+        }
         await saveBook(name, current, scopeId, allowInactiveScope, scopeSession);
     };
 
-    const removeProjection = async (scopeId, conversationId, data, {
-        clearSelected = false,
-        allowInactiveScope = false,
-        scopeSession = null,
-    } = {}) => {
+    const removeProjection = async (scopeId, conversationId, data, { clearSelected = false, allowInactiveScope = false, scopeSession = null } = {}) => {
         if (clearSelected) {
-            await runScoped(
-                () => repository.clearSelectedMessagesForInjection(scopeId, conversationId, { scopeSession, allowInactiveScope }),
-                scopeSession,
-                allowInactiveScope,
-            );
+            await runScoped(() => repository.clearSelectedMessagesForInjection(scopeId, conversationId, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
         }
         const names = trackedBookNames(data);
         const snapshots = [];
@@ -686,44 +442,26 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 loadedBooks.push({ name, book, matches });
             }
             for (const { name, book, matches } of loadedBooks) {
-                const entries = matches.map(([key, entry]) => [key, clone(entry)]);
                 if (removeOwnedEntries(book, scopeId, conversationId)) {
-                    snapshots.push({ name, entries });
+                    snapshots.push({ name, entries: matches.map(([k, e]) => [k, clone(e)]) });
                     await saveBook(name, book, scopeId, allowInactiveScope, scopeSession);
                 }
             }
             const previousProjection = clone(data.conversation.injection.projection);
-            await runScoped(
-                () => repository.setConversationProjection(scopeId, conversationId, {
-                    bookName: '', entryUid: null, managedBookNames: [], pending: false,
-                }, { scopeSession, allowInactiveScope }),
-                scopeSession,
-                allowInactiveScope,
-            );
+            await runScoped(() => repository.setConversationProjection(scopeId, conversationId, {
+                bookName: '', entryUid: null, managedBookNames: [], pending: false,
+            }, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
             return {
                 status: 'removed',
                 rollback: async () => {
                     try {
-                        for (const snapshot of snapshots) {
-                            await restoreBook({ ...snapshot, scopeId, conversationId, allowInactiveScope, scopeSession });
-                        }
-                        await runScoped(
-                            () => repository.setConversationProjection(
-                                scopeId,
-                                conversationId,
-                                previousProjection,
-                                { scopeSession, allowInactiveScope },
-                            ),
-                            scopeSession,
-                            allowInactiveScope,
-                        );
+                        for (const snapshot of snapshots) await restoreBook({ ...snapshot, scopeId, conversationId, allowInactiveScope, scopeSession });
+                        await runScoped(() => repository.setConversationProjection(scopeId, conversationId, previousProjection, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
                         return { status: 'restored' };
                     } catch (error) {
                         if (isInactiveScopeError(error)) return { status: 'pending', reason: 'scope-inactive' };
-                        try {
-                            await setPending(scopeId, conversationId, names, scopeSession, allowInactiveScope);
-                        } catch (pendingError) {
-                            if (isInactiveScopeError(pendingError)) return { status: 'pending', reason: 'scope-inactive' };
+                        if (!await markPendingMany(scopeId, [conversationId], names, scopeSession, allowInactiveScope, { throwInactive: false })) {
+                            return { status: 'pending', reason: 'scope-inactive' };
                         }
                         return pendingResult(error);
                     }
@@ -731,11 +469,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             };
         } catch (error) {
             if (isInactiveScopeError(error)) throw error;
-            try {
-                await setPending(scopeId, conversationId, names, scopeSession, allowInactiveScope);
-            } catch (pendingError) {
-                if (isInactiveScopeError(pendingError)) throw pendingError;
-            }
+            await markPendingMany(scopeId, [conversationId], names, scopeSession, allowInactiveScope);
             return pendingResult(error);
         }
     };
@@ -743,10 +477,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
     const syncConversation = async ({ scopeId, scopeSession = null, conversationId, userName = '', storyTime = '' } = {}) => {
         const data = await getProjectionData(scopeId, conversationId, scopeSession);
         if (data.conversation.assistantCharacterId) return { status: 'empty' };
-        if (!data.settings.enabled || !data.conversation.injection.enabled) {
-            if (data.conversation.assistantCharacterId) return { status: 'removed' };
-            return removeProjection(scopeId, conversationId, data, { scopeSession });
-        }
+        if (!data.settings.enabled || !data.conversation.injection.enabled) return removeProjection(scopeId, conversationId, data, { scopeSession });
         const targetName = asText(data.settings.bookName, 256);
         const names = trackedBookNames(data);
         try {
@@ -757,9 +488,7 @@ export function createQQV2WorldbookProjectionService(options = {}) {
                 if (book) staleBooks.push({ name, book });
             }
             assertNoDuplicateProjectionEntries(ownedEntries(target, scopeId, conversationId));
-            for (const { book } of staleBooks) {
-                assertNoDuplicateProjectionEntries(ownedEntries(book, scopeId, conversationId));
-            }
+            for (const { book } of staleBooks) assertNoDuplicateProjectionEntries(ownedEntries(book, scopeId, conversationId));
             const projection = buildProjectionContent(data, asText(userName, 256), storyTime);
             let entry = null;
             if (projection.hasMessages) entry = writeEntry(target, data, projection.content, scopeId);
@@ -767,54 +496,35 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             await saveBook(targetName, target, scopeId, false, scopeSession);
 
             for (const { name, book } of staleBooks) {
-                if (removeOwnedEntries(book, scopeId, conversationId)) {
-                    await saveBook(name, book, scopeId, false, scopeSession);
-                }
+                if (removeOwnedEntries(book, scopeId, conversationId)) await saveBook(name, book, scopeId, false, scopeSession);
             }
-            await runScoped(
-                () => repository.setConversationProjection(scopeId, conversationId, {
-                    bookName: entry ? targetName : '',
-                    entryUid: entry?.uid ?? null,
-                    managedBookNames: entry ? [targetName] : [],
-                    pending: false,
-                }, { scopeSession }),
-                scopeSession,
-            );
+            await runScoped(() => repository.setConversationProjection(scopeId, conversationId, {
+                bookName: entry ? targetName : '', entryUid: entry?.uid ?? null, managedBookNames: entry ? [targetName] : [], pending: false,
+            }, { scopeSession }), scopeSession);
             return entry ? { status: 'synced', entryUid: entry.uid } : { status: 'empty' };
         } catch (error) {
-            if (error?.code === 'worldbook_target_invalid') throw error;
-            if (isInactiveScopeError(error)) throw error;
-            try {
-                await setPending(scopeId, conversationId, uniqueNames([...names, targetName]), scopeSession);
-            } catch (pendingError) {
-                if (isInactiveScopeError(pendingError)) throw pendingError;
-            }
+            if (error?.code === 'worldbook_target_invalid' || isInactiveScopeError(error)) throw error;
+            await markPendingMany(scopeId, [conversationId], uniqueNames([...names, targetName]), scopeSession, false);
             return pendingResult(error);
         }
     };
 
     const reconcileScope = async ({ scopeId, scopeSession = null, userName = '', storyTime = '' } = {}) => {
-        const conversations = await scopeConversations(scopeId, scopeSession);
         const results = [];
-        for (const conversation of conversations) {
+        for (const conv of await scopeConversations(scopeId, scopeSession)) {
             assertScopeSessionCurrent(scopeSession);
-            results.push(await syncConversation({ scopeId, scopeSession, conversationId: conversation.conversationId, userName, storyTime }));
+            results.push(await syncConversation({ scopeId, scopeSession, conversationId: conv.conversationId, userName, storyTime }));
         }
         return results;
     };
 
     const removeScopeProjections = async ({ scopeId, allowInactiveScope = true, scopeSession = null } = {}) => {
         const conversations = await scopeConversations(scopeId, scopeSession, allowInactiveScope);
-        const conversationIds = new Set(conversations.map((conversation) => conversation.conversationId));
+        const convIdsList = conversations.map((c) => c.conversationId);
+        const conversationIds = new Set(convIdsList);
         const dataList = [];
-        for (const conversation of conversations) {
-            dataList.push(await getProjectionData(scopeId, conversation.conversationId, scopeSession, allowInactiveScope));
-        }
-        const settings = await runScoped(
-            () => worldbookSettings.get(scopeId, { scopeSession, allowInactiveScope }),
-            scopeSession,
-            allowInactiveScope,
-        );
+        for (const c of conversations) dataList.push(await getProjectionData(scopeId, c.conversationId, scopeSession, allowInactiveScope));
+        const settings = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
         const names = uniqueNames([settings.bookName, ...dataList.flatMap(trackedBookNames)]);
         const snapshots = [];
         try {
@@ -822,68 +532,38 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             for (const name of names) {
                 const book = await loadOptionalBook(name, scopeId, allowInactiveScope, scopeSession);
                 if (!book) continue;
-                const convEntries = ownedEntriesForConversations(book, scopeId, conversationIds)
-                    .map(([key, entry]) => [key, clone(entry)]);
+                const convEntries = ownedEntriesForConversations(book, conversationIds).map(([k, e]) => [k, clone(e)]);
                 assertNoDuplicateProjectionEntries(convEntries);
-                const auxEntries = auxProjectionEntriesForScope(book, scopeId)
-                    .map(([key, entry]) => [key, clone(entry)]);
+                const auxEntries = auxProjectionEntriesForScope(book, scopeId).map(([k, e]) => [k, clone(e)]);
                 loadedBooks.push({ name, book, entries: [...convEntries, ...auxEntries] });
             }
             for (const { name, book, entries } of loadedBooks) {
-                const removedConv = removeEntriesForConversations(book, scopeId, conversationIds);
+                const removedConv = removeEntriesForConversations(book, conversationIds);
                 const removedAux = removeAuxProjectionEntriesForScope(book, scopeId);
                 if (removedConv || removedAux) {
                     snapshots.push({ name, entries });
                     await saveBook(name, book, scopeId, allowInactiveScope, scopeSession);
                 }
             }
-            const previous = new Map(dataList.map((data) => [
-                data.conversation.conversationId,
-                clone(data.conversation.injection.projection),
-            ]));
-            for (const conversation of conversations) {
-                await runScoped(
-                    () => repository.setConversationProjection(scopeId, conversation.conversationId, {
-                        bookName: '', entryUid: null, managedBookNames: [], pending: false,
-                    }, { scopeSession, allowInactiveScope }),
-                    scopeSession,
-                    allowInactiveScope,
-                );
+            const previous = new Map(dataList.map((d) => [d.conversation.conversationId, clone(d.conversation.injection.projection)]));
+            for (const cid of convIdsList) {
+                await runScoped(() => repository.setConversationProjection(scopeId, cid, {
+                    bookName: '', entryUid: null, managedBookNames: [], pending: false,
+                }, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
             }
             return {
                 status: 'removed',
                 rollback: async () => {
                     try {
-                        for (const snapshot of snapshots) {
-                            await restoreBook({ ...snapshot, scopeId, conversationIds, includeAux: true, allowInactiveScope, scopeSession });
-                        }
-                        for (const [conversationId, projection] of previous) {
-                            await runScoped(
-                                () => repository.setConversationProjection(
-                                    scopeId,
-                                    conversationId,
-                                    projection,
-                                    { scopeSession, allowInactiveScope },
-                                ),
-                                scopeSession,
-                                allowInactiveScope,
-                            );
+                        for (const snapshot of snapshots) await restoreBook({ ...snapshot, scopeId, conversationIds, includeAux: true, allowInactiveScope, scopeSession });
+                        for (const [cid, projection] of previous) {
+                            await runScoped(() => repository.setConversationProjection(scopeId, cid, projection, { scopeSession, allowInactiveScope }), scopeSession, allowInactiveScope);
                         }
                         return { status: 'restored' };
                     } catch (error) {
                         if (isInactiveScopeError(error)) return { status: 'pending', reason: 'scope-inactive' };
-                        for (const conversation of conversations) {
-                            try {
-                                await setPending(
-                                    scopeId,
-                                    conversation.conversationId,
-                                    names,
-                                    scopeSession,
-                                    allowInactiveScope,
-                                );
-                            } catch (pendingError) {
-                                if (isInactiveScopeError(pendingError)) return { status: 'pending', reason: 'scope-inactive' };
-                            }
+                        if (!await markPendingMany(scopeId, convIdsList, names, scopeSession, allowInactiveScope, { throwInactive: false })) {
+                            return { status: 'pending', reason: 'scope-inactive' };
                         }
                         return pendingResult(error);
                     }
@@ -891,56 +571,32 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             };
         } catch (error) {
             if (isInactiveScopeError(error)) throw error;
-            for (const conversation of conversations) {
-                try {
-                    await setPending(scopeId, conversation.conversationId, names, scopeSession, allowInactiveScope);
-                } catch (pendingError) {
-                    if (isInactiveScopeError(pendingError)) throw pendingError;
-                }
-            }
+            await markPendingMany(scopeId, convIdsList, names, scopeSession, allowInactiveScope);
             return pendingResult(error);
         }
     };
 
     const migrateTarget = async ({ scopeId, scopeSession = null, current, next, userName, storyTime }) => {
-        const oldName = asText(current.bookName, 256);
-        const newName = asText(next.bookName, 256);
+        const [oldName, newName] = [asText(current.bookName, 256), asText(next.bookName, 256)];
         const conversations = await scopeConversations(scopeId, scopeSession);
-        const conversationIds = new Set(conversations.map((conversation) => conversation.conversationId));
+        const convIdsList = conversations.map((c) => c.conversationId);
+        const conversationIds = new Set(convIdsList);
         const dataList = [];
-        for (const conversation of conversations) {
-            dataList.push(await getProjectionData(scopeId, conversation.conversationId, scopeSession));
-        }
-        const oldBook = await loadBook(oldName, scopeId, false, scopeSession);
-        const newBook = await loadBook(newName, scopeId, false, scopeSession);
-        const oldConvEntries = ownedEntriesForConversations(oldBook, scopeId, conversationIds);
-        const newConvEntries = ownedEntriesForConversations(newBook, scopeId, conversationIds);
-        const oldAuxEntries = auxProjectionEntriesForScope(oldBook, scopeId);
-        const newAuxEntries = auxProjectionEntriesForScope(newBook, scopeId);
-        const oldSnapshot = [...oldConvEntries, ...oldAuxEntries]
-            .map(([key, entry]) => [key, clone(entry)]);
-        const newSnapshot = [...newConvEntries, ...newAuxEntries]
-            .map(([key, entry]) => [key, clone(entry)]);
+        for (const c of conversations) dataList.push(await getProjectionData(scopeId, c.conversationId, scopeSession));
+        const [oldBook, newBook] = [await loadBook(oldName, scopeId, false, scopeSession), await loadBook(newName, scopeId, false, scopeSession)];
+        const [oldConvEntries, newConvEntries] = [ownedEntriesForConversations(oldBook, conversationIds), ownedEntriesForConversations(newBook, conversationIds)];
+        const [oldAuxEntries, newAuxEntries] = [auxProjectionEntriesForScope(oldBook, scopeId), auxProjectionEntriesForScope(newBook, scopeId)];
+        const [oldSnapshot, newSnapshot] = [[...oldConvEntries, ...oldAuxEntries].map(([k, e]) => [k, clone(e)]), [...newConvEntries, ...newAuxEntries].map(([k, e]) => [k, clone(e)])];
         try {
             assertNoDuplicateProjectionEntries(oldConvEntries);
             assertNoDuplicateProjectionEntries(newConvEntries);
         } catch (error) {
-            for (const conversation of conversations) {
-                await setPending(
-                    scopeId,
-                    conversation.conversationId,
-                    [oldName, newName],
-                    scopeSession,
-                );
-            }
+            for (const cid of convIdsList) await setPending(scopeId, cid, [oldName, newName], scopeSession);
             return pendingResult(error);
         }
-        const previousProjections = new Map(dataList.map((data) => [
-            data.conversation.conversationId,
-            clone(data.conversation.injection.projection),
-        ]));
+        const previousProjections = new Map(dataList.map((d) => [d.conversation.conversationId, clone(d.conversation.injection.projection)]));
         const states = new Map();
-        removeEntriesForConversations(newBook, scopeId, conversationIds);
+        removeEntriesForConversations(newBook, conversationIds);
         removeAuxProjectionEntriesForScope(newBook, scopeId);
         for (const data of dataList) {
             data.settings = clone(next);
@@ -950,29 +606,19 @@ export function createQQV2WorldbookProjectionService(options = {}) {
             }
             const projection = buildProjectionContent(data, asText(userName, 256), storyTime);
             const entry = projection.hasMessages ? writeEntry(newBook, data, projection.content, scopeId) : null;
-            states.set(data.conversation.conversationId, {
-                bookName: entry ? newName : '',
-                entryUid: entry?.uid ?? null,
-            });
+            states.set(data.conversation.conversationId, { bookName: entry ? newName : '', entryUid: entry?.uid ?? null });
         }
         const migratedAuxKinds = new Set();
         const migratedDepth = Number.isFinite(Number(next?.depth)) ? Math.max(0, Math.trunc(Number(next.depth))) : 4;
         for (const [, auxEntry] of oldAuxEntries) {
-            const auxKind = isSocialFeedEntry(auxEntry)
-                ? SOCIAL_FEED_MARKER_CONVERSATION_ID
-                : (isLiveStatusEntry(auxEntry) ? LIVE_STATUS_MARKER_CONVERSATION_ID : '');
+            const auxKind = isSocialFeedEntry(auxEntry) ? SOCIAL_FEED_MARKER_CONVERSATION_ID : (isLiveStatusEntry(auxEntry) ? LIVE_STATUS_MARKER_CONVERSATION_ID : '');
             if (!auxKind || migratedAuxKinds.has(auxKind)) continue;
             migratedAuxKinds.add(auxKind);
             const targetEntries = ensureEntries(newBook);
             const uid = nextUid(targetEntries);
             targetEntries[String(uid)] = {
-                ...clone(auxEntry),
-                uid,
-                ...qqV2WorldbookPlacement(migratedDepth),
-                extensions: {
-                    ...(auxEntry?.extensions || {}),
-                    [MARKER_KEY]: markerFor(scopeId, auxKind),
-                },
+                ...clone(auxEntry), uid, ...qqV2WorldbookPlacement(migratedDepth),
+                extensions: { ...(auxEntry?.extensions || {}), [MARKER_KEY]: markerFor(scopeId, auxKind) },
             };
         }
 
@@ -982,300 +628,143 @@ export function createQQV2WorldbookProjectionService(options = {}) {
         try {
             newWriteStarted = true;
             await saveBook(newName, newBook, scopeId, false, scopeSession);
-            const removedOldConv = removeEntriesForConversations(oldBook, scopeId, conversationIds);
+            const removedOldConv = removeEntriesForConversations(oldBook, conversationIds);
             const removedOldAux = removeAuxProjectionEntriesForScope(oldBook, scopeId);
             if (removedOldConv || removedOldAux) {
                 oldWriteStarted = true;
                 await saveBook(oldName, oldBook, scopeId, false, scopeSession);
             }
             settingsWriteStarted = true;
-            await runScoped(
-                () => worldbookSettings.update(scopeId, next, { scopeSession }),
-                scopeSession,
-            );
-            for (const conversation of conversations) {
-                const state = states.get(conversation.conversationId) || { bookName: '', entryUid: null };
-                await runScoped(
-                    () => repository.setConversationProjection(scopeId, conversation.conversationId, {
-                        ...state,
-                        managedBookNames: state.bookName ? [newName] : [],
-                        pending: false,
-                    }, { scopeSession }),
-                    scopeSession,
-                );
+            await runScoped(() => worldbookSettings.update(scopeId, next, { scopeSession }), scopeSession);
+            for (const cid of convIdsList) {
+                const st = states.get(cid) || { bookName: '', entryUid: null };
+                await runScoped(() => repository.setConversationProjection(scopeId, cid, {
+                    ...st, managedBookNames: st.bookName ? [newName] : [], pending: false,
+                }, { scopeSession }), scopeSession);
             }
             return { status: 'migrated' };
         } catch (error) {
             if (isInactiveScopeError(error)) throw error;
             let rollbackPending = false;
-            const rollbackStep = async (operation) => {
-                try {
-                    await operation();
-                } catch (rollbackError) {
-                    if (isInactiveScopeError(rollbackError)) throw rollbackError;
-                    rollbackPending = true;
-                }
+            const rollbackStep = async (op) => {
+                try { await op(); }
+                catch (err) { if (isInactiveScopeError(err)) throw err; rollbackPending = true; }
             };
-            if (oldWriteStarted) {
-                await rollbackStep(() => restoreBook({
-                    name: oldName, entries: oldSnapshot, scopeId, conversationIds, includeAux: true, scopeSession,
-                }));
+            if (oldWriteStarted) await rollbackStep(() => restoreBook({ name: oldName, entries: oldSnapshot, scopeId, conversationIds, includeAux: true, scopeSession }));
+            if (newWriteStarted) await rollbackStep(() => restoreBook({ name: newName, entries: newSnapshot, scopeId, conversationIds, includeAux: true, scopeSession }));
+            if (settingsWriteStarted) await rollbackStep(() => runScoped(() => worldbookSettings.update(scopeId, current, { scopeSession }), scopeSession));
+            for (const [cid, projection] of previousProjections) {
+                await rollbackStep(() => runScoped(() => repository.setConversationProjection(scopeId, cid, projection, { scopeSession }), scopeSession));
             }
-            if (newWriteStarted) {
-                await rollbackStep(() => restoreBook({
-                    name: newName, entries: newSnapshot, scopeId, conversationIds, includeAux: true, scopeSession,
-                }));
-            }
-            if (settingsWriteStarted) {
-                await rollbackStep(() => runScoped(
-                    () => worldbookSettings.update(scopeId, current, { scopeSession }),
-                    scopeSession,
-                ));
-            }
-            for (const [conversationId, projection] of previousProjections) {
-                await rollbackStep(() => runScoped(
-                    () => repository.setConversationProjection(
-                        scopeId,
-                        conversationId,
-                        projection,
-                        { scopeSession },
-                    ),
-                    scopeSession,
-                ));
-            }
-            if (rollbackPending) {
-                for (const conversation of conversations) {
-                    try {
-                        await setPending(
-                            scopeId,
-                            conversation.conversationId,
-                            [oldName, newName],
-                            scopeSession,
-                        );
-                    } catch (pendingError) {
-                        if (isInactiveScopeError(pendingError)) throw pendingError;
-                    }
-                }
-            }
+            if (rollbackPending) await markPendingMany(scopeId, convIdsList, [oldName, newName], scopeSession, false);
             error.rollbackPending = rollbackPending;
             throw error;
         }
     };
 
-    const setMessagesSelected = async ({
-        scopeId,
-        scopeSession = null,
-        conversationId,
-        messageIds = [],
-        selected,
-        userName = '',
-        storyTime = '',
+    const syncAuxEntry = ({ matcher, markerId, comment, maxLength, order }) => async ({
+        scopeId, scopeSession = null, bookName: overrideBookName = '', enabled = false, content = '',
     } = {}) => {
         const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
-        const conversation = await runScoped(
-            () => repository.getConversation(scopeId, conversationId),
-            scopeSession,
-        );
-        if (!global.enabled || !conversation?.injection?.enabled) throw disabledError();
+        const bookName = asText(overrideBookName, 256) || asText(global?.bookName, 256);
+        if (!bookName) return { status: 'skipped' };
+        const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
+        if (!book) return { status: 'skipped' };
+        const entries = ensureEntries(book);
+        const existing = Object.entries(entries).filter(([, entry]) => matcher(entry));
+        const trimmed = asText(content, maxLength);
+        if (!enabled || !trimmed) {
+            if (existing.length) {
+                for (const [k] of existing) delete entries[k];
+                await saveBook(bookName, book, scopeId, false, scopeSession);
+                worldbookGateway.refreshEditors?.([bookName]);
+            }
+            return { status: 'removed' };
+        }
+        const firstEntry = existing[0]?.[1] || null;
+        const parsedUid = Number(firstEntry?.uid);
+        const uid = Number.isInteger(parsedUid) && parsedUid >= 0 ? parsedUid : nextUid(entries);
+        const key = String(uid);
+        for (const [k] of existing) if (k !== key) delete entries[k];
+        const depth = Number.isFinite(Number(global?.depth)) ? Math.max(0, Math.trunc(Number(global.depth))) : 4;
+        entries[key] = {
+            ...(firstEntry ? clone(firstEntry) : {}),
+            uid, comment, content: trimmed, key: [], keysecondary: [], constant: true, disable: false, selective: false, order,
+            ...qqV2WorldbookPlacement(depth),
+            extensions: { ...(firstEntry?.extensions || {}), [MARKER_KEY]: markerFor(scopeId, markerId) },
+        };
+        await saveBook(bookName, book, scopeId, false, scopeSession);
+        worldbookGateway.refreshEditors?.([bookName]);
+        return { status: 'saved', uid };
+    };
+
+    const setMessagesSelected = async ({ scopeId, scopeSession = null, conversationId, messageIds = [], selected, userName = '', storyTime = '' } = {}) => {
+        const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
+        const conv = await runScoped(() => repository.getConversation(scopeId, conversationId), scopeSession);
+        if (!global.enabled || !conv?.injection?.enabled) throw disabledError();
         const ids = [...new Set(messageIds.map((id) => asText(id, 256)).filter(Boolean))];
-        await runScoped(
-            () => repository.setMessagesSelectedForInjection(
-                scopeId,
-                conversationId,
-                ids,
-                selected,
-                { scopeSession },
-            ),
-            scopeSession,
-        );
+        await runScoped(() => repository.setMessagesSelectedForInjection(scopeId, conversationId, ids, selected, { scopeSession }), scopeSession);
         return syncConversation({ scopeId, scopeSession, conversationId, userName, storyTime });
     };
 
     return Object.freeze({
         async setGlobalSettings({ scopeId, scopeSession = null, settings = {}, userName = '', storyTime = '' } = {}) {
             const current = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
-            const next = { ...current, ...settings };
-            if (settings.timeWindow) next.timeWindow = settings.timeWindow;
+            const next = { ...current, ...settings, ...(settings.timeWindow ? { timeWindow: settings.timeWindow } : {}) };
             if (next.enabled) await loadBook(next.bookName, scopeId, false, scopeSession);
-            const changingTarget = current.enabled
-                && next.enabled
-                && current.bookName
-                && next.bookName
-                && current.bookName !== next.bookName;
-            if (changingTarget) return migrateTarget({ scopeId, scopeSession, current, next, userName, storyTime });
-
-            // Capture historical targets before disabling clears their projection metadata.
+            if (current.enabled && next.enabled && current.bookName && next.bookName && current.bookName !== next.bookName) {
+                return migrateTarget({ scopeId, scopeSession, current, next, userName, storyTime });
+            }
             const channelChanged = (asText(current.channelName, 64) || 'QQ') !== (asText(next.channelName, 64) || 'QQ');
-            const refreshBooks = current.enabled !== next.enabled || (next.enabled && channelChanged) ? uniqueNames([
-                current.bookName, next.bookName,
-                ...(await scopeConversations(scopeId, scopeSession)).flatMap(conversation => trackedBookNames({ conversation })),
-            ]) : [];
-            const saved = await runScoped(
-                () => worldbookSettings.update(scopeId, settings, { scopeSession }),
-                scopeSession,
-            );
+            const refreshBooks = current.enabled !== next.enabled || (next.enabled && channelChanged)
+                ? uniqueNames([current.bookName, next.bookName, ...(await scopeConversations(scopeId, scopeSession)).flatMap((c) => trackedBookNames({ conversation: c }))])
+                : [];
+            const saved = await runScoped(() => worldbookSettings.update(scopeId, settings, { scopeSession }), scopeSession);
             if (!saved.enabled) {
-                // Editing a label while injection is off must not clear selected messages.
                 if (Object.keys(settings).length === 1 && Object.hasOwn(settings, 'channelName')) return { status: 'saved' };
-                await runScoped(
-                    () => repository.clearAllSelectedMessagesForInjection({ scopeSession }),
-                    scopeSession,
-                );
+                await runScoped(() => repository.clearAllSelectedMessagesForInjection({ scopeSession }), scopeSession);
                 const result = await removeScopeProjections({ scopeId, allowInactiveScope: false, scopeSession });
                 if (result.status === 'removed' && refreshBooks.length) worldbookGateway.refreshEditors?.(refreshBooks);
                 return { ...result, status: result.status === 'removed' ? 'disabled' : result.status };
             }
             const results = await reconcileScope({ scopeId, scopeSession, userName, storyTime });
-            const status = results.some((result) => result.status === 'pending') ? 'pending' : 'saved';
+            const status = results.some((r) => r.status === 'pending') ? 'pending' : 'saved';
             if (status === 'saved' && refreshBooks.length) worldbookGateway.refreshEditors?.(refreshBooks);
             return { status, results };
         },
         async setConversationInjection({ scopeId, scopeSession = null, conversationId, injection = {}, userName = '', storyTime = '' } = {}) {
             const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
-            const current = await runScoped(
-                () => repository.getConversation(scopeId, conversationId),
-                scopeSession,
-            );
+            const current = await runScoped(() => repository.getConversation(scopeId, conversationId), scopeSession);
             const nextEnabled = Object.hasOwn(injection, 'enabled') ? injection.enabled === true : current?.injection?.enabled === true;
             if (global.enabled && nextEnabled) await loadBook(global.bookName, scopeId, false, scopeSession);
-            await runScoped(
-                () => repository.updateConversationInjection(
-                    scopeId,
-                    conversationId,
-                    injection,
-                    { scopeSession },
-                ),
-                scopeSession,
-            );
-            if (!nextEnabled) {
-                await runScoped(
-                    () => repository.clearSelectedMessagesForInjection(
-                        scopeId,
-                        conversationId,
-                        { scopeSession },
-                    ),
-                    scopeSession,
-                );
-            }
+            await runScoped(() => repository.updateConversationInjection(scopeId, conversationId, injection, { scopeSession }), scopeSession);
+            if (!nextEnabled) await runScoped(() => repository.clearSelectedMessagesForInjection(scopeId, conversationId, { scopeSession }), scopeSession);
             const result = await syncConversation({ scopeId, scopeSession, conversationId, userName, storyTime });
             if (result.status !== 'pending' && nextEnabled !== (current?.injection?.enabled === true)) {
                 worldbookGateway.refreshEditors?.(trackedBookNames({ settings: global, conversation: current }));
             }
             return result;
         },
-        async setMessageSelected({ scopeId, scopeSession = null, conversationId, messageId, selected, userName = '', storyTime = '' } = {}) {
-            return setMessagesSelected({
-                scopeId, scopeSession, conversationId, messageIds: [messageId], selected, userName, storyTime,
-            });
-        },
+        setMessageSelected: ({ messageId, ...rest } = {}) => setMessagesSelected({ ...rest, messageIds: [messageId] }),
         setMessagesSelected,
         syncConversation,
         reconcileScope,
         removeScopeProjections,
         async removeConversationProjection({ scopeId, scopeSession = null, conversationId } = {}) {
             const data = await getProjectionData(scopeId, conversationId, scopeSession);
-            if (data.conversation.assistantCharacterId) return { status: 'removed' };
-            return removeProjection(scopeId, conversationId, data, { scopeSession });
+            return data.conversation.assistantCharacterId ? { status: 'removed' } : removeProjection(scopeId, conversationId, data, { scopeSession });
         },
-        async syncLiveStatusEntry({ scopeId, scopeSession = null, bookName: overrideBookName = '', enabled = false, content = '' } = {}) {
-            const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
-            const bookName = asText(overrideBookName, 256) || asText(global?.bookName, 256);
-            if (!bookName) return { status: 'skipped' };
-            const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
-            if (!book) return { status: 'skipped' };
-            if (!book.entries || typeof book.entries !== 'object') book.entries = {};
-            const existing = Object.entries(book.entries).filter(([, entry]) => isLiveStatusEntry(entry));
-            const trimmed = asText(content, 12000);
-            if (!enabled || !trimmed) {
-                if (existing.length) {
-                    for (const [k] of existing) delete book.entries[k];
-                    await saveBook(bookName, book, scopeId, false, scopeSession);
-                    worldbookGateway.refreshEditors?.([bookName]);
-                }
-                return { status: 'removed' };
-            }
-            const firstEntry = existing[0]?.[1] || null;
-            const parsedUid = Number(firstEntry?.uid);
-            const uid = Number.isInteger(parsedUid) && parsedUid >= 0 ? parsedUid : nextUid(book.entries);
-            const key = String(uid);
-            for (const [k] of existing) {
-                if (k !== key) delete book.entries[k];
-            }
-            const depth = Number.isFinite(Number(global?.depth)) ? Math.max(0, Math.trunc(Number(global.depth))) : 4;
-            book.entries[key] = {
-                ...(firstEntry ? clone(firstEntry) : {}),
-                uid,
-                comment: LIVE_STATUS_COMMENT,
-                content: trimmed,
-                key: [],
-                keysecondary: [],
-                constant: true,
-                disable: false,
-                selective: false,
-                order: 98,
-                ...qqV2WorldbookPlacement(depth),
-                extensions: {
-                    ...(firstEntry?.extensions || {}),
-                    [MARKER_KEY]: markerFor(scopeId, LIVE_STATUS_MARKER_CONVERSATION_ID),
-                },
-            };
-            await saveBook(bookName, book, scopeId, false, scopeSession);
-            worldbookGateway.refreshEditors?.([bookName]);
-            return { status: 'saved', uid };
-        },
-        async syncSocialFeedEntry({ scopeId, scopeSession = null, bookName: overrideBookName = '', enabled = false, content = '' } = {}) {
-            const global = await runScoped(() => worldbookSettings.get(scopeId, { scopeSession }), scopeSession);
-            const bookName = asText(overrideBookName, 256) || asText(global?.bookName, 256);
-            if (!bookName) return { status: 'skipped' };
-            const book = await loadOptionalBook(bookName, scopeId, false, scopeSession);
-            if (!book) return { status: 'skipped' };
-            if (!book.entries || typeof book.entries !== 'object') book.entries = {};
-            const existing = Object.entries(book.entries).filter(([, entry]) => isSocialFeedEntry(entry));
-            const trimmed = asText(content, 24000);
-            if (!enabled || !trimmed) {
-                if (existing.length) {
-                    for (const [k] of existing) delete book.entries[k];
-                    await saveBook(bookName, book, scopeId, false, scopeSession);
-                    worldbookGateway.refreshEditors?.([bookName]);
-                }
-                return { status: 'removed' };
-            }
-            const firstEntry = existing[0]?.[1] || null;
-            const parsedUid = Number(firstEntry?.uid);
-            const uid = Number.isInteger(parsedUid) && parsedUid >= 0 ? parsedUid : nextUid(book.entries);
-            const key = String(uid);
-            for (const [k] of existing) {
-                if (k !== key) delete book.entries[k];
-            }
-            const depth = Number.isFinite(Number(global?.depth)) ? Math.max(0, Math.trunc(Number(global.depth))) : 4;
-            book.entries[key] = {
-                ...(firstEntry ? clone(firstEntry) : {}),
-                uid,
-                comment: SOCIAL_FEED_COMMENT,
-                content: trimmed,
-                key: [],
-                keysecondary: [],
-                constant: true,
-                disable: false,
-                selective: false,
-                order: 97,
-                ...qqV2WorldbookPlacement(depth),
-                extensions: {
-                    ...(firstEntry?.extensions || {}),
-                    [MARKER_KEY]: markerFor(scopeId, SOCIAL_FEED_MARKER_CONVERSATION_ID),
-                },
-            };
-            await saveBook(bookName, book, scopeId, false, scopeSession);
-            worldbookGateway.refreshEditors?.([bookName]);
-            return { status: 'saved', uid };
-        },
+        syncLiveStatusEntry: syncAuxEntry({
+            matcher: isLiveStatusEntry, markerId: LIVE_STATUS_MARKER_CONVERSATION_ID, comment: LIVE_STATUS_COMMENT, maxLength: 12000, order: 98,
+        }),
+        syncSocialFeedEntry: syncAuxEntry({
+            matcher: isSocialFeedEntry, markerId: SOCIAL_FEED_MARKER_CONVERSATION_ID, comment: SOCIAL_FEED_COMMENT, maxLength: 24000, order: 97,
+        }),
         async retryPending({ scopeId, scopeSession = null, userName = '', storyTime = '' } = {}) {
-            const conversations = await scopeConversations(scopeId, scopeSession);
             const results = [];
-            for (const conversation of conversations) {
+            for (const c of await scopeConversations(scopeId, scopeSession)) {
                 assertScopeSessionCurrent(scopeSession);
-                if (!conversation.injection?.projection?.pending) continue;
-                results.push(await syncConversation({ scopeId, scopeSession, conversationId: conversation.conversationId, userName, storyTime }));
+                if (c.injection?.projection?.pending) results.push(await syncConversation({ scopeId, scopeSession, conversationId: c.conversationId, userName, storyTime }));
             }
             return results;
         },

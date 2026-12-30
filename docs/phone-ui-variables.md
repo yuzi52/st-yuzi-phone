@@ -12,7 +12,7 @@
 4. 用户设置应解析为运行时 CSS 变量；不得在组件中直接读取持久化对象或写入硬编码颜色。
 5. 只使用项目内登记的本地资源；不得提交 Figma 临时资源 URL、截图或生成的 React/Tailwind。
 6. 小手机组件不得直接消费 SillyTavern 的 `--SmartTheme*`、`--ui-color-*` 或宿主页面颜色；宿主主题隔离统一回落到本文登记的语义 token。
-7. 所有**扩展自有** CSS 自定义属性必须以 `--yuzi-` 开头；按职责使用 `--yuzi-phone-*`、`--yuzi-theme-*`、`--yuzi-settings-*`、`--yuzi-variable-manager-*`、`--yuzi-theater-*`、`--yuzi-table-review-*`、`--yuzi-generic-template-*`、`--yuzi-body-*`、`--yuzi-qq-*`、`--yuzi-wx-*`、`--yuzi-ln-*`、`--yuzi-wa-*`、`--yuzi-kt-*` 或 `--yuzi-pf-*`，不得新增 `--phone-*`、`--vm-*`、`--tur-*`、`--calendar-*` 等通用前缀。
+7. 所有**扩展自有** CSS 自定义属性必须以 `--yuzi-` 开头；按职责使用 `--yuzi-phone-*`、`--yuzi-theme-*`、`--yuzi-settings-*`、`--yuzi-variable-manager-*`、`--yuzi-theater-*`、`--yuzi-table-review-*`、`--yuzi-generic-template-*`、`--yuzi-body-*`、`--yuzi-qq-*`、`--yuzi-chat-*`、`--yuzi-wx-*`、`--yuzi-ln-*`、`--yuzi-wa-*`、`--yuzi-kt-*` 或 `--yuzi-pf-*`，不得新增 `--phone-*`、`--vm-*`、`--tur-*`、`--calendar-*` 等通用前缀。
 8. 通用表的正式运行时变量是 `--yuzi-generic-template-*` 与 `--yuzi-generic-template-resolved-*`。旧模板中的 `--gt*`、`--_gt-*` 仅作历史输入兼容迁移，不得在新增样式、内置模板或文档示例中使用。
 
 ## 基础与外壳
@@ -92,7 +92,7 @@
 | 页面骨架 | `.phone-ios-grouped-page` / `.phone-ios-group-header` / `.phone-ios-group`（`.is-scrollable`）/ `.phone-ios-group-footer` | 卡片外标题、圆角卡片、限高内滚（`--yuzi-settings-group-scroll-max-height` `320px`）、灰色说明 |
 | 行 | `.phone-ios-row` + `.is-tappable` / `.is-action` / `.is-action.is-danger` / `.has-thumb` / `.is-block` / `.is-disabled` | 普通行、可点行（`.phone-ios-row-value` + `.phone-ios-row-chevron`）、整行动作、危险动作、带缩略图、块状表单、禁用态 |
 | 行内元素 | `.phone-ios-row-label` / `.phone-ios-row-title` / `.phone-ios-row-sub` / `.phone-ios-badge`（`.is-muted` / `.is-danger`）/ `.phone-ios-thumb` / `.phone-ios-row-del` / `.phone-ios-row-empty`（`.is-danger`） | 标题、副标题、徽标、缩略图、行尾删除、空态/错误态 |
-| 表单与操作 | `.phone-ios-field-label` / `.phone-ios-field`（`[aria-invalid="true"]`）/ `.phone-ios-search-row` / `.phone-ios-row-actions` / `.phone-ios-mini-btn`（`.is-danger`）/ `.phone-ios-row-issues` | 分组输入框、搜索行、紧凑操作按钮、可换行问题列表 |
+| 表单与操作 | `.phone-ios-field-label` / `.phone-ios-field`（`[aria-invalid="true"]`）/ `.phone-ios-search-row` / `.phone-ios-row-actions` / `.phone-ios-mini-btn`（`.is-danger`）/ `.phone-ios-row-issues` | 分组输入框、搜索行、紧凑操作按钮、可换行问题列表。页面与弹层的搜索框共用 [`iosSearchRow()`](../modules/settings-app/ui/ios-builders.js)，沿用外壳表单配色。 |
 | 控件 | `.phone-ios-seg` / `.phone-ios-switch` / `.phone-ios-stepper`（`[data-settings-repeat]`、`.phone-ios-stepper-value.is-editable`）/ `.phone-ios-slider-row`（`.phone-ios-slider-value`）/ `.phone-ios-inline-input` / `.phone-ios-details` | 分段、开关、步进器（支持长按与弹层精确输入）、滑块、行内输入、折叠区；经 `bindSettingsGroupedControls()` 桥接隐藏原生字段 |
 | 组合块 | `.phone-ios-icon-grid` + `.phone-ios-icon-cell`（`.is-custom` / `.is-match`）/ `.phone-ios-pack-head` / `.phone-ios-font-preview` / `.phone-ios-usage-bar` | 图标网格、资源包卡头、字体预览、容量条 |
 | 悬浮按钮预览与角标 | `.phone-toggle-cover-preview` / `.phone-toggle-preview-shell` / `.phone-toggle-preview-button` / `.yuzi-phone-toggle-badge` / `.yuzi-phone-toggle.is-alert-bounce` | 消费 `--yuzi-phone-toggle-preview-size`、`--yuzi-settings-toggle-preview-*`、`--yuzi-phone-toggle-badge-*`、`--yuzi-phone-toggle-bounce-duration` |
@@ -152,6 +152,18 @@ QQ 内置图标统一走 [`modules/qq-v2/ui/figma-icons.js`](../modules/qq-v2/ui
 | `407:641 / 407:1786` | 删除弹窗与左滑删除 | `.yuzi-qq-dialog`、`.yuzi-qq-swipe-row` | `--yuzi-qq-dialog-*` / `--yuzi-qq-swipe-*` |
 
 ## 多平台通讯 App 与跨端聊天扩展
+
+四端共用 [聊天布局](../styles/phone-base/12-chat-shared.css)。布局读取 `--yuzi-chat-*`，平台样式提供默认颜色和夜间颜色。写宿主 CSS 时，在对应的 App 根节点或独立弹层根节点设置平台变量。共享变量在根节点解析，给子元素单独改平台变量不一定会影响已继承的颜色。
+
+| 用途 | 共享变量后缀 | 平台变量后缀（前缀见下表） |
+| --- | --- | --- |
+| 页面、内容底色 | `bg`、`surface` | 同名 |
+| 主文字、次文字、弱提示 | `text`、`text-secondary`、`text-muted` | 同名 |
+| 自己及对方的气泡和文字 | `bubble-self`、`bubble-self-text`、`bubble-other`、`bubble-other-text` | 同名 |
+| 聊天室底色 | `room-bg` | 微信用 `bg`，其余用 `chat-bg` |
+| 输入栏底色 | `composer-bg` | KakaoTalk 用 `composer-glass`，其余同名 |
+
+例如同时调整微信内页和独立弹层的主文字颜色，可在宿主样式中写 `.yuzi-wx-app, .yuzi-wx-layer { --yuzi-wx-text: #25364A; }`。夜间模式单独配色时，选择器应匹配当前主题并留意优先级。LINE 主题小铺会在聊天室局部覆盖气泡和背景。工坊的 QQ 主题只作用于 QQ，无法通过这组变量改其他 App。
 
 微信、LINE、WhatsApp 与 KakaoTalk 与 QQ 并列，共享 `qq-v2` 领域仓储、媒体租约与世界书同步，按 `conversation.platform` 隔离会话、联系人与角标。样式由 [`01-phone-base.css`](../styles/01-phone-base.css) 引入，全部自定义属性使用 `--yuzi-*` 命名空间，并响应 `[data-yuzi-phone-theme="dark"]` 与 `--yuzi-phone-home-region-background`：
 

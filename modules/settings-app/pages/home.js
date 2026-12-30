@@ -1,44 +1,31 @@
 import { getPhoneSettings, savePhoneSetting, subscribePhoneSettingsUpdates } from '../../settings.js';
 import { buildSettingsHomePageHtml } from '../layout/frame.js';
+import { createPageBinder, createSimplePageFactory } from '../ui/page-helpers.js';
 
-export function createHomePage(ctx) {
-    return {
-        mount() { renderHomePage(ctx); },
-        update() { renderHomePage(ctx); },
-        dispose() {},
-    };
-}
+export const createHomePage = createSimplePageFactory(renderHomePage);
 
 export function renderHomePage(ctx) {
-    const {
-        container,
-        state,
-        render,
-        navigateBack,
-        pageRuntime,
-    } = ctx;
+    const { container, state, render, navigateBack, pageRuntime } = ctx;
     container.innerHTML = buildSettingsHomePageHtml();
 
-    const runtime = pageRuntime && typeof pageRuntime === 'object' ? pageRuntime : null;
-    const bindEvent = (target, type, listener, options) => runtime?.addEventListener
-        ? runtime.addEventListener(target, type, listener, options)
-        : () => {};
-
+    const { runtime, bind } = createPageBinder(pageRuntime);
     const bottomToggle = container.querySelector('#yuzi-bottom-enabled');
-    bindEvent(bottomToggle, 'click', () => {
-        savePhoneSetting('bottomVisualization', { ...getPhoneSettings().bottomVisualization, enabled: bottomToggle.getAttribute('aria-checked') !== 'true' });
+    bind(bottomToggle, 'click', () => {
+        savePhoneSetting('bottomVisualization', {
+            ...getPhoneSettings().bottomVisualization,
+            enabled: bottomToggle.getAttribute('aria-checked') !== 'true',
+        });
     });
     runtime?.registerCleanup?.(subscribePhoneSettingsUpdates(() => {
         if (bottomToggle) bottomToggle.setAttribute('aria-checked', String(getPhoneSettings().bottomVisualization.enabled));
     }));
-    bindEvent(container.querySelector('.phone-nav-back'), 'click', navigateBack);
+    bind(container.querySelector('.phone-nav-back'), 'click', navigateBack);
     container.querySelectorAll('.phone-settings-home-trigger').forEach((button) => {
-        bindEvent(button, 'click', () => {
+        bind(button, 'click', () => {
             const entry = String(button.dataset.entry || '').trim();
             if (!entry) return;
             state.mode = entry;
             render();
         });
     });
-
 }

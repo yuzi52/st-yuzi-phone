@@ -25,21 +25,12 @@ export function createImageGenerationService(options = {}) {
 
     let disposed = false;
 
-    function createDisposedResult(requestId) {
-        return {
-            ok: false,
-            status: 'disposed',
-            requestId,
-            error: { code: 'service-disposed' },
-        };
-    }
-
     async function compensateStoredImage(path) {
         if (!path) return;
         try {
             await imageFiles.delete({ path });
         } catch (error) {
-            logger.warn('Disposed image generation cleanup failed.', error);
+            logger.warn('Image generation cleanup failed.', error);
         }
     }
 
@@ -47,10 +38,17 @@ export function createImageGenerationService(options = {}) {
         const requestId = String(createRequestId());
         const prompt = typeof input.prompt === 'string' ? input.prompt : '';
         const change = typeof input.change === 'string' ? input.change : '';
+        const signal = input.signal;
+        const filename = typeof input.filename === 'string' ? input.filename : '';
+        const ownsFilename = Boolean(signal && !filename);
+        const stoppedResult = () => {
+            if (disposed) return { ok: false, status: 'disposed', requestId, error: { code: 'service-disposed' } };
+            if (signal?.aborted) return { ok: false, status: 'cancelled', requestId, error: { code: 'generation-cancelled' } };
+            return null;
+        };
 
-        if (disposed) {
-            return createDisposedResult(requestId);
-        }
+        let stopped = stoppedResult();
+        if (stopped) return stopped;
 
         const request = {
             id: requestId,
@@ -70,8 +68,11 @@ export function createImageGenerationService(options = {}) {
             const selectedGenerator = input.provider === 'baibai' ? baiBaiGenerator : generator;
             generationResult = await selectedGenerator.requestImage(request, {
                 timeoutMs: input.timeoutMs,
+                ...(signal ? { signal } : {}),
             });
         } catch (error) {
+            stopped = stoppedResult();
+            if (stopped) return stopped;
             logger.warn('Image generation request failed.', error);
             return {
                 ok: false,
@@ -81,6 +82,8 @@ export function createImageGenerationService(options = {}) {
             };
         }
 
+        stopped = stoppedResult();
+        if (stopped && (signal?.aborted || generationResult?.ok)) return stopped;
         if (!generationResult?.ok) {
             return generationResult || {
                 ok: false,
@@ -89,19 +92,17 @@ export function createImageGenerationService(options = {}) {
                 error: { code: 'generation-request-failed' },
             };
         }
-        if (disposed) {
-            return createDisposedResult(requestId);
-        }
-
         let storageResult;
         try {
             storageResult = await imageFiles.save({
                 imageData: generationResult.imageData,
                 folder: typeof input.folder === 'string' ? input.folder : '',
-                filename: typeof input.filename === 'string' ? input.filename : '',
+                filename: ownsFilename ? `yuzi-${requestId}` : filename,
                 format: generationResult.format,
             });
         } catch (error) {
+            stopped = stoppedResult();
+            if (stopped) return stopped;
             logger.warn('Generated image storage failed.', error);
             return {
                 ok: false,
@@ -111,6 +112,15 @@ export function createImageGenerationService(options = {}) {
             };
         }
 
+        stopped = stoppedResult();
+        if (stopped) {
+            // SillyTavern can reuse caller-supplied names, so cancellation only reclaims the request's own file.
+            if (storageResult?.ok) {
+                if (!disposed && !ownsFilename) return { ...stopped, path: storageResult.path };
+                await compensateStoredImage(storageResult.path);
+            }
+            return stopped;
+        }
         if (!storageResult?.ok) {
             return {
                 ...(storageResult || {
@@ -121,11 +131,6 @@ export function createImageGenerationService(options = {}) {
                 requestId,
             };
         }
-        if (disposed) {
-            await compensateStoredImage(storageResult.path);
-            return createDisposedResult(requestId);
-        }
-
         return {
             ok: true,
             status: 'stored',

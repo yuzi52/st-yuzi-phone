@@ -174,11 +174,15 @@ export async function queryTableRowsViaApi(options = {}) {
     }
 }
 
-export async function executeSqlMutationViaApi(sqlOrOptions, params = [], options = {}) {
+export async function executeSqlMutationViaApi(sqlOrOptions, params = [], options = {}, isCurrent) {
     const sql = normalizeSqlInput(sqlOrOptions);
     if (!sql) return buildFailure('invalid_sql', t("SQL 写入失败：缺少 SQL"));
 
     return enqueueTableMutation('executeSqlMutationViaApi', async () => {
+        // 仅取消尚未发出的写入。校验函数属于本地队列，不传给数据库。
+        if (isCurrent && !isCurrent()) {
+            return buildFailure('cancelled', t('表格已更新，已取消写入'), { cancelledBeforeStart: true });
+        }
         const api = getDB();
         if (!api) return buildFailure('api_unavailable', t("数据库 API 不可用"));
         if (typeof api.executeSqlMutation !== 'function') {

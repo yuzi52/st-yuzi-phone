@@ -6,47 +6,25 @@ import { createScrollPreserver } from '../ui/settings-scroll-binding.js';
 import { createBeautifyPageBehavior } from './beautify-behavior.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
 
-function loadingViewModel() {
-    return Object.freeze({ status: 'loading', error: null, presets: [], tables: [] });
-}
+const loadingViewModel = () => Object.freeze({ status: 'loading', error: null, presets: [], tables: [] });
 
 export function createBeautifyTemplatePage(ctx) {
     const { container, contentPresetWorkshopService, pageRuntime, showToast } = ctx;
     const { createRerenderWithScroll } = createScrollPreserver(container, ctx.state || {}, undefined, pageRuntime);
-    let viewModel = loadingViewModel();
-    let disposed = false;
-    let detachInteractions = () => {};
-    let unsubscribe = () => {};
-    let requestedRevision = -1;
-    let renderedRevision = -1;
-    let refreshPromise = null;
-    let refreshFailure = null;
+    let viewModel = loadingViewModel(), disposed = false, detachInteractions = () => {}, unsubscribe = () => {};
+    let requestedRevision = -1, renderedRevision = -1, refreshPromise = null, refreshFailure = null;
 
     const render = () => {
         if (disposed) return;
         detachInteractions();
         container.innerHTML = buildBeautifyTemplatePageHtml(viewModel);
         const behavior = createBeautifyPageBehavior({
-            container,
-            runtime: pageRuntime,
-            waitForCommittedRefresh,
-            onBack: () => {
-                if (!ctx.state || typeof ctx.render !== 'function') return;
-                ctx.state.mode = 'home';
-                ctx.render();
-            },
-        }, {
-            contentPresetWorkshopService,
-            downloadTextFile,
-            showConfirmDialog,
-            showToast,
-        });
+            container, runtime: pageRuntime, waitForCommittedRefresh,
+            onBack: () => { if (ctx.state && typeof ctx.render === 'function') { ctx.state.mode = 'home'; ctx.render(); } },
+        }, { contentPresetWorkshopService, downloadTextFile, showConfirmDialog, showToast });
         const detachBehavior = behavior.attachPageInteractions();
-        const detachGroupedControls = bindSettingsGroupedControls(container, pageRuntime, behavior.canInteract);
-        detachInteractions = () => {
-            detachGroupedControls();
-            detachBehavior();
-        };
+        const detachGrouped = bindSettingsGroupedControls(container, pageRuntime, behavior.canInteract);
+        detachInteractions = () => { detachGrouped(); detachBehavior(); };
     };
     const renderKeepScroll = createRerenderWithScroll('beautifyScrollTop', render);
 
@@ -65,11 +43,9 @@ export function createBeautifyTemplatePage(ctx) {
                     refreshFailure = { revision: targetRevision, error };
                 }
                 if (disposed) return;
-                const resolvedRevision = Math.max(targetRevision, Number(nextViewModel.revision) || 0);
-                if (resolvedRevision < requestedRevision) continue;
-                viewModel = nextViewModel;
-                renderedRevision = resolvedRevision;
-                renderKeepScroll();
+                const resolved = Math.max(targetRevision, Number(nextViewModel.revision) || 0);
+                if (resolved < requestedRevision) continue;
+                viewModel = nextViewModel; renderedRevision = resolved; renderKeepScroll();
             }
         })().finally(() => { refreshPromise = null; });
         return refreshPromise;
@@ -88,17 +64,12 @@ export function createBeautifyTemplatePage(ctx) {
 
     return {
         mount() {
-            disposed = false;
-            render();
-            unsubscribe = contentPresetWorkshopService.subscribe(snapshot => { void requestRefresh(snapshot?.revision); });
+            disposed = false; render();
+            unsubscribe = contentPresetWorkshopService.subscribe(snap => void requestRefresh(snap?.revision));
             void requestRefresh(contentPresetWorkshopService.getSnapshot?.().revision ?? 0);
         },
         update() { render(); },
-        dispose() {
-            disposed = true;
-            detachInteractions();
-            unsubscribe();
-        },
+        dispose() { disposed = true; detachInteractions(); unsubscribe(); },
     };
 }
 

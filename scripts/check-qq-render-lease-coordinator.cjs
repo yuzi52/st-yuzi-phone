@@ -1,9 +1,34 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createDeferred } = require('./helpers/deferred.cjs');
+
+async function checkReplacedImage(createCoordinator) {
+    const first = createDeferred();
+    const released = [];
+    const newer = { leaseId: 'new', url: 'blob:new' };
+    let attempt = 0;
+    const coordinator = createCoordinator({
+        acquire: () => ++attempt === 1 ? first.promise : newer,
+        release: render => released.push(render.leaseId),
+    });
+    const oldView = coordinator.begin();
+    const pending = oldView.load('same-id');
+    await coordinator.invalidate('same-id');
+    const next = coordinator.begin();
+    assert.equal(await next.load('same-id'), newer);
+    await next.commit();
+    first.reject(new Error('旧图读取失败'));
+    await assert.rejects(pending, /旧图读取失败/);
+    await oldView.abort();
+    assert.equal(next.peek('same-id'), newer, '旧请求迟到的失败不能清掉同编号新图');
+    await coordinator.dispose();
+    assert.deepEqual(released, ['new']);
+}
 
 async function main() {
     const { createRenderLeaseCoordinator } = await import('../modules/qq-v2/ui/render-lease-coordinator.js');
+    await checkReplacedImage(createRenderLeaseCoordinator);
     let acquireCount = 0;
     const released = [];
     const coordinator = createRenderLeaseCoordinator({
@@ -111,14 +136,12 @@ async function main() {
         'chat bubbles keep a small independent render cache');
     assert.match(appSource, /bubbles:\s*bubbleRenderLeases\.begin\(\)/,
         'every QQ render session receives the bubble cache lease');
-    assert.match(appSource, /leaseSessionFor\(token\)\?\.bubbles/g,
+    const visuals = fs.readFileSync(path.resolve('modules/qq-v2/ui/chat-visuals.js'), 'utf8');
+    assert.match(visuals, /leaseSessionFor\(token\)\?\.bubbles/g,
         'message bubbles consume the dedicated bubble lease session');
     assert.match(appSource, /const profileLibraryRenderLeases = createMediaRenderLeaseCoordinator\(facade, \{ cacheLimit: 24 \}\)/,
         'profile library pickers use an independent bounded render cache');
-    const pickerSource = appSource.slice(
-        appSource.indexOf('const openImageLibraryPicker ='),
-        appSource.indexOf('const updatePrivateProfileAsset ='),
-    );
+    const pickerSource = fs.readFileSync(path.resolve('modules/qq-v2/ui/profile-images.js'), 'utf8');
     assert.match(pickerSource, /profileLibraryRenderLeases\.begin\(\)/,
         'profile library pickers must reserve their own render session');
     assert.doesNotMatch(pickerSource, /leaseSessionFor\(renderEpoch\)\?\.media/,

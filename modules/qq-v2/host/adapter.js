@@ -1,5 +1,5 @@
 import { getFreshSillyTavernContext } from '../../integration/context-bridge.js';
-import { resolveHostIdentity } from '../../integration/chat-identity.js';
+import { resolveChatScope } from '../../integration/chat-identity.js';
 import { getTableData } from '../../phone-core/data-api.js';
 import { resolveStatusBarData } from '../../phone-home/status-bar-data.js';
 import { canonicalCharacterChatFile } from './lifecycle.js';
@@ -10,53 +10,10 @@ function asText(value, maxLength = MAX_TEXT_LENGTH) {
     return String(value ?? '').trim().slice(0, maxLength);
 }
 
-function requireText(value, label) {
-    const text = asText(value);
-    if (!text) {
-        throw new QQV2HostError(`${label}不可用，请先进入一个酒馆聊天`);
-    }
-    return text;
-}
-
-function readChatId(context) {
-    try {
-        if (typeof context?.getCurrentChatId === 'function') {
-            const current = asText(context.getCurrentChatId());
-            if (current) return current;
-        }
-    } catch {
-        // 宿主读取失败时继续使用公开的当前字段。
-    }
-    return asText(context?.chatId) || asText(context?.chat_id) || asText(context?.chat_file);
-}
-
-function readChatFile(context, chatId) {
-    return asText(context?.chatFile) || asText(context?.chat_file) || chatId;
-}
-
-function readChatIntegrity(context) {
-    return asText(context?.chatMetadata?.integrity)
-        || asText(context?.chat_metadata?.integrity);
-}
-
 function readScopeFacts(context) {
-    if (!context || typeof context !== 'object') {
-        throw new QQV2HostError('无法取得当前 SillyTavern 聊天上下文');
-    }
-
-    const chatId = requireText(readChatId(context), '聊天 ID');
-    const chatFile = requireText(readChatFile(context, chatId), '聊天文件');
-    const identity = resolveHostIdentity(context, chatId);
-    const hostType = requireText(identity?.hostType, '宿主类型');
-    const hostId = requireText(identity?.hostId, '宿主 ID');
-
-    return Object.freeze({
-        scopeId: `st:${hostType}:${hostId}:${readChatIntegrity(context) || chatFile}`,
-        chatId,
-        chatFile,
-        hostType,
-        hostId,
-    });
+    const scope = resolveChatScope(context);
+    if (!scope) throw new QQV2HostError('聊天 ID 不可用，请先进入一个酒馆聊天');
+    return scope;
 }
 
 function readUserIdentity(context) {
@@ -132,8 +89,15 @@ export function createQQV2HostAdapter(options = {}) {
             return asText(getStoryTime(), 512);
         },
         readStoryMessages() {
-            const messages = Array.isArray(readContext().chat) ? readContext().chat : [];
-            return Object.freeze(messages.map(mapStoryMessage).filter((message) => !message.isSystem));
+            const { chat } = readContext();
+            const messages = [];
+            if (Array.isArray(chat)) {
+                chat.forEach((message, index) => {
+                    const mapped = mapStoryMessage(message, index);
+                    if (!mapped.isSystem) messages.push(mapped);
+                });
+            }
+            return Object.freeze(messages);
         },
         async listCharacterChatFiles(hostId) {
             const normalizedHostId = asText(hostId);

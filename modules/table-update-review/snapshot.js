@@ -1,9 +1,9 @@
 import { t } from '../i18n/index.js';
 import { Logger } from '../error-handler.js';
 import { getDB } from '../phone-core/db-bridge.js';
+import { getReviewRowIdColumn } from '../utils/table-column-metadata.js';
 
 const logger = Logger.withScope({ scope: 'table-update-review/snapshot', feature: 'table-update-review' });
-const ROW_ID_HEADERS = ['row_id', 'ROW_ID', '行号'];
 const REVIEW_IDENTITY_HEADERS = ['row_id', 'ROW_ID', '行号', 'id', 'ID'];
 
 function isPlainObject(value) {
@@ -16,10 +16,6 @@ function cloneRawValue(value) {
     return Object.fromEntries(
         Object.entries(value).map(([key, entry]) => [key, cloneRawValue(entry)]),
     );
-}
-
-function cloneRawSheet(sheet) {
-    return cloneRawValue(sheet);
 }
 
 export function cloneRawTableSnapshot(rawData) {
@@ -36,7 +32,7 @@ export function selectChangedRawTableSnapshot(rawData, tables = []) {
     return Object.fromEntries(
         Object.entries(rawData)
             .filter(([sheetKey]) => changedSheetKeys.has(sheetKey))
-            .map(([sheetKey, sheet]) => [sheetKey, cloneRawSheet(sheet)]),
+            .map(([sheetKey, sheet]) => [sheetKey, cloneRawValue(sheet)]),
     );
 }
 
@@ -84,23 +80,13 @@ export function getSingleTableUpdatePayload(value) {
     } = value;
     return {
         sheetKey,
-        sheet: cloneRawSheet(sheet),
+        sheet: cloneRawValue(sheet),
     };
 }
 
-export function mergeTableUpdatePayload(payload, currentRawSnapshot, lastCompleteRawSnapshot) {
+export function mergeTableUpdatePayload(payload, currentRawSnapshot, lastCompleteRawSnapshot, { reuseOwnedBase = false } = {}) {
     if (isCompleteRawTableSnapshot(payload)) {
         return cloneRawTableSnapshot(payload);
-    }
-
-    const singleSheetPayload = getSingleTableUpdatePayload(payload);
-    if (!singleSheetPayload) {
-        const fallbackSnapshot = isCompleteRawTableSnapshot(currentRawSnapshot)
-            ? currentRawSnapshot
-            : (isCompleteRawTableSnapshot(lastCompleteRawSnapshot)
-                ? lastCompleteRawSnapshot
-                : {});
-        return cloneRawTableSnapshot(fallbackSnapshot);
     }
 
     const baseSnapshot = isCompleteRawTableSnapshot(currentRawSnapshot)
@@ -108,14 +94,15 @@ export function mergeTableUpdatePayload(payload, currentRawSnapshot, lastComplet
         : (isCompleteRawTableSnapshot(lastCompleteRawSnapshot)
             ? lastCompleteRawSnapshot
             : {});
-    const merged = cloneRawTableSnapshot(baseSnapshot) || {};
-    merged[singleSheetPayload.sheetKey] = {
-        ...(isPlainObject(merged[singleSheetPayload.sheetKey])
-            ? merged[singleSheetPayload.sheetKey]
-            : {}),
-        ...singleSheetPayload.sheet,
+    // Both service baselines already belong to the review service and are never mutated in place.
+    const base = reuseOwnedBase ? baseSnapshot : cloneRawTableSnapshot(baseSnapshot);
+    const update = getSingleTableUpdatePayload(payload);
+    if (!update) return base;
+    const previous = Object.hasOwn(base, update.sheetKey) ? base[update.sheetKey] : null;
+    return {
+        ...base,
+        [update.sheetKey]: { ...(isPlainObject(previous) ? previous : {}), ...update.sheet },
     };
-    return merged;
 }
 
 function isReviewIdentityHeader(header) {
@@ -130,31 +117,6 @@ function normalizeText(value) {
 function normalizeCellValue(value) {
     if (value === undefined || value === null) return '';
     return String(value);
-}
-
-function findHeaderIndex(headers = [], candidates = ROW_ID_HEADERS) {
-    const normalized = headers.map((header) => normalizeText(header));
-    for (const candidate of candidates) {
-        const index = normalized.indexOf(candidate);
-        if (index >= 0) return index;
-    }
-    return -1;
-}
-
-export function resolveRowIdentity(row = [], headers = [], rawHeaders = [], rowIndex = -1) {
-    const headerSource = rawHeaders.length > 0 ? rawHeaders : headers;
-    return resolveRowIdentityAtColumn(row, headerSource, rowIndex, findHeaderIndex(headerSource));
-}
-
-function resolveRowIdentityAtColumn(row, headerSource, rowIndex, rowIdColumnIndex) {
-    const rowId = rowIdColumnIndex >= 0 ? normalizeText(row?.[rowIdColumnIndex]) : '';
-    const fallbackIndex = Number(rowIndex);
-    return {
-        rowId,
-        rowIndex: Number.isInteger(fallbackIndex) && fallbackIndex >= 0 ? fallbackIndex : -1,
-        rowKey: rowId || `row-index:${fallbackIndex}`,
-        rowIdHeader: rowIdColumnIndex >= 0 ? normalizeText(headerSource[rowIdColumnIndex]) : '',
-    };
 }
 
 function resolveRowTitle(row = [], headers = [], titleMetadata) {
@@ -176,19 +138,19 @@ function resolveRowTitle(row = [], headers = [], titleMetadata) {
 function normalizeSheet(sheetKey, sheet) {
     const content = Array.isArray(sheet?.content) ? sheet.content : [];
     const headers = Array.isArray(content[0]) ? content[0].map(normalizeText) : [];
-    const rowIdColumnIndex = findHeaderIndex(headers);
+    const { header: rowIdHeader, readId } = getReviewRowIdColumn(headers);
     const titleMetadata = { titleMatches: [], identityMatches: [] };
     const rows = content.slice(1).filter(Array.isArray).map((row, rowIndex) => {
-        const identity = resolveRowIdentityAtColumn(row, headers, rowIndex, rowIdColumnIndex);
+        const rowId = readId(row);
         const cells = {};
         headers.forEach((header, colIndex) => {
             const key = header || t`列${colIndex + 1}`;
             cells[key] = normalizeCellValue(row[colIndex]);
         });
         return {
-            rowId: identity.rowId,
+            rowId,
             rowIndex,
-            rowKey: identity.rowKey,
+            rowKey: rowId || `row-index:${rowIndex}`,
             rowTitle: resolveRowTitle(row, headers, titleMetadata),
             cells,
         };
@@ -198,7 +160,7 @@ function normalizeSheet(sheetKey, sheet) {
         sheetKey,
         tableName: normalizeText(sheet?.name || sheet?.tableName || sheetKey),
         headers,
-        rowIdHeader: rowIdColumnIndex >= 0 ? headers[rowIdColumnIndex] : '',
+        rowIdHeader,
         rows,
     };
 }

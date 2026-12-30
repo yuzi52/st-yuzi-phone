@@ -37,10 +37,9 @@ import {
     parseSocialFeedReactResponse,
     parseSocialFeedRefreshResponse,
 } from '../prompt/social-feed-prompt.js';
-import {
-    mountPlatformTemporaryOverlay,
-    openPlatformMediaViewer,
-} from './platform-chat-core.js';
+import { asText } from '../../utils/value-coercion.js';
+import { el, mountPlatformTemporaryOverlay } from './platform-shell-kit.js';
+import { openPlatformMediaViewer } from './platform-chat-core.js';
 import {
     buildImageGenButton,
     isPlatformImageGenEnabled,
@@ -61,20 +60,6 @@ const PLATFORM_FEED_LABELS = Object.freeze({
     [LINE_PLATFORM_ID]: 'LINE VOOM',
     [WHATSAPP_PLATFORM_ID]: 'WhatsApp 动态',
 });
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function el(tag, className = '', attrs = {}) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    for (const [k, v] of Object.entries(attrs)) {
-        if (v !== undefined && v !== null && v !== false) node.setAttribute(k, String(v));
-    }
-    return node;
-}
 
 function resolvePlatformFeedLabel(platform) {
     const pf = normalizeMessagingPlatform(platform);

@@ -13,6 +13,7 @@ flowchart TD
     subgraph CoreLayer["手机壳与后台核心"]
         PhoneShell["手机壳与路由核心"]
         BackgroundServices["后台调度与派生服务"]
+        LibraryLoader["共用图库加载工具（各页独立排队）"]
     end
 
     subgraph TableDomain["表格展示域"]
@@ -39,7 +40,7 @@ flowchart TD
     subgraph StorageDomain["设置与资产存储域"]
         SettingsApp["手机设置与配置库"]
         AssetRuntime["主题字体与生图资产"]
-        WorldbookReader["世界书只读目录"]
+        WorldbookReader["按聊天选择世界书来源、只读目录与请求内条目匹配"]
     end
 
     ExtensionEntry -->|"订阅与注册"| HostBridge
@@ -58,6 +59,8 @@ flowchart TD
     PhoneShell -->|"系统应用路由"| SettingsApp
 
     HomeScreen -->|"生成表入口"| TableCatalog
+    HomeScreen -->|"可见时订阅表更新并局部刷新卡片与条数"| DataBridge
+    QQDomain -->|"提交后通知主屏，按会话提供平台与未读数，主屏排除静音"| HomeScreen
     TableCatalog -->|"优先尝试"| ContentPreset
     TableCatalog -->|"场景匹配"| TheaterScene
     TableCatalog -->|"默认回落"| GenericTable
@@ -65,6 +68,7 @@ flowchart TD
 
     ContentPreset -->|"读取快照"| DataBridge
     TheaterScene -->|"读写与级联删"| DataBridge
+    TheaterScene -->|"按人物真名匹配各平台私聊头像，同名不猜测"| QQDomain
     GenericTable -->|"读写与查锁"| DataBridge
     TemplateFusion -->|"导入模板"| DataBridge
     VariableManager -->|"读写变量"| HostBridge
@@ -78,17 +82,22 @@ flowchart TD
     UpdateReview -->|"发布稳定结果"| FullscreenOverlay
     BottomPanel -->|"读写表格"| DataBridge
 
-    QQDomain -->|"投递消息通知"| FullscreenOverlay
+    QQDomain -->|"主动消息提交后通知浮层，按事件中的会话编号批量取摘要"| FullscreenOverlay
     QQDomain -->|"读写世界书与聊天"| HostBridge
+    QQDomain -->|"五端请求共用当前聊天的读取来源与条目选择"| WorldbookReader
     QQDomain -->|"复用生图能力"| AssetRuntime
+    QQDomain -->|"图片资料与选图弹层"| LibraryLoader
     QQDomain -.->|"虚拟预设受限调用"| TableDB
 
     BodyDialogue -->|"监听楼层与世界书"| HostBridge
     BodyDialogue -->|"读取配置"| SettingsApp
+    BodyDialogue -->|"选图只读共享图库与原图"| QQDomain
 
     SettingsApp -->|"管理外观与生图"| AssetRuntime
-    SettingsApp -->|"配置候选世界书"| WorldbookReader
-    WorldbookReader -->|"读取世界书目录"| HostBridge
+    SettingsApp -->|"通讯预设与图片资料，含已有头像框校准"| QQDomain
+    SettingsApp -->|"通讯图片资料与正文选图"| LibraryLoader
+    SettingsApp -->|"按聊天配置读取来源，按书和 UID 取消条目"| WorldbookReader
+    WorldbookReader -->|"按需查角色或聊天绑定、自选书名与条目"| HostBridge
 
     HostBridge -->|"宿主上下文与事件"| STHost
     DataBridge -->|"快照、行操作与 SQL"| TableDB
@@ -100,3 +109,4 @@ flowchart TD
     click BackgroundServices href "./impl/seq-derived-fields.mmd" "下钻派生字段后台调度时序"
     click BodyDialogue href "./body-dialogue/flow.mmd" "下钻正文对话气泡渲染与投影流"
     click QQDomain href "./qq-v2/context.mmd" "下钻 QQ 独立实时聊天域"
+    click SettingsApp href "./settings/context.mmd" "下钻设置中心与资产存储域"

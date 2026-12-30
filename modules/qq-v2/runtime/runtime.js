@@ -9,8 +9,9 @@ function asText(value, maxLength = 1024) {
     return String(value ?? '').trim().slice(0, maxLength);
 }
 
-function cloneStoryMessages(messages) {
+function snapshotStoryMessages(messages) {
     if (!Array.isArray(messages)) return Object.freeze([]);
+    if (Object.isFrozen(messages) && messages.every(Object.isFrozen)) return messages;
     return Object.freeze(messages.map(message => ({ ...message })));
 }
 
@@ -61,10 +62,20 @@ export function createQQV2Runtime(options = {}) {
         return cloneScope(scopeSession?.scope);
     };
 
-    const captureReadyScopeSession = (expectedScopeId) => {
-        const scopeSession = coordinator.capture(expectedScopeId);
-        return scopeSession?.isReady() ? scopeSession : null;
-    };
+    async function deliverStoryEvent(callback, messageId, generationType) {
+        const scopeSession = coordinator.capture();
+        if (!scopeSession?.isReady()) return null;
+        const facts = Object.freeze({
+            scope: cloneScope(scopeSession.scope),
+            scopeSession,
+            messageId: asText(messageId, 180),
+            generationType: asText(generationType, 80),
+            storyTime: typeof host.readStoryTime === 'function' ? asText(host.readStoryTime(), 512) : '',
+            storyMessages: snapshotStoryMessages(typeof host.readStoryMessages === 'function' ? host.readStoryMessages() : []),
+        });
+        await callback(facts);
+        return facts;
+    }
 
     return Object.freeze({
         async initialize() {
@@ -76,38 +87,8 @@ export function createQQV2Runtime(options = {}) {
         async handleChatChanged() {
             return refreshScope();
         },
-        async handleCharacterMessageRendered(messageId, generationType) {
-            const scopeSession = captureReadyScopeSession();
-            if (!scopeSession) return null;
-            const facts = Object.freeze({
-                scope: cloneScope(scopeSession.scope),
-                scopeSession,
-                messageId: asText(messageId, 180),
-                generationType: asText(generationType, 80),
-                storyTime: typeof host.readStoryTime === 'function' ? asText(host.readStoryTime(), 512) : '',
-                storyMessages: cloneStoryMessages(
-                    typeof host.readStoryMessages === 'function' ? host.readStoryMessages() : [],
-                ),
-            });
-            await onCharacterMessageRendered(facts);
-            return facts;
-        },
-        async handleMessageReceived(messageId, generationType) {
-            const scopeSession = captureReadyScopeSession();
-            if (!scopeSession) return null;
-            const facts = Object.freeze({
-                scope: cloneScope(scopeSession.scope),
-                scopeSession,
-                messageId: asText(messageId, 180),
-                generationType: asText(generationType, 80),
-                storyTime: typeof host.readStoryTime === 'function' ? asText(host.readStoryTime(), 512) : '',
-                storyMessages: cloneStoryMessages(
-                    typeof host.readStoryMessages === 'function' ? host.readStoryMessages() : [],
-                ),
-            });
-            await onMessageReceived(facts);
-            return facts;
-        },
+        handleCharacterMessageRendered: (id, type) => deliverStoryEvent(onCharacterMessageRendered, id, type),
+        handleMessageReceived: (id, type) => deliverStoryEvent(onMessageReceived, id, type),
         getActiveScope() {
             return cloneScope(coordinator.getCurrentSession()?.scope);
         },

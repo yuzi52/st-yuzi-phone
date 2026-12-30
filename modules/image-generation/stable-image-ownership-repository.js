@@ -1,4 +1,6 @@
 import { t } from '../i18n/index.js';
+import { asText } from '../utils/value-coercion.js';
+import { copyStableImageOwnershipRecord } from './stable-image-ownership.js';
 /**
  * Repository adapter for stable table-display image ownership records.
  *
@@ -6,28 +8,6 @@ import { t } from '../i18n/index.js';
  * and any future host-backed store replaceable without leaking storage details
  * into image ownership or generation services.
  */
-
-function text(value) {
-    return String(value ?? '').normalize('NFKC').trim();
-}
-
-function plainText(value) {
-    return String(value ?? '').trim();
-}
-
-function copyRecord(record) {
-    if (!record || typeof record !== 'object') return null;
-    return {
-        chatScope: plainText(record.chatScope),
-        physicalTable: text(record.physicalTable),
-        identityRule: Array.isArray(record.identityRule) ? record.identityRule.map(text) : [],
-        identityValues: Array.isArray(record.identityValues) ? record.identityValues.map(text) : [],
-        canvas: text(record.canvas),
-        key: plainText(record.key),
-        imagePath: plainText(record.imagePath),
-        savedAt: Number(record.savedAt) || 0,
-    };
-}
 
 /**
  * Wraps an injected durable store as the public ownership repository.
@@ -45,17 +25,17 @@ export function createStableImageOwnershipRepository(options = {}) {
     return Object.freeze({
         async read(key) {
             // The serialized key contains an opaque chat ID; NFKC would merge distinct chats.
-            const safeKey = plainText(key);
+            const safeKey = asText(key);
             if (!safeKey) return null;
-            return copyRecord(await store.read(safeKey));
+            return copyStableImageOwnershipRecord(await store.read(safeKey));
         },
         async write(record) {
-            const copy = copyRecord(record);
+            const copy = copyStableImageOwnershipRecord(record);
             if (!copy?.key || !copy.chatScope || !copy.physicalTable || !copy.canvas) {
                 throw new TypeError(t("图片归属记录无效"));
             }
             await store.write(copy);
-            return copyRecord(copy);
+            return copyStableImageOwnershipRecord(copy);
         },
     });
 }

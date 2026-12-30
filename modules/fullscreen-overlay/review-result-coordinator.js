@@ -2,9 +2,7 @@ const DEFAULT_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 5000]);
 const CHRONICLE_TABLE_NAMES = new Set(['纪要表', '纪要']);
 const CHRONICLE_TODAY_RELATION_FIELDS = new Set(['与今天的关系', 'today_relation']);
 
-function normalizeText(value) {
-    return String(value ?? '').trim();
-}
+const normalizeText = value => String(value ?? '').trim();
 
 function normalizeRowIndex(value) {
     if (value === null || value === undefined || value === '') return -1;
@@ -12,29 +10,10 @@ function normalizeRowIndex(value) {
     return Number.isInteger(rowIndex) && rowIndex >= 0 ? rowIndex : -1;
 }
 
-function normalizeFields(fields = []) {
-    return (Array.isArray(fields) ? fields : [])
-        .map(field => ({
-            field: normalizeText(field?.field),
-            before: String(field?.before ?? ''),
-            after: String(field?.after ?? ''),
-        }))
-        .sort((left, right) => (
-            left.field.localeCompare(right.field)
-            || left.before.localeCompare(right.before)
-            || left.after.localeCompare(right.after)
-        ));
-}
-
-function normalizeChanges(changes = []) {
-    return (Array.isArray(changes) ? changes : [])
-        .map(change => ({
-            type: normalizeText(change?.type),
-            rowKey: normalizeText(change?.rowKey),
-            rowId: normalizeText(change?.rowId),
-            rowIndex: normalizeRowIndex(change?.rowIndex),
-            fields: normalizeFields(change?.fields),
-        }));
+function isPlainSnapshot(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
 }
 
 function buildChangeIdentity(change) {
@@ -43,62 +22,29 @@ function buildChangeIdentity(change) {
     const rowId = normalizeText(change?.rowId);
     if (rowId) return `row-id:${rowId}`;
     const rowIndex = normalizeRowIndex(change?.rowIndex);
-    if (rowIndex >= 0) return `row-index:${rowIndex}`;
-    return `unidentified:${normalizeText(change?.type)}`;
+    return rowIndex >= 0 ? `row-index:${rowIndex}` : `unidentified:${normalizeText(change?.type)}`;
 }
 
 function createChangeRecords(changes = []) {
-    const occurrenceCounts = new Map();
-    return normalizeChanges(changes)
+    const counts = new Map();
+    return (Array.isArray(changes) ? changes : [])
+        .map(change => ({
+            type: normalizeText(change?.type),
+            rowKey: normalizeText(change?.rowKey),
+            rowId: normalizeText(change?.rowId),
+            rowIndex: normalizeRowIndex(change?.rowIndex),
+            fields: (Array.isArray(change?.fields) ? change.fields : [])
+                .map(f => ({ field: normalizeText(f?.field), before: String(f?.before ?? ''), after: String(f?.after ?? '') }))
+                .sort((a, b) => a.field.localeCompare(b.field) || a.before.localeCompare(b.before) || a.after.localeCompare(b.after)),
+        }))
         .map(change => ({ change, signature: JSON.stringify(change) }))
-        .sort((left, right) => left.signature.localeCompare(right.signature))
+        .sort((a, b) => a.signature.localeCompare(b.signature))
         .map(({ change, signature }) => {
-            const baseIdentity = buildChangeIdentity(change);
-            const occurrence = occurrenceCounts.get(baseIdentity) ?? 0;
-            occurrenceCounts.set(baseIdentity, occurrence + 1);
-            return {
-                change,
-                identity: `${baseIdentity}\u001f${occurrence}`,
-                signature,
-            };
+            const base = buildChangeIdentity(change);
+            const occurrence = counts.get(base) ?? 0;
+            counts.set(base, occurrence + 1);
+            return { change, identity: `${base}\u001f${occurrence}`, signature };
         });
-}
-
-function buildTableSignature(sessionKey, chatKey, table, changeRecords) {
-    const sheetKey = normalizeText(table?.sheetKey);
-    return JSON.stringify({
-        sessionKey,
-        chatKey,
-        sheetKey,
-        changes: changeRecords.map(record => record.change),
-    });
-}
-
-function buildResultSemanticSignature(sessionKey, chatKey, tables) {
-    return JSON.stringify({
-        sessionKey,
-        chatKey,
-        tables: tables
-            .map(({ sheetKey, signature }) => [sheetKey, signature])
-            .sort((left, right) => (
-                left[0].localeCompare(right[0])
-                || left[1].localeCompare(right[1])
-            )),
-    });
-}
-
-function createSignatureMap(tables) {
-    return new Map(tables.map(table => [
-        table.signatureKey,
-        table.signature,
-    ]));
-}
-
-function signatureMapsEqual(left, right) {
-    if (left.size !== right.size) return false;
-    return [...left].every(([signatureKey, signature]) => (
-        Object.is(right.get(signatureKey), signature)
-    ));
 }
 
 function normalizeReadyTables(result) {
@@ -106,17 +52,9 @@ function normalizeReadyTables(result) {
     const sessionKey = normalizeText(result?.sessionKey);
     const chatKey = normalizeText(result?.chatKey);
     if (!sessionKey) return [];
-
     return (Array.isArray(result?.tables) ? result.tables : [])
-        .map(table => ({
-            table,
-            sheetKey: normalizeText(table?.sheetKey),
-        }))
-        .filter(({ table, sheetKey }) => (
-            sheetKey
-            && Array.isArray(table?.changes)
-            && table.changes.length > 0
-        ))
+        .map(table => ({ table, sheetKey: normalizeText(table?.sheetKey) }))
+        .filter(({ table, sheetKey }) => sheetKey && Array.isArray(table?.changes) && table.changes.length > 0)
         .map(({ table, sheetKey }) => {
             const changeRecords = createChangeRecords(table.changes);
             return {
@@ -124,22 +62,9 @@ function normalizeReadyTables(result) {
                 sheetKey,
                 changeRecords,
                 signatureKey: `${chatKey}\u001f${sessionKey}\u001f${sheetKey}`,
-                signature: buildTableSignature(sessionKey, chatKey, table, changeRecords),
+                signature: JSON.stringify({ sessionKey, chatKey, sheetKey, changes: changeRecords.map(r => r.change) }),
             };
         });
-}
-
-function isPlainSnapshot(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const prototype = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-}
-
-function hasCurrentRowChanges(table) {
-    return table.changes.some((change) => {
-        const changeType = normalizeText(change?.type);
-        return changeType === 'insert' || changeType === 'update';
-    });
 }
 
 function isChronicleTodayRelationOnlyUpdate(table, change) {
@@ -147,98 +72,42 @@ function isChronicleTodayRelationOnlyUpdate(table, change) {
     return CHRONICLE_TABLE_NAMES.has(normalizeText(table?.tableName))
         && normalizeText(change?.type) === 'update'
         && fields.length > 0
-        && fields.every(field => (
-            CHRONICLE_TODAY_RELATION_FIELDS.has(normalizeText(field?.field))
-        ));
+        && fields.every(f => CHRONICLE_TODAY_RELATION_FIELDS.has(normalizeText(f?.field)));
 }
 
-function hasConsumableChangedSheet(changedSnapshot, sheetKey) {
-    if (!isPlainSnapshot(changedSnapshot)
-        || !Object.prototype.hasOwnProperty.call(changedSnapshot, sheetKey)) {
-        return false;
-    }
-    const sheet = changedSnapshot[sheetKey];
-    return isPlainSnapshot(sheet)
-        && Array.isArray(sheet.content)
-        && Array.isArray(sheet.content[0]);
-}
-
-function createChangeBaseline(tables) {
-    return new Map(tables.map(table => [
-        table.signatureKey,
-        new Map(table.changeRecords.map(record => [
-            record.identity,
-            record.signature,
-        ])),
-    ]));
-}
-
-function selectDeltaChanges(table, acceptedChangeBaseline, sameAcceptedContext) {
-    if (!sameAcceptedContext) {
-        return table.changeRecords.map(record => record.change);
-    }
-    const acceptedTableChanges = acceptedChangeBaseline.get(table.signatureKey);
-    return table.changeRecords
-        .filter(record => (
-            !acceptedTableChanges
-            || !Object.is(acceptedTableChanges.get(record.identity), record.signature)
-        ))
-        .map(record => record.change);
+function hasConsumableChangedSheet(snapshot, sheetKey) {
+    if (!isPlainSnapshot(snapshot) || !Object.prototype.hasOwnProperty.call(snapshot, sheetKey)) return false;
+    const sheet = snapshot[sheetKey];
+    return isPlainSnapshot(sheet) && Array.isArray(sheet.content) && Array.isArray(sheet.content[0]);
 }
 
 function buildChangedRowsBySheetKey(tables) {
     return Object.fromEntries(tables.map(({ sheetKey, table, deltaChanges }) => {
+        const changes = Array.isArray(deltaChanges) ? deltaChanges : table.changes;
+        if (changes.some(c => normalizeText(c?.type) === 'delete' && !normalizeText(c?.rowId))) {
+            return [sheetKey, { rowIndexes: [], rowIds: [] }];
+        }
         const rowIndexes = new Set();
         const rowIds = new Set();
-        const changes = Array.isArray(deltaChanges) ? deltaChanges : table.changes;
-        const hasDeleteWithoutStableRowId = changes.some(change => (
-            normalizeText(change?.type) === 'delete'
-            && !normalizeText(change?.rowId)
-        ));
-        if (hasDeleteWithoutStableRowId) {
-            return [sheetKey, {
-                rowIndexes: [],
-                rowIds: [],
-            }];
-        }
-        changes.forEach((change) => {
-            if (isChronicleTodayRelationOnlyUpdate(table, change)) return;
-            const changeType = normalizeText(change?.type);
-            if (changeType !== 'insert' && changeType !== 'update') {
-                return;
-            }
+        for (const change of changes) {
+            if (isChronicleTodayRelationOnlyUpdate(table, change)) continue;
+            const type = normalizeText(change?.type);
+            if (type !== 'insert' && type !== 'update') continue;
             const rowIndex = normalizeRowIndex(change?.rowIndex);
-            if (rowIndex >= 0) {
-                rowIndexes.add(rowIndex);
-            }
+            if (rowIndex >= 0) rowIndexes.add(rowIndex);
             const rowId = normalizeText(change?.rowId);
-            if (rowId) {
-                rowIds.add(rowId);
-            }
-        });
+            if (rowId) rowIds.add(rowId);
+        }
         return [sheetKey, {
-            rowIndexes: [...rowIndexes].sort((left, right) => left - right),
-            rowIds: [...rowIds].sort((left, right) => left.localeCompare(right)),
+            rowIndexes: [...rowIndexes].sort((a, b) => a - b),
+            rowIds: [...rowIds].sort((a, b) => a.localeCompare(b)),
         }];
     }));
 }
 
-function safeDispose(disposer) {
-    if (typeof disposer !== 'function') return;
-    try {
-        disposer();
-    } catch {
-        // 协调器停止必须完成，即使上游 disposer 已失效。
-    }
-}
-
 export function createReviewResultCoordinator(deps = {}) {
-    const setTimeoutFn = typeof deps.setTimeout === 'function'
-        ? deps.setTimeout
-        : (...args) => globalThis.setTimeout(...args);
-    const clearTimeoutFn = typeof deps.clearTimeout === 'function'
-        ? deps.clearTimeout
-        : (...args) => globalThis.clearTimeout(...args);
+    const setTimeoutFn = typeof deps.setTimeout === 'function' ? deps.setTimeout : (...args) => globalThis.setTimeout(...args);
+    const clearTimeoutFn = typeof deps.clearTimeout === 'function' ? deps.clearTimeout : (...args) => globalThis.clearTimeout(...args);
 
     const acceptedSignatures = new Map();
     const acceptedChangeBaseline = new Map();
@@ -257,22 +126,25 @@ export function createReviewResultCoordinator(deps = {}) {
     let acceptedChatKey = '';
     let expectedChatKey = '';
 
-    function clearRetryTimer() {
+    const resetAcceptedState = () => {
+        acceptedSignatures.clear();
+        acceptedChangeBaseline.clear();
+        acceptedSessionKey = '';
+        acceptedChatKey = '';
+    };
+
+    const clearRetryTimer = () => {
         const timer = retryTimer;
         retryTimer = null;
         nextRetryDelayMs = null;
-        if (timer === null) return;
-        try {
-            clearTimeoutFn(timer);
-        } catch {
-            // 本地状态已经先行失效，不允许宿主 timer 清理异常恢复旧任务。
+        if (timer !== null) {
+            try { clearTimeoutFn(timer); } catch {}
         }
-    }
+    };
 
-    function scheduleRetry() {
+    const scheduleRetry = () => {
         if (!started || suspended || !pending || retryTimer !== null) return false;
-        const delayIndex = Math.min(retryAttempt, DEFAULT_RETRY_DELAYS_MS.length - 1);
-        const delayMs = DEFAULT_RETRY_DELAYS_MS[delayIndex];
+        const delayMs = DEFAULT_RETRY_DELAYS_MS[Math.min(retryAttempt, DEFAULT_RETRY_DELAYS_MS.length - 1)];
         retryAttempt += 1;
         nextRetryDelayMs = delayMs;
         retryTimer = setTimeoutFn(() => {
@@ -281,7 +153,11 @@ export function createReviewResultCoordinator(deps = {}) {
             void processPending();
         }, delayMs);
         return true;
-    }
+    };
+
+    const isTaskActive = (current, currentGeneration) => (
+        started && !suspended && currentGeneration === generation && pending === current
+    );
 
     async function processPending() {
         if (!started || suspended || processingOwner !== null || !pending) return false;
@@ -291,38 +167,21 @@ export function createReviewResultCoordinator(deps = {}) {
         processingOwner = taskOwner;
 
         try {
-            const snapshot = current.changedSnapshot;
-            if (!started
-                || suspended
-                || currentGeneration !== generation
-                || pending !== current) {
-                return false;
-            }
-
-            const accepted = await deps.onStableSnapshot?.(snapshot, {
+            if (!isTaskActive(current, currentGeneration)) return false;
+            const accepted = await deps.onStableSnapshot?.(current.changedSnapshot, {
                 changedSheetKeys: current.changedSheetKeys,
                 changedRowsBySheetKey: current.changedRowsBySheetKey,
                 reviewResult: current.result,
             });
-            if (!started
-                || suspended
-                || currentGeneration !== generation
-                || pending !== current) {
-                return false;
-            }
+            if (!isTaskActive(current, currentGeneration)) return false;
             if (accepted !== true) {
                 scheduleRetry();
                 return false;
             }
-
             acceptedSignatures.clear();
-            current.signatures.forEach((signature, signatureKey) => {
-                acceptedSignatures.set(signatureKey, signature);
-            });
+            current.signatures.forEach((sig, key) => acceptedSignatures.set(key, sig));
             acceptedChangeBaseline.clear();
-            current.changeBaseline.forEach((changes, signatureKey) => {
-                acceptedChangeBaseline.set(signatureKey, new Map(changes));
-            });
+            current.changeBaseline.forEach((changes, key) => acceptedChangeBaseline.set(key, new Map(changes)));
             acceptedSessionKey = current.sessionKey;
             acceptedChatKey = current.chatKey;
             pending = null;
@@ -330,43 +189,16 @@ export function createReviewResultCoordinator(deps = {}) {
             clearRetryTimer();
             return true;
         } catch {
-            if (started
-                && !suspended
-                && currentGeneration === generation
-                && pending === current) {
-                scheduleRetry();
-            }
+            if (isTaskActive(current, currentGeneration)) scheduleRetry();
             return false;
         } finally {
             if (processingOwner === taskOwner) {
                 processingOwner = null;
-                if (started
-                    && !suspended
-                    && pending
-                    && pending !== current
-                    && retryTimer === null) {
+                if (started && !suspended && pending && pending !== current && retryTimer === null) {
                     void processPending();
                 }
             }
         }
-    }
-
-    function acceptEmptyResult(sessionKey, chatKey) {
-        if (pending?.sessionKey === sessionKey
-            && pending?.chatKey === chatKey) {
-            generation += 1;
-            clearRetryTimer();
-            pending = null;
-            retryAttempt = 0;
-        }
-        if (acceptedSessionKey === sessionKey
-            && acceptedChatKey === chatKey) {
-            acceptedSignatures.clear();
-            acceptedChangeBaseline.clear();
-            acceptedSessionKey = '';
-            acceptedChatKey = '';
-        }
-        return true;
     }
 
     function acceptResult(result) {
@@ -374,61 +206,57 @@ export function createReviewResultCoordinator(deps = {}) {
         const sessionKey = normalizeText(result?.sessionKey);
         if (!sessionKey) return false;
         const chatKey = normalizeText(result?.chatKey);
-        if (suspended
-            && suspensionMode !== 'initial'
-            && (suspensionMode !== 'chat'
-                || !expectedChatKey
-                || !chatKey
-                || chatKey !== expectedChatKey)) {
+        if (suspended && suspensionMode !== 'initial'
+            && (suspensionMode !== 'chat' || !expectedChatKey || !chatKey || chatKey !== expectedChatKey)) {
             return false;
         }
         const status = normalizeText(result?.status);
         if (status === 'empty') {
-            return acceptEmptyResult(sessionKey, chatKey);
+            if (pending?.sessionKey === sessionKey && pending?.chatKey === chatKey) {
+                generation += 1;
+                clearRetryTimer();
+                pending = null;
+                retryAttempt = 0;
+            }
+            if (acceptedSessionKey === sessionKey && acceptedChatKey === chatKey) resetAcceptedState();
+            return true;
         }
         if (status !== 'ready') return false;
 
         const tables = normalizeReadyTables(result);
         if (tables.length === 0) return false;
-        const suppliedChangedSnapshot = result?.changedSnapshot;
+        const supplied = result?.changedSnapshot;
         if (tables.some(({ table, sheetKey }) => (
-            hasCurrentRowChanges(table)
-            && !hasConsumableChangedSheet(suppliedChangedSnapshot, sheetKey)
+            table.changes.some(c => normalizeText(c?.type) === 'insert' || normalizeText(c?.type) === 'update')
+            && !hasConsumableChangedSheet(supplied, sheetKey)
         ))) {
             return false;
         }
-        const changedSnapshot = isPlainSnapshot(suppliedChangedSnapshot)
-            ? suppliedChangedSnapshot
-            : {};
-        const signatures = createSignatureMap(tables);
-        const semanticSignature = buildResultSemanticSignature(sessionKey, chatKey, tables);
-
-        if (pending?.semanticSignature === semanticSignature) {
+        const changedSnapshot = isPlainSnapshot(supplied) ? supplied : {};
+        const signatures = new Map(tables.map(t => [t.signatureKey, t.signature]));
+        const semanticSignature = JSON.stringify({
+            sessionKey,
+            chatKey,
+            tables: tables.map(({ sheetKey, signature }) => [sheetKey, signature])
+                .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1])),
+        });
+        const sameAcceptedContext = acceptedSessionKey === sessionKey && acceptedChatKey === chatKey;
+        if (pending?.semanticSignature === semanticSignature) return false;
+        if (sameAcceptedContext && acceptedSignatures.size === signatures.size
+            && [...acceptedSignatures].every(([k, s]) => Object.is(signatures.get(k), s))) {
             return false;
         }
 
-        const matchesAcceptedResult = acceptedSessionKey === sessionKey
-            && acceptedChatKey === chatKey
-            && signatureMapsEqual(acceptedSignatures, signatures);
-        if (matchesAcceptedResult) {
-            return false;
-        }
-
-        const sameAcceptedContext = acceptedSessionKey === sessionKey
-            && acceptedChatKey === chatKey;
         const changedTables = sameAcceptedContext
-            ? tables.filter(({ signatureKey, signature }) => (
-                !Object.is(acceptedSignatures.get(signatureKey), signature)
-            ))
+            ? tables.filter(({ signatureKey, signature }) => !Object.is(acceptedSignatures.get(signatureKey), signature))
             : tables;
-        const playbackTables = changedTables.map(table => ({
-            ...table,
-            deltaChanges: selectDeltaChanges(
-                table,
-                acceptedChangeBaseline,
-                sameAcceptedContext,
-            ),
-        }));
+        const playbackTables = changedTables.map((table) => {
+            const baseline = sameAcceptedContext ? acceptedChangeBaseline.get(table.signatureKey) : null;
+            const deltaChanges = sameAcceptedContext
+                ? table.changeRecords.filter(r => !baseline || !Object.is(baseline.get(r.identity), r.signature)).map(r => r.change)
+                : table.changeRecords.map(r => r.change);
+            return { ...table, deltaChanges };
+        });
 
         generation += 1;
         clearRetryTimer();
@@ -438,101 +266,83 @@ export function createReviewResultCoordinator(deps = {}) {
             sessionKey,
             chatKey,
             changedSnapshot,
-            changedSheetKeys: changedTables.map(table => table.sheetKey),
+            changedSheetKeys: changedTables.map(t => t.sheetKey),
             changedRowsBySheetKey: buildChangedRowsBySheetKey(playbackTables),
             signatures,
-            changeBaseline: createChangeBaseline(tables),
+            changeBaseline: new Map(tables.map(t => [t.signatureKey, new Map(t.changeRecords.map(r => [r.identity, r.signature]))])),
             semanticSignature,
         };
-        if (!suspended) {
-            void processPending();
-        }
+        if (!suspended) void processPending();
         return true;
     }
 
-    function start() {
-        if (started) return true;
-        const disposer = deps.subscribeResults?.(acceptResult);
-        if (typeof disposer !== 'function') return false;
-        unsubscribe = disposer;
-        started = true;
-        suspended = true;
-        suspensionMode = 'initial';
-        initialSuspendObserved = false;
-        expectedChatKey = '';
-        generation += 1;
-        return true;
-    }
-
-    function stop() {
-        started = false;
-        suspended = true;
-        suspensionMode = 'stopped';
-        initialSuspendObserved = false;
-        generation += 1;
-        clearRetryTimer();
-        pending = null;
-        processingOwner = null;
-        retryAttempt = 0;
-        acceptedSignatures.clear();
-        acceptedChangeBaseline.clear();
-        acceptedSessionKey = '';
-        acceptedChatKey = '';
-        expectedChatKey = '';
-        const disposer = unsubscribe;
-        unsubscribe = null;
-        safeDispose(disposer);
-        return true;
-    }
-
-    function suspendForChatChange(chatKey = null) {
-        if (!started) return false;
-        const requestedChatKey = normalizeText(chatKey);
-        const preservingInitialResult = suspensionMode === 'initial'
-            && !initialSuspendObserved
-            && !requestedChatKey;
-        initialSuspendObserved = true;
-        suspended = true;
-        suspensionMode = preservingInitialResult ? 'initial' : 'chat';
-        expectedChatKey = preservingInitialResult ? '' : requestedChatKey;
-        generation += 1;
-        clearRetryTimer();
-        retryAttempt = 0;
-        if (!preservingInitialResult) {
+    return Object.freeze({
+        start() {
+            if (started) return true;
+            const disposer = deps.subscribeResults?.(acceptResult);
+            if (typeof disposer !== 'function') return false;
+            unsubscribe = disposer;
+            started = true;
+            suspended = true;
+            suspensionMode = 'initial';
+            initialSuspendObserved = false;
+            expectedChatKey = '';
+            generation += 1;
+            return true;
+        },
+        stop() {
+            started = false;
+            suspended = true;
+            suspensionMode = 'stopped';
+            initialSuspendObserved = false;
+            generation += 1;
+            clearRetryTimer();
             pending = null;
-            acceptedSignatures.clear();
-            acceptedChangeBaseline.clear();
-            acceptedSessionKey = '';
-            acceptedChatKey = '';
-        }
-        return true;
-    }
-
-    async function resumeWithBaseline() {
-        if (!started) return false;
-        suspended = false;
-        suspensionMode = 'active';
-        expectedChatKey = '';
-        generation += 1;
-        clearRetryTimer();
-        retryAttempt = 0;
-        if (pending) {
-            void processPending();
-        }
-        return true;
-    }
-
-    function invalidateBaseline() {
-        if (!started) return false;
-        acceptedSignatures.clear();
-        acceptedChangeBaseline.clear();
-        acceptedSessionKey = '';
-        acceptedChatKey = '';
-        return true;
-    }
-
-    function getState() {
-        return {
+            processingOwner = null;
+            retryAttempt = 0;
+            resetAcceptedState();
+            expectedChatKey = '';
+            const disposer = unsubscribe;
+            unsubscribe = null;
+            if (typeof disposer === 'function') {
+                try { disposer(); } catch {}
+            }
+            return true;
+        },
+        suspendForChatChange(chatKey = null) {
+            if (!started) return false;
+            const requested = normalizeText(chatKey);
+            const preservingInitial = suspensionMode === 'initial' && !initialSuspendObserved && !requested;
+            initialSuspendObserved = true;
+            suspended = true;
+            suspensionMode = preservingInitial ? 'initial' : 'chat';
+            expectedChatKey = preservingInitial ? '' : requested;
+            generation += 1;
+            clearRetryTimer();
+            retryAttempt = 0;
+            if (!preservingInitial) {
+                pending = null;
+                resetAcceptedState();
+            }
+            return true;
+        },
+        async resumeWithBaseline() {
+            if (!started) return false;
+            suspended = false;
+            suspensionMode = 'active';
+            expectedChatKey = '';
+            generation += 1;
+            clearRetryTimer();
+            retryAttempt = 0;
+            if (pending) void processPending();
+            return true;
+        },
+        invalidateBaseline() {
+            if (!started) return false;
+            resetAcceptedState();
+            return true;
+        },
+        getState: () => ({
             started,
             suspended,
             suspensionMode,
@@ -545,15 +355,6 @@ export function createReviewResultCoordinator(deps = {}) {
             acceptedSessionKey,
             acceptedChatKey,
             expectedChatKey,
-        };
-    }
-
-    return Object.freeze({
-        start,
-        stop,
-        suspendForChatChange,
-        resumeWithBaseline,
-        invalidateBaseline,
-        getState,
+        }),
     });
 }

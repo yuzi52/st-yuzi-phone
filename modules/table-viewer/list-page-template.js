@@ -2,317 +2,195 @@ import { t } from '../i18n/index.js';
 import { DEFAULT_GENERIC_TEMPLATE_ID } from '../phone-beautify-templates/constants.js';
 import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
 import {
-    buildPhoneBackButton,
-    buildPhoneNavBar,
-    buildPhoneNavTitleSwitcher,
-    buildPhoneSwitchButton,
+    buildPhoneBackButton, buildPhoneNavBar, buildPhoneNavTitleSwitcher, buildPhoneSwitchButton,
 } from '../phone-core/navigation-ui.js';
 
-export function isBuiltinGenericList(style) {
-    return style?.templateId === DEFAULT_GENERIC_TEMPLATE_ID;
-}
+export const isBuiltinGenericList = style => style?.templateId === DEFAULT_GENERIC_TEMPLATE_ID;
 
 export function buildGenericListToolbarSearchHtml(options = {}) {
-    const {
-        searchQuery = '',
-        totalRowCount = 0,
-        showSearch = true,
-    } = options;
-
+    const { searchQuery = '', totalRowCount = 0, showSearch = true } = options;
+    if (!showSearch) return '<div class="phone-generic-search-control is-hidden"></div>';
     const singleLine = isBuiltinGenericList(options.genericStylePayload);
     const searchLabel = t`搜索条目`;
     const clearLabel = t`清空搜索`;
-    return showSearch ? `
-        <div class="phone-generic-search-control">
-            ${singleLine ? '' : `<label class="phone-generic-search-label" for="phone-generic-list-search">${searchLabel}</label>`}
-            <div class="phone-generic-search-field">
-                <input
-                    type="text"
-                    inputmode="search"
-                    enterkeyhint="search"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    class="phone-generic-search-input"
-                    id="phone-generic-list-search"
-                    aria-label="${searchLabel}"
-                    placeholder="${singleLine ? t`搜索这张表` : t`搜索标题、字段内容或关键词`}"
-                    value="${escapeHtmlAttr(searchQuery)}"
-                    ${totalRowCount === 0 ? 'disabled' : ''}
-                >
-                <button type="button" class="phone-nav-icon-button" data-action="clear-search" data-clear-search="1" aria-label="${clearLabel}" title="${clearLabel}">×</button>
-            </div>
+    return `<div class="phone-generic-search-control">
+        ${singleLine ? '' : `<label class="phone-generic-search-label" for="phone-generic-list-search">${searchLabel}</label>`}
+        <div class="phone-generic-search-field">
+            <input type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+                class="phone-generic-search-input" id="phone-generic-list-search" aria-label="${searchLabel}"
+                placeholder="${singleLine ? t`搜索这张表` : t`搜索标题、字段内容或关键词`}"
+                value="${escapeHtmlAttr(searchQuery)}" ${totalRowCount === 0 ? 'disabled' : ''}>
+            <button type="button" class="phone-nav-icon-button" data-action="clear-search" data-clear-search="1" aria-label="${clearLabel}" title="${clearLabel}">×</button>
         </div>
-    ` : '<div class="phone-generic-search-control is-hidden"></div>';
+    </div>`;
 }
 
-export function buildGenericListToolbarActionsHtml(options = {}) {
-    const {
-        totalRowCount = 0,
-        sortDescending = false,
-        onlyShowReviewUpdates = false,
-        reviewUpdatedRowCount = 0,
-    } = options;
+export function buildGenericListToolbarActionsHtml({ totalRowCount = 0, sortDescending = false, onlyShowReviewUpdates = false, reviewUpdatedRowCount = 0 } = {}) {
     const reviewCount = Math.max(0, Number(reviewUpdatedRowCount || 0));
-
+    const sortLabel = t`当前${sortDescending ? t("倒序") : t("正序")}，切换为${sortDescending ? t("正序") : t("倒序")}`;
     return `
-        <button
-            type="button"
-            class="phone-generic-toolbar-btn phone-generic-review-filter-btn ${onlyShowReviewUpdates ? 'is-active' : ''}"
-            data-action="toggle-review-updates-only"
-            data-toggle-review-updates-only="1"
-            aria-pressed="${onlyShowReviewUpdates ? 'true' : 'false'}"
-            ${!onlyShowReviewUpdates && reviewCount <= 0 ? 'disabled' : ''}
-        >${onlyShowReviewUpdates ? t`本楼更新 ${reviewCount}` : t("只看本楼更新")}</button>
-        <button
-            type="button"
-            class="phone-generic-toolbar-btn phone-generic-sort-btn ${sortDescending ? 'is-active' : ''}"
-            data-action="toggle-sort"
-            data-toggle-sort="1"
-            aria-pressed="${sortDescending ? 'true' : 'false'}"
-            ${totalRowCount <= 1 ? 'disabled' : ''}
-            aria-label="${t`当前${sortDescending ? t("倒序") : t("正序")}，切换为${sortDescending ? t("正序") : t("倒序")}`}"
-            title="${t`当前${sortDescending ? t("倒序") : t("正序")}，切换为${sortDescending ? t("正序") : t("倒序")}`}"
-        ><svg class="phone-generic-sort-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="phone-generic-sort-up" d="M7 20V4m-4 4 4-4 4 4"/><path class="phone-generic-sort-down" d="M17 4v16m-4-4 4 4 4-4"/></svg></button>
+        <button type="button" class="phone-generic-toolbar-btn phone-generic-review-filter-btn ${onlyShowReviewUpdates ? 'is-active' : ''}"
+            data-action="toggle-review-updates-only" data-toggle-review-updates-only="1"
+            aria-pressed="${onlyShowReviewUpdates ? 'true' : 'false'}" ${!onlyShowReviewUpdates && reviewCount <= 0 ? 'disabled' : ''}>${onlyShowReviewUpdates ? t`本楼更新 ${reviewCount}` : t("只看本楼更新")}</button>
+        <button type="button" class="phone-generic-toolbar-btn phone-generic-sort-btn ${sortDescending ? 'is-active' : ''}"
+            data-action="toggle-sort" data-toggle-sort="1" aria-pressed="${sortDescending ? 'true' : 'false'}"
+            ${totalRowCount <= 1 ? 'disabled' : ''} aria-label="${sortLabel}" title="${sortLabel}"><svg class="phone-generic-sort-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="phone-generic-sort-up" d="M7 20V4m-4 4 4-4 4 4"/><path class="phone-generic-sort-down" d="M17 4v16m-4-4 4 4 4-4"/></svg></button>
     `;
 }
 
 export function buildGenericListToolbarInfoHtml({ visibleCount = 0, showResultCount = true, genericStylePayload, filteredRows = [] } = {}) {
     if (!showResultCount) return '';
     const row = isBuiltinGenericList(genericStylePayload) && visibleCount === 1 ? filteredRows[0] : null;
-    const summary = row ? t`${visibleCount}条 · ${row.nonEmptyCount}个字段` : t`${visibleCount}条`;
-    return `<span class="phone-generic-result-pill">${escapeHtml(summary)}</span>`;
+    return `<span class="phone-generic-result-pill">${escapeHtml(row ? t`${visibleCount}条 · ${row.nonEmptyCount}个字段` : t`${visibleCount}条`)}</span>`;
 }
 
 export function buildGenericListToolbarHtml(options = {}) {
     if (options.emptyBuiltinTable) return '';
-    return `
-        <section class="phone-generic-toolbar-card">
-            <div data-generic-toolbar-region="search">
-                ${buildGenericListToolbarSearchHtml(options)}
-            </div>
-            <div class="phone-generic-toolbar-main">
-                <div class="phone-generic-toolbar-info" data-generic-toolbar-region="info">
-                    ${buildGenericListToolbarInfoHtml(options)}
-                </div>
-                <div class="phone-generic-toolbar-actions" data-generic-toolbar-region="actions">
-                    ${buildGenericListToolbarActionsHtml(options)}
-                </div>
-            </div>
-        </section>
-    `;
+    return `<section class="phone-generic-toolbar-card">
+        <div data-generic-toolbar-region="search">${buildGenericListToolbarSearchHtml(options)}</div>
+        <div class="phone-generic-toolbar-main">
+            <div class="phone-generic-toolbar-info" data-generic-toolbar-region="info">${buildGenericListToolbarInfoHtml(options)}</div>
+            <div class="phone-generic-toolbar-actions" data-generic-toolbar-region="actions">${buildGenericListToolbarActionsHtml(options)}</div>
+        </div>
+    </section>`;
 }
 
 function buildGenericTitleNavigationHtml(tableName, navigationControlState = {}, showNavigation = true) {
-    const previous = navigationControlState.previous || {};
-    const next = navigationControlState.next || {};
+    const makeSwitch = (dir, action, label, disabled) => (showNavigation ? buildPhoneSwitchButton(dir, {
+        className: 'phone-generic-table-navigation-btn', action, label,
+        disabled: disabled === true, attributes: { 'aria-disabled': disabled ? 'true' : 'false' },
+    }) : '');
     return buildPhoneNavTitleSwitcher({
         title: tableName,
-        previousHtml: showNavigation ? buildPhoneSwitchButton('previous', {
-            className: 'phone-generic-table-navigation-btn',
-            action: 'switch-table-previous',
-            label: t("上一张表"),
-            disabled: previous.disabled === true,
-            attributes: { 'aria-disabled': previous.disabled ? 'true' : 'false' },
-        }) : '',
-        nextHtml: showNavigation ? buildPhoneSwitchButton('next', {
-            className: 'phone-generic-table-navigation-btn',
-            action: 'switch-table-next',
-            label: t("下一张表"),
-            disabled: next.disabled === true,
-            attributes: { 'aria-disabled': next.disabled ? 'true' : 'false' },
-        }) : '',
+        previousHtml: makeSwitch('previous', 'switch-table-previous', t("上一张表"), navigationControlState.previous?.disabled),
+        nextHtml: makeSwitch('next', 'switch-table-next', t("下一张表"), navigationControlState.next?.disabled),
         className: `phone-generic-title-navigation ${showNavigation ? 'phone-generic-table-navigation' : 'is-title-only'}`,
         attributes: showNavigation ? { 'aria-label': t("切换表格") } : {},
     });
 }
 
-export function buildGenericListNavHtml(options = {}) {
-    const {
-        tableName = '',
-        lockManageMode = false,
-        deleteManageMode = false,
-        showLockAction = true,
-        showDeleteAction = true,
-        deletingSelection = false,
-        selectedDeleteCount = 0,
-        selectableDeleteCount = 0,
-        allVisibleDeleteRowsSelected = false,
-        navigationControlState,
-    } = options;
+export function buildGenericListNavHtml({
+    tableName = '', lockManageMode = false, deleteManageMode = false, showLockAction = true, showDeleteAction = true,
+    deletingSelection = false, selectedDeleteCount = 0, selectableDeleteCount = 0,
+    allVisibleDeleteRowsSelected = false, navigationControlState,
+} = {}) {
     const selectedCount = Math.max(0, Number(selectedDeleteCount || 0));
     const selectableCount = Math.max(0, Number(selectableDeleteCount || 0));
-    const selectAllDisabled = deletingSelection || selectableCount <= 0;
-    const clearDisabled = deletingSelection || selectedCount <= 0;
-    const deleteDisabled = deletingSelection || selectedCount <= 0;
-
     const managementHtml = lockManageMode || deleteManageMode
         ? `<button type="button" class="phone-nav-icon-button phone-generic-manage-done" data-action="${lockManageMode ? 'toggle-lock-mode' : 'toggle-delete-mode'}" ${deletingSelection ? 'disabled' : ''}>${t("完成")}</button>`
-        : showLockAction || showDeleteAction
+        : (showLockAction || showDeleteAction
             ? `<button type="button" class="phone-nav-icon-button phone-generic-manage-menu" data-action="open-list-management" data-show-lock="${showLockAction}" data-show-delete="${showDeleteAction}" aria-label="${t("管理条目")}" aria-haspopup="dialog" title="${t("管理条目")}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>`
-            : '';
-    const actionsHtml = managementHtml + (deleteManageMode ? `
-                <div class="phone-nav-secondary-actions phone-generic-nav-delete-actions" aria-label="${t`批量删除操作`}">
-                    <button type="button" class="phone-generic-nav-delete-btn ${allVisibleDeleteRowsSelected ? 'is-active' : ''}" data-action="select-all-delete-rows" aria-pressed="${allVisibleDeleteRowsSelected ? 'true' : 'false'}" ${selectAllDisabled ? 'disabled' : ''}>${t`全选`}</button>
-                    <button type="button" class="phone-generic-nav-delete-btn" data-action="clear-delete-selection" ${clearDisabled ? 'disabled' : ''}>${t`取消选择`}</button>
-                    <button type="button" class="phone-generic-nav-delete-btn is-danger" data-action="delete-selected-rows" ${deleteDisabled ? 'disabled' : ''}>${deletingSelection ? t("删除中...") : t`删除 ${selectedCount} 条`}</button>
-                </div>
-            ` : '');
+            : '');
+    const deleteActions = deleteManageMode ? `<div class="phone-nav-secondary-actions phone-generic-nav-delete-actions" aria-label="${t`批量删除操作`}">
+        <button type="button" class="phone-generic-nav-delete-btn ${allVisibleDeleteRowsSelected ? 'is-active' : ''}" data-action="select-all-delete-rows" aria-pressed="${allVisibleDeleteRowsSelected ? 'true' : 'false'}" ${deletingSelection || selectableCount <= 0 ? 'disabled' : ''}>${t`全选`}</button>
+        <button type="button" class="phone-generic-nav-delete-btn" data-action="clear-delete-selection" ${deletingSelection || selectedCount <= 0 ? 'disabled' : ''}>${t`取消选择`}</button>
+        <button type="button" class="phone-generic-nav-delete-btn is-danger" data-action="delete-selected-rows" ${deletingSelection || selectedCount <= 0 ? 'disabled' : ''}>${deletingSelection ? t("删除中...") : t`删除 ${selectedCount} 条`}</button>
+    </div>` : '';
 
     return buildPhoneNavBar({
         className: `phone-generic-slot-nav ${deleteManageMode ? 'is-generic-delete-mode has-secondary-actions' : ''}`,
         attributes: { 'data-generic-list-region': 'nav' },
         leadingHtml: buildPhoneBackButton({ action: 'nav-back' }),
         centerHtml: buildGenericTitleNavigationHtml(tableName, navigationControlState, !deleteManageMode && !lockManageMode),
-        trailingHtml: actionsHtml,
+        trailingHtml: managementHtml + deleteActions,
     });
 }
 
 export function buildGenericListRowHtml(viewModel, options = {}) {
     const {
-        showListIndex = true,
-        showListStatus = true,
-        showListTime = true,
-        showListArrow = true,
-        lockManageMode = false,
-        deleteManageMode = false,
-        deletingAny = false,
-        deletingRowIndex = -1,
+        showListIndex = true, showListStatus = true, showListTime = true, showListArrow = true,
+        lockManageMode = false, deleteManageMode = false, deletingAny = false, deletingRowIndex = -1,
     } = options;
-
-    const deletingCurrent = deleteManageMode && viewModel.rowIndex === deletingRowIndex;
     const deleteSelected = !!viewModel.deleteSelected;
     const deleteDisabled = viewModel.rowLocked || deletingAny;
-    const rowKey = viewModel.rowKey || `row:${viewModel.rowIndex}`;
     const rowAction = lockManageMode ? 'toggle-row-lock' : deleteManageMode ? 'toggle-delete-selection' : 'open-row';
     const manageAttrs = lockManageMode
         ? `data-row-lock="${viewModel.rowIndex}" aria-pressed="${viewModel.rowLocked ? 'true' : 'false'}"`
-        : deleteManageMode
+        : (deleteManageMode
             ? `data-row-delete="${viewModel.rowIndex}" aria-pressed="${deleteSelected ? 'true' : 'false'}" aria-disabled="${deleteDisabled ? 'true' : 'false'}"`
-            : '';
-
+            : '');
     const fieldCount = isBuiltinGenericList(options.genericStylePayload) ? '' : `<span class="phone-nav-list-meta phone-generic-slot-list-meta">${t`${viewModel.nonEmptyCount} 项`}</span>`;
     const time = showListTime && viewModel.timeText ? `<span class="phone-generic-list-time">${escapeHtml(viewModel.timeText)}</span>` : '';
     const meta = fieldCount || time ? `<span class="phone-generic-list-side-meta">${fieldCount}${time}</span>` : '';
     const action = lockManageMode
         ? `<span class="phone-row-lock-chip ${viewModel.rowLocked ? 'locked' : ''}" aria-hidden="true">${viewModel.rowLocked ? t("已锁定") : t("锁定")}</span>`
-        : deleteManageMode
-            ? `<span class="phone-row-select-circle ${deleteSelected ? 'is-selected' : ''} ${deletingCurrent ? 'pending' : ''} ${deleteDisabled ? 'disabled' : ''}" aria-hidden="true" title="${viewModel.rowLocked ? t("条目已锁定") : (deleteSelected ? t("取消选择") : t("选择删除"))}">${deleteSelected ? '✓' : ''}</span>`
-            : (showListArrow ? `<span class="phone-nav-list-arrow phone-generic-slot-list-arrow">${t("查看")}</span>` : '');
+        : (deleteManageMode
+            ? `<span class="phone-row-select-circle ${deleteSelected ? 'is-selected' : ''} ${viewModel.rowIndex === deletingRowIndex ? 'pending' : ''} ${deleteDisabled ? 'disabled' : ''}" aria-hidden="true" title="${viewModel.rowLocked ? t("条目已锁定") : (deleteSelected ? t("取消选择") : t("选择删除"))}">${deleteSelected ? '✓' : ''}</span>`
+            : (showListArrow ? `<span class="phone-nav-list-arrow phone-generic-slot-list-arrow">${t("查看")}</span>` : ''));
 
-    return `
-        <button type="button" class="phone-nav-list-item phone-generic-slot-list-item ${viewModel.rowLocked ? 'is-row-locked' : ''} ${deleteSelected ? 'is-delete-selected' : ''}" data-action="${rowAction}" ${manageAttrs} data-row-index="${viewModel.rowIndex}" data-row-key="${escapeHtmlAttr(rowKey)}" data-row-version="${escapeHtmlAttr(viewModel.rowVersion || '')}">
-            <span class="phone-generic-list-item-content">
-                <span class="phone-generic-list-item-head">
-                    ${showListIndex ? `<span class="phone-generic-list-index">#${viewModel.rowIndex + 1}</span>` : ''}
-                    <span class="phone-nav-list-main phone-generic-slot-list-main">${escapeHtml(viewModel.title)}</span>
-                    ${showListStatus ? `
-                        <span class="phone-generic-list-badges">
-                            ${viewModel.rowLocked ? `<span class="phone-generic-status-chip is-warning">${t("已锁定")}</span>` : ''}
-                            ${viewModel.statusText && !viewModel.rowLocked ? `<span class="phone-generic-status-chip is-${escapeHtmlAttr(viewModel.statusTone)}">${escapeHtml(viewModel.statusText)}</span>` : ''}
-                        </span>
-                    ` : ''}
-                </span>
-                ${viewModel.previewText ? `<span class="phone-generic-list-preview">${escapeHtml(viewModel.previewText)}</span>` : ''}
+    return `<button type="button" class="phone-nav-list-item phone-generic-slot-list-item ${viewModel.rowLocked ? 'is-row-locked' : ''} ${deleteSelected ? 'is-delete-selected' : ''}" data-action="${rowAction}" ${manageAttrs} data-row-index="${viewModel.rowIndex}" data-row-key="${escapeHtmlAttr(viewModel.rowKey || `row:${viewModel.rowIndex}`)}" data-row-version="${escapeHtmlAttr(viewModel.rowVersion || '')}">
+        <span class="phone-generic-list-item-content">
+            <span class="phone-generic-list-item-head">
+                ${showListIndex ? `<span class="phone-generic-list-index">#${viewModel.rowIndex + 1}</span>` : ''}
+                <span class="phone-nav-list-main phone-generic-slot-list-main">${escapeHtml(viewModel.title)}</span>
+                ${showListStatus ? `<span class="phone-generic-list-badges">
+                    ${viewModel.rowLocked ? `<span class="phone-generic-status-chip is-warning">${t("已锁定")}</span>` : ''}
+                    ${viewModel.statusText && !viewModel.rowLocked ? `<span class="phone-generic-status-chip is-${escapeHtmlAttr(viewModel.statusTone)}">${escapeHtml(viewModel.statusText)}</span>` : ''}
+                </span>` : ''}
             </span>
-            ${meta || action ? `<span class="phone-nav-list-side phone-generic-slot-list-side">${meta}${action}</span>` : ''}
-        </button>
-    `;
+            ${viewModel.previewText ? `<span class="phone-generic-list-preview">${escapeHtml(viewModel.previewText)}</span>` : ''}
+        </span>
+        ${meta || action ? `<span class="phone-nav-list-side phone-generic-slot-list-side">${meta}${action}</span>` : ''}
+    </button>`;
 }
 
-export function buildGenericListRowsHtml(options = {}) {
-    return (options.filteredRows || []).map(row => buildGenericListRowHtml(row, options)).join('');
-}
+export const buildGenericListRowsHtml = (options = {}) => (options.filteredRows || []).map(row => buildGenericListRowHtml(row, options)).join('');
 
-function canAddListRow({ showAddAction = true, lockManageMode, deleteManageMode, genericStylePayload }) {
-    return showAddAction && !lockManageMode && !deleteManageMode && genericStylePayload?.layoutOptions?.actionBarMode !== 'hidden';
-}
+const canAddListRow = ({ showAddAction = true, lockManageMode, deleteManageMode, genericStylePayload }) => (
+    showAddAction && !lockManageMode && !deleteManageMode && genericStylePayload?.layoutOptions?.actionBarMode !== 'hidden'
+);
 
 function buildGenericEmptyStateHtml(options = {}) {
-    const {
-        totalRowCount = 0,
-        emptyStateTitle = '',
-        emptyStateDesc = '',
-        searchQuery = '',
-        onlyShowReviewUpdates = false,
-        reviewUpdatedRowCount = 0,
-    } = options;
+    const { totalRowCount = 0, emptyStateTitle = '', emptyStateDesc = '', searchQuery = '', onlyShowReviewUpdates = false, reviewUpdatedRowCount = 0 } = options;
     const reviewCount = Math.max(0, Number(reviewUpdatedRowCount || 0));
-    const hasSearchQuery = String(searchQuery || '').trim().length > 0;
     let emptyAction = '';
-    let emptyActionType, emptyActionLabel;
+    let emptyActionType;
+    let emptyActionLabel;
 
     if (totalRowCount === 0 && canAddListRow(options)) {
         emptyAction = 'add-row';
         emptyActionType = 'add';
         emptyActionLabel = t("新增第一条记录");
-    } else if (totalRowCount > 0 && onlyShowReviewUpdates && (!hasSearchQuery || reviewCount <= 0)) {
+    } else if (totalRowCount > 0 && onlyShowReviewUpdates && (!String(searchQuery || '').trim() || reviewCount <= 0)) {
         emptyAction = 'toggle-review-updates-only';
         emptyActionType = 'show-all';
         emptyActionLabel = t("显示全部条目");
     }
 
-    return `
-        <div class="phone-empty-msg phone-generic-empty-state">
-            <div class="phone-generic-empty-title">${escapeHtml(emptyStateTitle)}</div>
-            ${emptyStateDesc ? `<div class="phone-generic-empty-desc">${escapeHtml(emptyStateDesc)}</div>` : ''}
-            ${emptyAction ? `<button type="button" class="phone-generic-empty-action" data-action="${emptyAction}" data-empty-action="${emptyActionType}">${emptyActionLabel}</button>` : ''}
-        </div>
-    `;
+    return `<div class="phone-empty-msg phone-generic-empty-state">
+        <div class="phone-generic-empty-title">${escapeHtml(emptyStateTitle)}</div>
+        ${emptyStateDesc ? `<div class="phone-generic-empty-desc">${escapeHtml(emptyStateDesc)}</div>` : ''}
+        ${emptyAction ? `<button type="button" class="phone-generic-empty-action" data-action="${emptyAction}" data-empty-action="${emptyActionType}">${emptyActionLabel}</button>` : ''}
+    </div>`;
 }
 
 export function buildGenericListContentHtml(options = {}) {
-    if (options.visibleCount > 0) {
-        return `
-            <section class="phone-generic-list-panel">
-                <div class="phone-generic-list-header">
-                    <div class="phone-generic-list-header-main">
-                        <span>${t`条目`}</span>
-                        <span>${t`摘要与状态`}</span>
-                    </div>
-                    <div class="phone-generic-list-header-side">${t`字段 / 操作`}</div>
-                </div>
-                <div class="phone-nav-list phone-generic-slot-list">
-                    ${buildGenericListRowsHtml(options)}
-                </div>
-            </section>
-        `;
-    }
-
-    return buildGenericEmptyStateHtml(options);
+    if (!(options.visibleCount > 0)) return buildGenericEmptyStateHtml(options);
+    return `<section class="phone-generic-list-panel">
+        <div class="phone-generic-list-header">
+            <div class="phone-generic-list-header-main"><span>${t`条目`}</span><span>${t`摘要与状态`}</span></div>
+            <div class="phone-generic-list-header-side">${t`字段 / 操作`}</div>
+        </div>
+        <div class="phone-nav-list phone-generic-slot-list">${buildGenericListRowsHtml(options)}</div>
+    </section>`;
 }
 
 export function buildGenericListBottomBarHtml(options = {}) {
-    if (options.emptyBuiltinTable || !canAddListRow(options)) {
-        return '';
-    }
-
-    return `
-        <button type="button" class="phone-entry-fab phone-list-fab phone-generic-slot-actions" id="phone-list-add-btn" data-action="add-row" aria-label="${t("新增条目")}" title="${t("新增条目")}">
-            <i class="fa-solid fa-plus" aria-hidden="true"></i>
-        </button>
-    `;
+    if (options.emptyBuiltinTable || !canAddListRow(options)) return '';
+    return `<button type="button" class="phone-entry-fab phone-list-fab phone-generic-slot-actions" id="phone-list-add-btn" data-action="add-row" aria-label="${t("新增条目")}" title="${t("新增条目")}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>`;
 }
 
 export function buildGenericListPageHtml(options = {}) {
     const { genericStylePayload, deleteManageMode } = options;
-    return `
-        <div class="phone-app-page phone-generic-root ${genericStylePayload.className} ${deleteManageMode ? 'is-generic-delete-mode' : ''}" data-generic-template-id="${escapeHtmlAttr(genericStylePayload.templateId)}" ${genericStylePayload.dataAttrs} style="${genericStylePayload.styleAttr}">
-            ${genericStylePayload.scopedCss ? `<style class="phone-generic-template-inline-style">${genericStylePayload.scopedCss}</style>` : ''}
-            ${buildGenericListNavHtml(options)}
-            <div class="phone-app-body phone-table-body phone-generic-slot-body">
-                <div class="phone-generic-page-shell">
-                    <div data-generic-list-region="toolbar">
-                        ${buildGenericListToolbarHtml(options)}
-                    </div>
-                    <div data-generic-list-region="content">
-                        ${buildGenericListContentHtml(options)}
-                    </div>
-                </div>
-            </div>
-            <div data-generic-list-region="bottom-bar">
-                ${buildGenericListBottomBarHtml(options)}
+    return `<div class="phone-app-page phone-generic-root ${genericStylePayload.className} ${deleteManageMode ? 'is-generic-delete-mode' : ''}" data-generic-template-id="${escapeHtmlAttr(genericStylePayload.templateId)}" ${genericStylePayload.dataAttrs} style="${genericStylePayload.styleAttr}">
+        ${genericStylePayload.scopedCss ? `<style class="phone-generic-template-inline-style">${genericStylePayload.scopedCss}</style>` : ''}
+        ${buildGenericListNavHtml(options)}
+        <div class="phone-app-body phone-table-body phone-generic-slot-body">
+            <div class="phone-generic-page-shell">
+                <div data-generic-list-region="toolbar">${buildGenericListToolbarHtml(options)}</div>
+                <div data-generic-list-region="content">${buildGenericListContentHtml(options)}</div>
             </div>
         </div>
-    `;
+        <div data-generic-list-region="bottom-bar">${buildGenericListBottomBarHtml(options)}</div>
+    </div>`;
 }

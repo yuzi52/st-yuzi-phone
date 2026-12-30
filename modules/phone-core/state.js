@@ -35,6 +35,7 @@ function createInitialState() {
         routeRenderToken: 0,
         idleApiDebugCancel: null,
         currentViewingSheetKey: null,
+        viewingSheetOwners: [],
         lastDataVersion: null,
         registeredTableUpdateCallback: null,
         registeredTableFillStartCallback: null,

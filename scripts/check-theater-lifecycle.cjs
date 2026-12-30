@@ -83,7 +83,6 @@ assertOrdered(executeBody, [
     'if (!isTheaterInteractionActive(container, options)) return;',
     'state.deleting = true;',
     'requestRenderIfActive(container, options);',
-    'const result = await deleteTheaterEntities(getTableData(), sceneId, selectedKeys);',
     'if (!isTheaterInteractionActive(container, options)) return;',
     'state.deleting = false;',
 ], 'executeConfirmedDelete success/failure lifecycle');
@@ -121,7 +120,75 @@ assert(switchTableBody.includes('if (!isTheaterInteractionActive(container, opti
 assert(switchTableBody.includes('blocked: state.deleteManageMode || state.deleting'), 'Theater 表切换必须在删除管理态和删除中阻断');
 assert(switchTableBody.includes('isActive: () => isTheaterInteractionActive(container, options)'), 'Theater 表切换发布 replace 前必须再次检查 lifecycle');
 
-console.log('[theater-lifecycle-check] 检查通过');
+async function checkDeleteAfterNavigation() {
+    const { FakeElement, installFakeDom } = require('./helpers/qq-ui-fixture.cjs');
+    const { createDeferred } = require('./helpers/deferred.cjs');
+    const { bindTheaterSceneInteractions } = await import('../modules/phone-theater/interactions.js');
+    const document = installFakeDom();
+    global.Element = global.HTMLElement = FakeElement;
+    global.CustomEvent ??= class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+    // 模拟 DOM 不解析 innerHTML，只补上确认框里实际可点的按钮。
+    class DialogElement extends FakeElement {
+        set innerHTML(html) {
+            for (const [, className] of html.matchAll(/<button[^>]* class="([^"]+)"/g)) {
+                const button = new FakeElement('button');
+                button.className = className;
+                this.append(button);
+            }
+        }
+    }
+    document.createElement = tag => new DialogElement(tag);
+    const pending = createDeferred();
+    let reads = 0;
+    let writes = 0;
+    let updates = 0;
+    Object.assign(window, {
+        setTimeout, clearTimeout,
+        dispatchEvent() { updates++; },
+        AutoCardUpdaterAPI: {
+            exportTableAsJson() {
+                reads++;
+                return { sheet_posts: { name: '广场表', content: [['帖子ID'], ['A']] } };
+            },
+            deleteRow() { writes++; return pending.promise; },
+        },
+    });
+    const container = new FakeElement();
+    container._rootConnected = true;
+    const target = new FakeElement('button');
+    target.dataset.action = 'theater-confirm-delete';
+    container.append(target);
+    let active = true;
+    let renders = 0;
+    const state = { deleteManageMode: true, selectedKeys: new Set(['post:0:A']) };
+    bindTheaterSceneInteractions(container, {
+        sceneId: 'square', state, lifecycle: { isActive: () => active }, render() { renders++; },
+    });
+    const confirm = async () => {
+        await container.dispatch('click', { target });
+        return container.querySelector('.phone-confirm-dialog-confirm');
+    };
+    const oldConfirm = await confirm();
+    active = false;
+    await oldConfirm.click();
+    assert(reads === 0 && renders === 0, '已离页的确认框不能提交删除');
+    active = true;
+    await (await confirm()).click();
+    await new Promise(setImmediate);
+    assert(reads === 1 && writes === 1, `确认一次应读取一次最新表并提交一次，实际读取 ${reads} 次，提交 ${writes} 次`);
+    const beforeLeaving = renders;
+    active = false;
+    pending.resolve(true);
+    await new Promise(setImmediate);
+    assert(updates === 1, '离页后已提交的删除仍要通知表更新');
+    assert(renders === beforeLeaving && state.selectedKeys.has('post:0:A') && !container.querySelector('.phone-toast'),
+        '离页后禁止更新旧页面、修改选择或弹出提示');
+}
+
+checkDeleteAfterNavigation().then(() => console.log('[theater-lifecycle-check] 检查通过')).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});
 console.log('- OK | route token 显式传入 theater render');
 console.log('- OK | theater render 组合检查 route token、runtime、container 与 sceneId');
 console.log('- OK | 删除确认入口与 await 后 UI 回写受 lifecycle guard 保护');

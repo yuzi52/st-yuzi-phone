@@ -4,6 +4,7 @@
  * B4 Social Feed (WeChat Moments / LINE VOOM / WhatsApp Status).
  */
 
+import { asText } from '../../utils/value-coercion.js';
 import {
     LINE_PLATFORM_ID,
     normalizeMessagingPlatform,
@@ -26,11 +27,6 @@ const MAX_CHAT_FEED_CONTEXT_CHARS = 700;
 const MAX_REFRESH_PARSED_POSTS = 4;
 const DEFAULT_WORLDBOOK_SOCIAL_POSTS = 30;
 const PLACEHOLDER_EMPTY_RE = /^(?:无|没有|暂无|留空|空|none|null|n\/a|-|—+)$/i;
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function compactLine(value, maxLength = 0) {
     const text = String(value ?? '').replace(/\s+/g, ' ').trim();

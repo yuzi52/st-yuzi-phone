@@ -1,210 +1,114 @@
 import { t } from '../i18n/index.js';
-const CHECK_IN_PATTERN = /CHECK\s*\(\s*([A-Za-z_][\w$]*|"[^"]+"|`[^`]+`|\[[^\]]+\])\s+IN\s*\(/gi;
 
-function toSafeString(value) {
-    return value === undefined || value === null ? '' : String(value);
-}
+const CHECK_IN_PATTERN = /CHECK\s*\(\s*([A-Za-z_][\w$]*|"[^"]+"|`[^`]+`|\[[^\]]+\])\s+IN\s*\(/gi;
+const toSafeString = value => (value === undefined || value === null ? '' : String(value));
+const uniqueNonEmptyStrings = (values = []) => [...new Set(values.map(toSafeString).filter(Boolean))];
 
 function normalizeIdentifier(identifier) {
     const text = toSafeString(identifier).trim();
     if (!text) return '';
-
-    if (text.startsWith('[') && text.endsWith(']')) {
-        return text.slice(1, -1).trim();
+    if (text.startsWith('[') && text.endsWith(']')) return text.slice(1, -1).trim();
+    const quote = text[0];
+    if (text.length >= 2 && (quote === '"' || quote === '`') && text[text.length - 1] === quote) {
+        return text.slice(1, -1).replaceAll(`${quote}${quote}`, quote).trim();
     }
-
-    if (text.length >= 2) {
-        const quote = text[0];
-        const endQuote = text[text.length - 1];
-        if ((quote === '"' && endQuote === '"') || (quote === '`' && endQuote === '`')) {
-            return text.slice(1, -1).replaceAll(`${quote}${quote}`, quote).trim();
-        }
-    }
-
     return text;
 }
 
-function normalizeLookupKey(value) {
-    return normalizeIdentifier(value).replace(/[\s_-]+/g, '').toLowerCase();
-}
+const normalizeLookupKey = value => normalizeIdentifier(value).replace(/[\s_-]+/g, '').toLowerCase();
 
-function uniqueNonEmptyStrings(values = []) {
-    const seen = new Set();
-    const result = [];
-
-    values.forEach((value) => {
-        const text = toSafeString(value);
-        if (!text || seen.has(text)) return;
-        seen.add(text);
-        result.push(text);
-    });
-
-    return result;
+function scanOutsideSqlString(text, startIndex, onChar) {
+    let inString = false;
+    for (let i = startIndex; i < text.length; i += 1) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (inString) {
+            if (ch === "'" && next === "'") i += 1;
+            else if (ch === "'") inString = false;
+            continue;
+        }
+        if (ch === "'") {
+            inString = true;
+            continue;
+        }
+        const hit = onChar(ch, next, i);
+        if (hit !== undefined) return hit;
+    }
+    return -1;
 }
 
 function findClosingParen(text, openParenIndex) {
     let depth = 0;
-    let inString = false;
-
-    for (let index = openParenIndex; index < text.length; index++) {
-        const char = text[index];
-        const nextChar = text[index + 1];
-
-        if (inString) {
-            if (char === "'" && nextChar === "'") {
-                index += 1;
-                continue;
-            }
-            if (char === "'") {
-                inString = false;
-            }
-            continue;
-        }
-
-        if (char === "'") {
-            inString = true;
-            continue;
-        }
-
-        if (char === '(') {
-            depth += 1;
-            continue;
-        }
-
-        if (char === ')') {
-            depth -= 1;
-            if (depth === 0) {
-                return index;
-            }
-        }
-    }
-
-    return -1;
+    return scanOutsideSqlString(text, openParenIndex, (ch, _next, i) => {
+        if (ch === '(') depth += 1;
+        else if (ch === ')' && --depth === 0) return i;
+    });
 }
 
-function findSqlLineCommentIndex(line) {
-    let inString = false;
-
-    for (let index = 0; index < line.length - 1; index++) {
-        const char = line[index];
-        const nextChar = line[index + 1];
-
-        if (inString) {
-            if (char === "'" && nextChar === "'") {
-                index += 1;
-                continue;
-            }
-            if (char === "'") {
-                inString = false;
-            }
-            continue;
-        }
-
-        if (char === "'") {
-            inString = true;
-            continue;
-        }
-
-        if (char === '-' && nextChar === '-') {
-            return index;
-        }
-    }
-
-    return -1;
+function extractLineComment(line) {
+    const commentIndex = scanOutsideSqlString(line, 0, (ch, next, i) => (
+        ch === '-' && next === '-' ? i : undefined
+    ));
+    return commentIndex < 0 ? '' : line.slice(commentIndex + 2).trim();
 }
 
 function getLineInfoAt(text, offset) {
     const safeOffset = Math.max(0, Math.min(Number(offset) || 0, text.length));
     const lineStart = text.lastIndexOf('\n', safeOffset) + 1;
-    const nextLineBreak = text.indexOf('\n', safeOffset);
-    const lineEnd = nextLineBreak >= 0 ? nextLineBreak : text.length;
-    const lineNumber = text.slice(0, lineStart).split(/\r?\n/).length;
-
+    const nextBreak = text.indexOf('\n', safeOffset);
     return {
-        lineNumber,
-        text: text.slice(lineStart, lineEnd).replace(/\r$/, ''),
+        lineNumber: text.slice(0, lineStart).split(/\r?\n/).length,
+        text: text.slice(lineStart, nextBreak >= 0 ? nextBreak : text.length).replace(/\r$/, ''),
     };
-}
-
-function extractLineComment(line) {
-    const commentIndex = findSqlLineCommentIndex(line);
-    if (commentIndex < 0) return '';
-    return line.slice(commentIndex + 2).trim();
 }
 
 function parseSqlValueList(listText) {
     const values = [];
     const text = toSafeString(listText);
-    let index = 0;
-
-    while (index < text.length) {
-        while (index < text.length && /[\s,]/.test(text[index])) {
-            index += 1;
-        }
-        if (index >= text.length) break;
-
-        if (text[index] === "'") {
-            index += 1;
+    let i = 0;
+    while (i < text.length) {
+        while (i < text.length && /[\s,]/.test(text[i])) i += 1;
+        if (i >= text.length) break;
+        if (text[i] === "'") {
+            i += 1;
             let value = '';
             let closed = false;
-
-            while (index < text.length) {
-                const char = text[index];
-                const nextChar = text[index + 1];
-
-                if (char === "'" && nextChar === "'") {
+            while (i < text.length) {
+                if (text[i] === "'" && text[i + 1] === "'") {
                     value += "'";
-                    index += 2;
+                    i += 2;
                     continue;
                 }
-
-                if (char === "'") {
+                if (text[i] === "'") {
                     closed = true;
-                    index += 1;
+                    i += 1;
                     break;
                 }
-
-                value += char;
-                index += 1;
+                value += text[i++];
             }
-
-            if (!closed) {
-                return [];
-            }
-
+            if (!closed) return [];
             values.push(value);
             continue;
         }
-
-        const valueStart = index;
-        while (index < text.length && text[index] !== ',') {
-            index += 1;
-        }
-        const bareValue = text.slice(valueStart, index).trim();
-        if (bareValue) {
-            values.push(bareValue);
-        }
+        const start = i;
+        while (i < text.length && text[i] !== ',') i += 1;
+        const bare = text.slice(start, i).trim();
+        if (bare) values.push(bare);
     }
-
     return uniqueNonEmptyStrings(values);
 }
 
 function parseDdlEnumConstraints(ddl) {
     const text = toSafeString(ddl);
     if (!text.trim()) return [];
-
     const constraints = [];
     CHECK_IN_PATTERN.lastIndex = 0;
-
-    let match = CHECK_IN_PATTERN.exec(text);
-    while (match) {
+    for (let match = CHECK_IN_PATTERN.exec(text); match; match = CHECK_IN_PATTERN.exec(text)) {
         const columnName = normalizeIdentifier(match[1]);
-        const valuesOpenParenIndex = CHECK_IN_PATTERN.lastIndex - 1;
-        const valuesCloseParenIndex = findClosingParen(text, valuesOpenParenIndex);
-
-        if (columnName && valuesCloseParenIndex > valuesOpenParenIndex) {
-            const valuesText = text.slice(valuesOpenParenIndex + 1, valuesCloseParenIndex);
-            const options = parseSqlValueList(valuesText);
+        const openIdx = CHECK_IN_PATTERN.lastIndex - 1;
+        const closeIdx = findClosingParen(text, openIdx);
+        if (columnName && closeIdx > openIdx) {
+            const options = parseSqlValueList(text.slice(openIdx + 1, closeIdx));
             if (options.length > 0) {
                 const lineInfo = getLineInfoAt(text, match.index);
                 constraints.push({
@@ -217,62 +121,34 @@ function parseDdlEnumConstraints(ddl) {
                     ddlLine: lineInfo.text.trim(),
                 });
             }
-            CHECK_IN_PATTERN.lastIndex = valuesCloseParenIndex + 1;
+            CHECK_IN_PATTERN.lastIndex = closeIdx + 1;
         }
-
-        match = CHECK_IN_PATTERN.exec(text);
     }
-
     return constraints;
 }
 
 function resolveConstraintRawIndex(constraint, headers = [], rawHeaders = [], usedIndexes = new Set()) {
-    const exactCandidates = uniqueNonEmptyStrings([
-        constraint.label,
-        constraint.columnName,
-    ].map((value) => toSafeString(value).trim()));
-    const normalizedCandidates = new Set(exactCandidates.map(normalizeLookupKey).filter(Boolean));
-    const maxLength = Math.max(headers.length, rawHeaders.length);
+    const exact = uniqueNonEmptyStrings([constraint.label, constraint.columnName].map(v => toSafeString(v).trim()));
+    const normalized = new Set(exact.map(normalizeLookupKey).filter(Boolean));
+    const maxLen = Math.max(headers.length, rawHeaders.length);
 
-    for (let index = 0; index < maxLength; index++) {
-        if (usedIndexes.has(index)) continue;
-        const header = toSafeString(headers[index]).trim();
-        const rawHeader = toSafeString(rawHeaders[index]).trim();
-        if (exactCandidates.includes(header) || exactCandidates.includes(rawHeader)) {
-            return index;
+    for (const matcher of [
+        i => exact.includes(toSafeString(headers[i]).trim()) || exact.includes(toSafeString(rawHeaders[i]).trim()),
+        i => {
+            const hKey = normalizeLookupKey(headers[i]);
+            const rKey = normalizeLookupKey(rawHeaders[i]);
+            return (hKey && normalized.has(hKey)) || (rKey && normalized.has(rKey));
+        },
+    ]) {
+        for (let i = 0; i < maxLen; i += 1) {
+            if (!usedIndexes.has(i) && matcher(i)) return i;
         }
     }
-
-    for (let index = 0; index < maxLength; index++) {
-        if (usedIndexes.has(index)) continue;
-        const headerKey = normalizeLookupKey(headers[index]);
-        const rawHeaderKey = normalizeLookupKey(rawHeaders[index]);
-        if ((headerKey && normalizedCandidates.has(headerKey)) || (rawHeaderKey && normalizedCandidates.has(rawHeaderKey))) {
-            return index;
-        }
-    }
-
     return -1;
 }
 
-function createEnumFieldMetadata(constraint, rawColIndex, headers = [], rawHeaders = []) {
-    const header = toSafeString(headers[rawColIndex]).trim();
-    const rawHeader = toSafeString(rawHeaders[rawColIndex]).trim();
-    const label = toSafeString(constraint.label || header || rawHeader || constraint.columnName).trim();
-
-    return {
-        type: 'enum',
-        control: 'select',
-        source: constraint.source,
-        rawColIndex,
-        header,
-        rawHeader,
-        columnName: constraint.columnName,
-        label,
-        options: [...constraint.options],
-        lineNumber: constraint.lineNumber,
-        ddlLine: constraint.ddlLine,
-    };
+function getMetadataLookupKeys(meta) {
+    return uniqueNonEmptyStrings([meta.header, meta.rawHeader, meta.label, meta.columnName].map(v => toSafeString(v).trim()));
 }
 
 export function createDdlFieldMetadata(options = {}) {
@@ -284,70 +160,56 @@ export function createDdlFieldMetadata(options = {}) {
     const byHeader = {};
     const usedIndexes = new Set();
 
-    enumConstraints.forEach((constraint) => {
+    for (const constraint of enumConstraints) {
         const rawColIndex = resolveConstraintRawIndex(constraint, headers, rawHeaders, usedIndexes);
-        if (!Number.isInteger(rawColIndex) || rawColIndex < 0) return;
-
-        const fieldMetadata = createEnumFieldMetadata(constraint, rawColIndex, headers, rawHeaders);
-        byRawIndex[String(rawColIndex)] = fieldMetadata;
+        if (!Number.isInteger(rawColIndex) || rawColIndex < 0) continue;
+        const header = toSafeString(headers[rawColIndex]).trim();
+        const rawHeader = toSafeString(rawHeaders[rawColIndex]).trim();
+        const meta = {
+            type: 'enum',
+            control: 'select',
+            source: constraint.source,
+            rawColIndex,
+            header,
+            rawHeader,
+            columnName: constraint.columnName,
+            label: toSafeString(constraint.label || header || rawHeader || constraint.columnName).trim(),
+            options: [...constraint.options],
+            lineNumber: constraint.lineNumber,
+            ddlLine: constraint.ddlLine,
+        };
+        byRawIndex[String(rawColIndex)] = meta;
         usedIndexes.add(rawColIndex);
+        getMetadataLookupKeys(meta).forEach(key => { byHeader[key] = meta; });
+    }
 
-        uniqueNonEmptyStrings([
-            fieldMetadata.header,
-            fieldMetadata.rawHeader,
-            fieldMetadata.label,
-            fieldMetadata.columnName,
-        ].map((value) => toSafeString(value).trim())).forEach((key) => {
-            byHeader[key] = fieldMetadata;
-        });
-    });
-
-    return {
-        hasDdl: ddl.trim().length > 0,
-        enumConstraints,
-        byRawIndex,
-        byHeader,
-    };
+    return { hasDdl: ddl.trim().length > 0, enumConstraints, byRawIndex, byHeader };
 }
 
-// 新增和编辑优先用已有列映射；没有映射时才补读一次当前表。
 export function resolveDdlFieldMetadata({ ddlFieldMetadata, sheetKey, headers, rawHeaders, getTableData, onReadError }) {
     const fields = ddlFieldMetadata?.byRawIndex;
     if (fields && typeof fields === 'object' && Object.keys(fields).length > 0) return ddlFieldMetadata;
-
     const key = toSafeString(sheetKey).trim();
     let rawData;
     if (key && typeof getTableData === 'function') {
-        try {
-            rawData = getTableData();
-        } catch (error) {
-            onReadError?.(error);
-        }
+        try { rawData = getTableData(); }
+        catch (error) { onReadError?.(error); }
     }
     const ddl = String(rawData?.[key]?.sourceData?.ddl || '');
-    if (!ddl.trim() && ddlFieldMetadata) return ddlFieldMetadata;
-    return createDdlFieldMetadata({ ddl, headers, rawHeaders });
+    return !ddl.trim() && ddlFieldMetadata ? ddlFieldMetadata : createDdlFieldMetadata({ ddl, headers, rawHeaders });
 }
 
 export function getDdlFieldMetadataForIndex(ddlFieldMetadata, rawColIndex) {
     const idx = Number(rawColIndex);
     if (!ddlFieldMetadata || !Number.isInteger(idx) || idx < 0) return null;
-
-    const fieldMetadata = ddlFieldMetadata.byRawIndex?.[String(idx)] || null;
-    return fieldMetadata?.type === 'enum' && Array.isArray(fieldMetadata.options)
-        ? fieldMetadata
-        : null;
+    const meta = ddlFieldMetadata.byRawIndex?.[String(idx)] || null;
+    return meta?.type === 'enum' && Array.isArray(meta.options) ? meta : null;
 }
 
 export function validateEnumFieldValue(fieldMetadata, value) {
-    if (!fieldMetadata || fieldMetadata.type !== 'enum' || !Array.isArray(fieldMetadata.options)) {
-        return null;
-    }
-
+    if (!fieldMetadata || fieldMetadata.type !== 'enum' || !Array.isArray(fieldMetadata.options)) return null;
     const rawValue = toSafeString(value);
-    if (rawValue.trim() === '') return null;
-    if (fieldMetadata.options.includes(rawValue)) return null;
-
+    if (rawValue.trim() === '' || fieldMetadata.options.includes(rawValue)) return null;
     const fieldLabel = fieldMetadata.label || fieldMetadata.header || fieldMetadata.rawHeader || fieldMetadata.columnName || t("该字段");
     return {
         field: fieldLabel,
@@ -362,53 +224,23 @@ export function validateEnumFieldValue(fieldMetadata, value) {
 export function findFirstEnumValidationError(options = {}) {
     const ddlFieldMetadata = options.ddlFieldMetadata || options.metadata || null;
     const data = options.data && typeof options.data === 'object' ? options.data : {};
-    const valuesByRawIndex = options.valuesByRawIndex && typeof options.valuesByRawIndex === 'object'
-        ? options.valuesByRawIndex
-        : null;
+    const valuesByRawIndex = options.valuesByRawIndex && typeof options.valuesByRawIndex === 'object' ? options.valuesByRawIndex : null;
     const fieldIndexes = Array.isArray(options.fieldIndexes)
         ? options.fieldIndexes
-        : Object.keys(ddlFieldMetadata?.byRawIndex || {}).map((key) => Number(key));
+        : Object.keys(ddlFieldMetadata?.byRawIndex || {}).map(Number);
 
     for (const rawIndexValue of fieldIndexes) {
         const rawColIndex = Number(rawIndexValue);
         const fieldMetadata = getDdlFieldMetadataForIndex(ddlFieldMetadata, rawColIndex);
         if (!fieldMetadata) continue;
 
-        const keyCandidates = uniqueNonEmptyStrings([
-            fieldMetadata.header,
-            fieldMetadata.rawHeader,
-            fieldMetadata.label,
-            fieldMetadata.columnName,
-        ].map((value) => toSafeString(value).trim()));
-        let valueFound = false;
-        let value = '';
-        let dataKey = '';
+        const matchedKey = getMetadataLookupKeys(fieldMetadata).find(key => Object.prototype.hasOwnProperty.call(data, key));
+        const hasIndexFallback = !matchedKey && valuesByRawIndex && Object.prototype.hasOwnProperty.call(valuesByRawIndex, rawColIndex);
+        if (!matchedKey && !hasIndexFallback) continue;
 
-        for (const key of keyCandidates) {
-            if (Object.prototype.hasOwnProperty.call(data, key)) {
-                value = data[key];
-                dataKey = key;
-                valueFound = true;
-                break;
-            }
-        }
-
-        if (!valueFound && valuesByRawIndex && Object.prototype.hasOwnProperty.call(valuesByRawIndex, rawColIndex)) {
-            value = valuesByRawIndex[rawColIndex];
-            dataKey = String(rawColIndex);
-            valueFound = true;
-        }
-
-        if (!valueFound) continue;
-
+        const value = matchedKey ? data[matchedKey] : valuesByRawIndex[rawColIndex];
         const validationError = validateEnumFieldValue(fieldMetadata, value);
-        if (validationError) {
-            return {
-                ...validationError,
-                dataKey,
-            };
-        }
+        if (validationError) return { ...validationError, dataKey: matchedKey || String(rawColIndex) };
     }
-
     return null;
 }

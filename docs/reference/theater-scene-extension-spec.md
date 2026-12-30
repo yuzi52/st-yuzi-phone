@@ -21,7 +21,9 @@ styles/phone-theater/new-scene.css
 
 ## 2. Scene module 必填契约
 
-每个 scene module 必须导出一个冻结对象，例如：
+每个场景只选一个显示入口。小日历等模板页提供 `renderContent`，内置页提供 `mountBuiltin`，页面和样式分别在 `modules/phone-theater/builtin/` 与 `styles/phone-theater/builtin/`，系统商店样式沿用 `styles/phone-theater/system-shop.css`。主表缺失时由通用壳和 `empty.css` 显示提示。
+
+下面以模板页为例。每个 scene module 都导出冻结对象。
 
 ```js
 export const newScene = Object.freeze({
@@ -72,7 +74,8 @@ export const newScene = Object.freeze({
 | `buildViewModel` | 是 | 从 resolved tables 构建渲染所需 content。 |
 | `collectDeletableKeys` | 是 | 返回当前页面所有可删除实体的 typed delete key。 |
 | `deleteEntities` | 是 | 执行主表删除；如果 scene 确实有附表，再按明确外键做级联。 |
-| `renderContent` | 是 | 返回 scene 内容 HTML。 |
+| `renderContent` | 模板页 | 返回 scene 内容 HTML。 |
+| `mountBuiltin` | 内置页 | 挂载页面并返回离页清理函数。 |
 | `bindInteractions` | 可选 | 场景专属交互，例如直播弹幕暂停。 |
 | `editableTables` | 可选 | 美化页可进入编辑的原始表列表。单表直接跳转，多表由 shell 弹出选择菜单。 |
 

@@ -28,6 +28,13 @@ export function getBodyDialogueScope() {
 }
 
 export const readBodyDialogueConfig = () => normalizeBodyDialogue(getPhoneSettings().bodyDialogue);
+const runtimeDeps = {
+    getQQV2Facade,
+};
+export function __test__setDeps(overrides = {}) {
+    if (!overrides || typeof overrides !== 'object') return;
+    Object.assign(runtimeDeps, overrides);
+}
 const projection = createBodyDialogueProjection();
 const changes = new Set();
 let running = false, generation = 0, timer = null, streaming = false, streamFloor = -1, configVersion = 0;
@@ -141,9 +148,13 @@ function schedule() {
 }
 async function syncProjection({ refreshEditor = false } = {}) {
     const token = generation, version = projectionVersion, card = getBodyDialogueScope().card;
-    await loadModules().catch(error => reportModuleError('library', error));
-    return projection.sync(effectiveConfig(), () => running && token === generation && version === projectionVersion && card === getBodyDialogueScope().card,
-        bodyModulePrompt(moduleEntries), { refreshEditor });
+    const config = effectiveConfig();
+    if (config.enabled) {
+        await loadModules().catch(error => reportModuleError('library', error));
+    }
+    const currentConfig = effectiveConfig();
+    return projection.sync(currentConfig, () => running && token === generation && version === projectionVersion && card === getBodyDialogueScope().card,
+        currentConfig.enabled ? bodyModulePrompt(moduleEntries) : '', { refreshEditor });
 }
 
 function refreshVoiceControls() {
@@ -172,7 +183,23 @@ function applySettings() {
         for (const entry of retained.values()) entry.updateStyle(next, people);
     }
     if (!structural && (keys.includes('reroll') || speechChanged)) refreshVoiceControls();
-    if (next.enabled && next.voice && (!previous.enabled || !previous.voice)) void checkVoiceConfiguration().finally(schedule);
+    if (!previous.enabled && next.enabled) {
+        void bindQQUpdates();
+        if (hasActiveRendering(next)) {
+            observeChat();
+        } else if (!modulesLoaded) {
+            void loadModules().then(() => {
+                if (running && hasActiveRendering()) {
+                    observeChat();
+                    schedule();
+                }
+            }).catch(error => reportModuleError('library', error));
+        }
+    } else if (previous.enabled && !next.enabled) {
+        qqCleanup();
+        qqCleanup = () => {};
+    }
+    if (next.enabled && next.voice && previous.enabled && !previous.voice) void checkVoiceConfiguration().finally(schedule);
     const projectionChanged = previous.enabled !== next.enabled || composeBodyDialoguePrompt(previous) !== composeBodyDialoguePrompt(next)
         || bodyDialogueUsesPersonLanguages(previous) !== bodyDialogueUsesPersonLanguages(next);
     if (projectionChanged) projectionVersion++;
@@ -292,7 +319,7 @@ function checkVoiceConfiguration() {
 async function bindQQUpdates() {
     qqCleanup(); qqCleanup = () => {};
     const token = generation;
-    const unsubscribe = await getQQV2Facade()?.subscribe(event => {
+    const unsubscribe = await runtimeDeps.getQQV2Facade()?.subscribe(event => {
         if (!['voice-settings-changed', 'voice-library-changed'].includes(event?.reason)
             || !effectiveConfig().enabled || !effectiveConfig().voice) return;
         voice?.stop(true);
@@ -300,7 +327,7 @@ async function bindQQUpdates() {
         if (event.reason === 'voice-settings-changed') void checkVoiceConfiguration().finally(schedule);
         refreshVoiceControls();
     });
-    if (!running || token !== generation) unsubscribe?.();
+    if (!running || token !== generation || !effectiveConfig().enabled) unsubscribe?.();
     else { qqCleanup = unsubscribe || (() => {}); void checkVoiceConfiguration().finally(schedule); }
 }
 
@@ -445,9 +472,6 @@ export async function initializeBodyDialogue() {
     if (running) return;
     running = true; const token = ++generation;
     settingsSnapshot = readEffectiveConfig();
-    await loadModules().catch(error => reportModuleError('library', error));
-    if (!running || token !== generation) return;
-    settingsSnapshot = readEffectiveConfig();
     const processor = getBodyDialogueScope().context?.streamingProcessor;
     streaming = Boolean(processor && !processor.isFinished && !processor.isStopped);
     streamFloor = streaming ? (processor.messageId >= 0 ? processor.messageId : getBodyDialogueScope().context.chat.length) : -1;
@@ -477,10 +501,18 @@ export async function initializeBodyDialogue() {
         ...[EventTypes.GENERATION_ENDED, EventTypes.GENERATION_STOPPED].map(type => bind(type, () => { streaming = false; streamFloor = -1; schedule(); })),
         bind(EventTypes.CHAT_CHANGED, () => {
             generation++; streaming = false; streamFloor = -1; loadedCard = null;
-            restoreFloors(); observeChat(); schedule(); publish(); void syncProjection(); void bindQQUpdates();
+            restoreFloors(); publish();
+            if (!effectiveConfig().enabled) return;
+            observeChat(); schedule(); void syncProjection(); void bindQQUpdates();
         }),
-        bind(EventTypes.WORLDINFO_UPDATED, () => { void syncProjection(); }),
-        bind(EventTypes.CHARACTER_PAGE_LOADED, () => { void syncProjection(); }),
+        bind(EventTypes.WORLDINFO_UPDATED, () => {
+            if (!effectiveConfig().enabled) return;
+            void syncProjection();
+        }),
+        bind(EventTypes.CHARACTER_PAGE_LOADED, () => {
+            if (!effectiveConfig().enabled) return;
+            void syncProjection();
+        }),
         bind(EventTypes.CHAT_DELETED, file => {
             const { card } = getBodyDialogueScope();
             if (card) void repository.deleteChat(card, String(file || '').replace(/\.jsonl$/i, '')).catch(console.warn);
@@ -493,7 +525,11 @@ export async function initializeBodyDialogue() {
             loadedCard = null; configVersion++; restoreFloors(); schedule(); publish(); void syncProjection();
         }),
     ]);
-    if (!running) return;
+    if (!running || token !== generation) return;
+    settingsSnapshot = readEffectiveConfig();
+    if (!settingsSnapshot.enabled) return;
+    await loadModules().catch(error => reportModuleError('library', error));
+    if (!running || token !== generation || !effectiveConfig().enabled) return;
     observeChat(); schedule(); void syncProjection(); void bindQQUpdates();
 }
 

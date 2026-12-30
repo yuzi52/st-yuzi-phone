@@ -297,7 +297,8 @@
     pointer-events: none;
 }
 
-.vm-group-collapsed .vm-group-chevron {
+.vm-group-collapsed .vm-group-chevron,
+.vm-object-collapsed > .vm-object-title .vm-object-chevron {
     transform: rotate(-90deg);
 }
 
@@ -308,7 +309,8 @@
     margin-left: var(--yuzi-variable-manager-node-indent, 0px);
 }
 
-.vm-tree-leaf {
+.vm-tree-leaf,
+.vm-object-collapsed {
     gap: 0;
 }
 
@@ -359,19 +361,11 @@
     transition: max-height 0.24s ease, opacity 0.18s ease;
 }
 
-.vm-object-collapsed {
-    gap: 0;
-}
-
 .vm-object-collapsed > .vm-object-children {
     max-height: 0 !important;
     opacity: 0;
     overflow: hidden;
     pointer-events: none;
-}
-
-.vm-object-collapsed > .vm-object-title .vm-object-chevron {
-    transform: rotate(-90deg);
 }
 
 .vm-object-empty {
@@ -601,7 +595,7 @@
     border: 1.8px solid color-mix(in srgb, var(--yuzi-variable-manager-border-strong) 72%, transparent);
     background: var(--yuzi-variable-manager-surface-strong);
     box-sizing: border-box;
-    transition: all 0.16s ease;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
     box-shadow: inset 0 1px 1px color-mix(in srgb, var(--yuzi-variable-manager-text-primary) 4%, transparent);
 }
 

@@ -1,7 +1,4 @@
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
+import { asText } from '../../utils/value-coercion.js';
 
 export function buildCallRingMessages({
     contactName,

@@ -30,7 +30,7 @@ export function createBuiltinTheaterAssets({chatScope, isCurrent, signal, getSet
             }
             const prefix='character-avatar-'; if(!slot.startsWith(prefix)) return '';
             const name=decodeURIComponent(slot.slice(prefix)).normalize('NFKC').trim();
-            contacts ||= Promise.resolve(facade?.query?.conversations?.()).then(result => {
+            contacts ||= Promise.resolve(facade?.query?.conversations?.({ kind: 'private' })).then(result => {
                 const byName = new Map();
                 for (const person of result?.conversations || []) {
                     if (person.kind !== 'private') continue;

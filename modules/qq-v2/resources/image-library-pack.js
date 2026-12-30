@@ -1,3 +1,4 @@
+import { asObject, asText } from '../../utils/value-coercion.js';
 import { requireImageMimeType, requireDataUrl, dataUrlToBlob, blobToDataUrl } from './image-pack-codec.js';
 import { normalizeBubbleStyle, normalizeOutfits, QQ_OUTFIT_SLOTS } from './appearance-contract.js';
 import { normalizeAvatarFrameTransform } from './avatar-frame-transform.js';
@@ -14,15 +15,6 @@ const IMAGE_LIBRARIES = Object.freeze({
 });
 export const QQ_IMAGE_LIBRARY_PACK_FORMAT = 'yuzi-phone-qq-image-library-pack';
 export const QQ_IMAGE_LIBRARY_PACK_SCHEMA_VERSION = 1;
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
 
 function requireStateStore(stateStore) {
     if (!stateStore || typeof stateStore.read !== 'function' || typeof stateStore.transact !== 'function') {

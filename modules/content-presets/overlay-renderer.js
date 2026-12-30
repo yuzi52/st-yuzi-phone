@@ -6,70 +6,40 @@ import { createContentPresetInlineInteractions } from './inline-interactions.js'
 import { getPresetRecord } from './repository.js';
 import { createTableSnapshot } from './snapshot.js';
 
-function text(value) {
-    return String(value ?? '').trim();
-}
+const text = value => String(value ?? '').trim();
+const OVERLAY_CSS_VARS = [
+    ['--yuzi-content-preset-overlay-area-percent', 'areaPercent'],
+    ['--yuzi-content-preset-overlay-duration-ms', 'durationMs'],
+    ['--yuzi-content-preset-overlay-interval-ms', 'intervalMs'],
+    ['--yuzi-content-preset-overlay-max-concurrent', 'maxConcurrent'],
+    ['--yuzi-content-preset-overlay-font-size-px', 'fontSizePx'],
+    ['--yuzi-content-preset-overlay-opacity', 'opacity'],
+    ['--yuzi-content-preset-overlay-border-radius-px', 'borderRadiusPx'],
+    ['--yuzi-content-preset-overlay-column-count', 'columnCount'],
+    ['--yuzi-content-preset-overlay-placement-mode', 'placementMode'],
+];
 
 function stateFor(batch, definition, version) {
     const rawData = batch?.snapshot || {};
-    const sheetKeys = Array.isArray(batch?.targetSheetKeys)
-        ? batch.targetSheetKeys
-        : definition?.targetSheetKeys || [];
+    const sheetKeys = Array.isArray(batch?.targetSheetKeys) ? batch.targetSheetKeys : (definition?.targetSheetKeys || []);
     return Object.freeze({
         version,
         modelId: definition?.modelId || '',
         presetId: definition?.presetId || '',
         displayId: definition?.displayId || '',
         kind: definition?.display?.kind || '',
-        tables: Object.freeze(sheetKeys
-            .map(sheetKey => createTableSnapshot(rawData, sheetKey))
-            .filter(Boolean)),
+        tables: Object.freeze(sheetKeys.map(k => createTableSnapshot(rawData, k)).filter(Boolean)),
         events: Object.freeze([...(batch?.items || [])]),
         settings: Object.freeze({ ...(batch?.modelSettings || {}) }),
     });
 }
 
-function applyOverlaySettings(root, settings = {}) {
-    const variables = {
-        '--yuzi-content-preset-overlay-area-percent': settings.areaPercent,
-        '--yuzi-content-preset-overlay-duration-ms': settings.durationMs,
-        '--yuzi-content-preset-overlay-interval-ms': settings.intervalMs,
-        '--yuzi-content-preset-overlay-max-concurrent': settings.maxConcurrent,
-        '--yuzi-content-preset-overlay-font-size-px': settings.fontSizePx,
-        '--yuzi-content-preset-overlay-opacity': settings.opacity,
-        '--yuzi-content-preset-overlay-border-radius-px': settings.borderRadiusPx,
-        '--yuzi-content-preset-overlay-column-count': settings.columnCount,
-        '--yuzi-content-preset-overlay-placement-mode': settings.placementMode,
-    };
-    for (const [name, value] of Object.entries(variables)) {
-        if (value !== undefined && value !== null) root?.style?.setProperty?.(name, String(value));
-    }
-}
-
 function appendAfter(target, root) {
-    if (typeof target?.after === 'function') {
-        target.after(root);
-        return true;
-    }
-    if (typeof target?.parentNode?.appendChild === 'function') {
-        target.parentNode.appendChild(root);
-        return true;
-    }
+    if (typeof target?.after === 'function') { target.after(root); return true; }
+    if (typeof target?.parentNode?.appendChild === 'function') { target.parentNode.appendChild(root); return true; }
     return false;
 }
 
-function createRoot(documentRef, className) {
-    const root = documentRef?.createElement?.('div');
-    if (!root) throw new Error(t("展示容器不可用"));
-    root.className = className;
-    return root;
-}
-
-/**
- * Renderer for one dynamic content-preset display model. It deliberately
- * delegates HTML/CSS/module lifecycle to display-runtime and only owns the
- * fullscreen/inline placement boundary.
- */
 export function createContentPresetOverlayRenderer(options = {}) {
     const modelId = text(options.modelId);
     const documentRef = options.documentRef || globalThis.document;
@@ -87,7 +57,7 @@ export function createContentPresetOverlayRenderer(options = {}) {
     let activeKind = null;
 
     const release = () => {
-        ++requestVersion;
+        requestVersion += 1;
         activeKind = null;
         const active = current;
         current = null;
@@ -100,9 +70,10 @@ export function createContentPresetOverlayRenderer(options = {}) {
     const play = async (batch, context = {}) => {
         if (disposed || context.signal?.aborted) return { status: 'disposed', emittedCount: 0 };
         const definition = batch?.customDisplay;
-        if (!definition || definition.modelId !== modelId) return { status: 'invalid-display', emittedCount: 0 };
-        const kind = text(definition.display?.kind);
-        if (!['inline', 'popup', 'barrage'].includes(kind)) return { status: 'invalid-display', emittedCount: 0 };
+        const kind = text(definition?.display?.kind);
+        if (!definition || definition.modelId !== modelId || !['inline', 'popup', 'barrage'].includes(kind)) {
+            return { status: 'invalid-display', emittedCount: 0 };
+        }
         if (kind === 'inline' && options.getInlineEpoch && batch?.inlineEpoch !== options.getInlineEpoch()) {
             return { status: 'stale', emittedCount: 0 };
         }
@@ -118,14 +89,16 @@ export function createContentPresetOverlayRenderer(options = {}) {
             const display = record?.displays?.find(value => value.id === definition.displayId);
             if (!display?.activatable || display.kind !== kind) throw new Error(t("自定义展示已失效"));
 
-            const root = createRoot(
-                documentRef,
-                `yuzi-phone-content-preset-display yuzi-phone-content-preset-display-${kind}`,
-            );
-            // Own the pending mount too: a message can invalidate it before mount() resolves.
+            const root = documentRef?.createElement?.('div');
+            if (!root) throw new Error(t("展示容器不可用"));
+            root.className = `yuzi-phone-content-preset-display yuzi-phone-content-preset-display-${kind}`;
             const active = { root, runtime: null, timer: null };
             current = active;
-            applyOverlaySettings(root, batch?.modelSettings);
+
+            for (const [cssVar, prop] of OVERLAY_CSS_VARS) {
+                const value = batch?.modelSettings?.[prop];
+                if (value !== undefined && value !== null) root.style?.setProperty?.(cssVar, String(value));
+            }
             if (kind !== 'inline') root.style?.setProperty?.('pointer-events', 'none', 'important');
 
             if (kind === 'inline') {
@@ -137,37 +110,22 @@ export function createContentPresetOverlayRenderer(options = {}) {
                 layer.appendChild(root);
             }
 
-            const localInteractions = kind === 'inline' ? createInteractions() : null;
-            const imageActions = kind === 'inline'
-                ? imageGenerationHost?.createInlineDisplayActions?.({
-                    display,
-                    presetId: definition.presetId,
-                    displayId: definition.displayId,
-                    modelId: definition.modelId,
+            let inlineInteractions;
+            if (kind === 'inline') {
+                const local = createInteractions();
+                const imageActions = imageGenerationHost?.createInlineDisplayActions?.({
+                    display, presetId: definition.presetId, displayId: definition.displayId, modelId: definition.modelId,
                     isCurrent: () => !isStale() && current === active,
-                }) || {}
-                : {};
-            const inlineInteractions = kind === 'inline'
-                ? {
-                    ...(localInteractions
-                        ? {
-                            expand: (...args) => localInteractions.expand(...args),
-                            tab: (...args) => localInteractions.tab(...args),
-                            appendToComposer: (...args) => localInteractions.appendToComposer(...args),
-                        }
-                        : {}),
+                }) || {};
+                inlineInteractions = {
+                    ...(local ? { expand: (...a) => local.expand(...a), tab: (...a) => local.tab(...a), appendToComposer: (...a) => local.appendToComposer(...a) } : {}),
                     ...imageActions,
-                }
-                : undefined;
+                };
+            }
+
             active.runtime = createRuntime({
-                record,
-                display,
-                root,
-                initialState: stateFor(batch, definition, ++version),
-                signal: context.signal,
-                theme: appearance.theme,
-                font: appearance.font,
-                inlineInteractions,
+                record, display, root, initialState: stateFor(batch, definition, ++version),
+                signal: context.signal, theme: appearance.theme, font: appearance.font, inlineInteractions,
             });
             await active.runtime.mount();
             if (isStale()) {
@@ -176,9 +134,7 @@ export function createContentPresetOverlayRenderer(options = {}) {
             }
             const durationMs = Math.max(0, Number(batch?.modelSettings?.durationMs) || 0);
             if (kind !== 'inline' && durationMs > 0 && typeof setTimeoutFn === 'function') {
-                active.timer = setTimeoutFn(() => {
-                    if (current === active) release();
-                }, durationMs);
+                active.timer = setTimeoutFn(() => { if (current === active) release(); }, durationMs);
             }
             return { status: 'completed', emittedCount: 1 };
         } catch (error) {
@@ -193,9 +149,7 @@ export function createContentPresetOverlayRenderer(options = {}) {
         id: modelId,
         play,
         clear: release,
-        invalidateInline() {
-            if (activeKind === 'inline') release();
-        },
+        invalidateInline() { if (activeKind === 'inline') release(); },
         pause() {},
         resume() {},
         refreshSettings() {},

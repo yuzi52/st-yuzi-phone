@@ -197,8 +197,9 @@ async function main() {
     const { __test__ } = await import('../modules/qq-v2/ui/app.js');
     const app = read('modules/qq-v2/ui/app.js');
     const css = read('styles/phone-base/12-qq-app.css');
-    const mediaViewer = sourceSlice(app, 'const openMessageMediaViewer =', 'const messageNode =');
-    const messageNode = sourceSlice(app, 'const messageNode =', 'const renderMessageStream =');
+    const stream = read('modules/qq-v2/ui/message-stream.js');
+    const mediaViewer = sourceSlice(stream, 'const openMessageMediaViewer =', 'const messageNode =');
+    const messageNode = sourceSlice(stream, 'const messageNode =', 'const renderMessageStream =');
     const clickHandler = sourceSlice(app, 'const handleClick = async', 'const handleEmojiPanelKeyDown =');
 
     await testConcurrentReverseCompletion(__test__);
@@ -241,7 +242,7 @@ async function main() {
         'a pending image must show its narrative copy inside the centered placeholder',
     )
 
-    assert.match(app, /const openMessageMediaViewer =[\s\S]*showDialog\(/u,
+    assert.match(mediaViewer, /const openMessageMediaViewer =[\s\S]*showDialog\(/u,
         'QQ must open image and video messages with its own dialog system');
     const sharedViewer = read('modules/ui-runtime/media-viewer-content.js');
     assert.match(mediaViewer, /createMediaViewerContent\(/u, 'QQ reuses the shared media content renderer');
@@ -288,7 +289,7 @@ async function main() {
         'description-only media must grow to its actual text content');
     assert.ok(cssRuleHas(css, '.yuzi-qq-image-viewer.is-description-only .yuzi-qq-image-viewer-description', 'overflow:\\s*visible'),
         'description-only media must not show an inner scrollbar when its content fits');
-    assert.doesNotMatch(app, /yuzi-qq-image-viewer-close/u,
+    assert.doesNotMatch(app + stream, /yuzi-qq-image-viewer-close/u,
         'the media viewer must not render a dedicated close button');
     assert.doesNotMatch(css, /\.yuzi-qq-image-viewer-close\s*\{/u,
         'the removed close button must not retain CSS');

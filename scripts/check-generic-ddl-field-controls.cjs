@@ -244,7 +244,7 @@ async function main() {
     );
     assertIncludes(
         sources.addRowModal,
-        "modalEventManager.add(input, 'change', syncDraftValue);",
+        "modalRuntime.addEventListener(input, 'change', syncDraftValue);",
         '新增弹窗必须监听 select change 写入 draftData',
     );
     assertIncludes(

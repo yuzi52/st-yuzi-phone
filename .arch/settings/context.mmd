@@ -1,0 +1,74 @@
+flowchart TD
+    subgraph ShellLayer["设置中心壳层与公共控件"]
+        SettingsShell["设置主路由、页面注册表与状态机"]
+        PageRuntime["稳定页面运行时代理与离页清理"]
+        ContextInjection["分组服务装配与页面上下文"]
+        SharedSettingsUI["公共设置行、控件、弹层与滚动保持"]
+        MediaQueue["与通讯应用共用图库加载工具，离页停止排队，页面释放图片地址"]
+    end
+
+    subgraph PagesLayer["设置子页层"]
+        AppearancePage["界面外观与悬浮按钮页"]
+        ImageGenPage["AI 生图与角色映射页"]
+        TtsPresetPages["通讯设置、API 与指令预设、TTS 与日志页"]
+        PresetEditor["API 与指令预设共用加载、保存后回读与离页清理"]
+        WorldbookPage["读取世界书与排除词页"]
+        WorkshopPage["工坊美化预设页"]
+        BypassConfigPages["正文对话气泡、浮层、快捷键与词汇替换页"]
+    end
+
+    subgraph ServiceLayer["配置内核与领域运行时服务"]
+        SettingsCore["配置模型校验、迁移与宿主防抖持久层"]
+        AppearanceRuntime["主题、字体库、图标与资源包服务"]
+        ImageGenRuntime["生图编排、提示词翻译与表图宿主"]
+        WorldbookCatalog["只读目录：角色（默认）、聊天、两者合并、自定义多选"]
+        DomainDelegation["跨域门面与旁路运行时委托"]
+    end
+
+    subgraph StorageLayer["宿主配置与本地资产存储"]
+        HostSettings["宿主扩展配置与共享表排序"]
+        AppearanceAssetDB["外观二进制资产库"]
+        AppearancePackDB["外观美化包仓库"]
+        ImageOwnershipDB["表格生图归属库"]
+        ExternalDomainStores["各委托域独立存储（QQ·工坊·正文气泡）"]
+    end
+
+    SettingsShell -->|"更新时重绑页面事件，离页释放资源"| PageRuntime
+    SettingsShell -->|"装配并校验页面依赖"| ContextInjection
+    SettingsShell -->|"复用公共弹层与滚动保持"| SharedSettingsUI
+
+    ContextInjection -->|"注入外观服务"| AppearancePage
+    ContextInjection -->|"注入生图服务"| ImageGenPage
+    ContextInjection -->|"注入预设门面与日志"| TtsPresetPages
+    ContextInjection -->|"注入世界书目录"| WorldbookPage
+    ContextInjection -->|"注入工坊服务"| WorkshopPage
+    ContextInjection -->|"注入旁路配置服务"| BypassConfigPages
+
+    AppearancePage -->|"主题字体与外观包操作"| AppearanceRuntime
+    ImageGenPage -->|"按需加载目录，保存配置与预览试生成"| ImageGenRuntime
+    WorldbookPage -->|"切聊刷新，自定义选书时才查询全书名列表"| WorldbookCatalog
+    TtsPresetPages --> PresetEditor
+    TtsPresetPages -->|"通讯图片资料"| MediaQueue
+    BypassConfigPages -->|"正文人物和气泡选图"| MediaQueue
+    PresetEditor -->|"只取当前类别的预设"| DomainDelegation
+    TtsPresetPages -->|"通讯与 QQ 共用设置快照和回复预设名称，音色绑定按需取人物资料"| DomainDelegation
+    TtsPresetPages -->|"校准已有头像框只提交素材编号与位置、缩放"| DomainDelegation
+    ImageGenPage -->|"仅读取 API 和生图预设"| DomainDelegation
+    WorkshopPage -->|"委托工坊应用与导入导出"| DomainDelegation
+    BypassConfigPages -->|"委托旁路运行时配置与管理"| DomainDelegation
+
+    AppearanceRuntime -->|"先提交资产事务再发设置"| SettingsCore
+    AppearanceRuntime -->|"读写壁纸图标与本地字体"| AppearanceAssetDB
+    AppearanceRuntime -->|"存取外观资源包"| AppearancePackDB
+    ImageGenRuntime -->|"读写生图配置"| SettingsCore
+    ImageGenRuntime -->|"记录表格生图归属"| ImageOwnershipDB
+    ImageGenRuntime -->|"复用翻译与预设能力"| DomainDelegation
+    WorldbookCatalog -->|"按通讯共用的宿主聊天标识保存非默认来源，沿用按书取消项与全局排除词"| SettingsCore
+    DomainDelegation -->|"同步功能开关配置"| SettingsCore
+    DomainDelegation -->|"读写各域独立资产"| ExternalDomainStores
+
+    SettingsCore -->|"合并防抖与引用持久化"| HostSettings
+    SettingsCore -->|"解析外观资源引用"| AppearanceAssetDB
+
+    click TtsPresetPages href "../qq-v2/context.mmd" "查看 QQ 独立聊天域与共享预设存储"
+    click BypassConfigPages href "../body-dialogue/flow.mmd" "查看正文对话气泡渲染与投影流"

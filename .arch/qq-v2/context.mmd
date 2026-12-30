@@ -1,8 +1,16 @@
 flowchart TD
-    subgraph UILayer["五套消息平台与跨端界面层"]
-        QQShell["QQ 主界面壳"]
-        OtherPlatformShells["微信·LINE·WhatsApp·KakaoTalk 界面壳"]
-        SharedPlatformCore["跨端共享交互内核（消息窗·节拍·通话·动态·租约）"]
+    subgraph UILayer["通讯界面层"]
+        QQShell["QQ 页面导航、生命周期与工坊皮肤"]
+        QQLayers["QQ 对话框、菜单与选项弹层"]
+        MediaQueue["与手机设置共用图库加载工具，每个视图最多同时读四项"]
+        PreviewLeases["界面保留正在显示的图片地址，切页或关闭时回收或按上限缓存"]
+        QQChat["QQ 会话列表、消息流与媒体任务"]
+        Swipe["水平手势、指针捕获与点击抑制"]
+        QQProfiles["QQ 资料、好友与群管理操作、陪聊编辑"]
+        QQSettings["QQ 设置表单与图片资料库"]
+        ContactActions["联系人添加与迁移"]
+        OtherPlatformShells["四端视觉适配与专属页（微信·LINE·WhatsApp·Kakao）"]
+        UnifiedPlatformEngine["跨端统一聊天引擎（共用页面外壳与临时弹层·聊天室·消息流·租约）"]
         RouteMount["路由预备与显隐挂载"]
     end
 
@@ -11,11 +19,14 @@ flowchart TD
     end
 
     subgraph RuntimeLayer["生产运行时与协调层"]
-        ProdRuntime["生产运行时编排"]
+        ProdRuntime["生产运行时编排与纯规则辅助"]
+        RenderLeases["媒体与语音临时地址租约管理"]
         ScopeCoord["作用域会话协调器"]
         ProactiveSvc["主动消息与节拍服务"]
         RequestRouter["AI 请求与双后端路由"]
-        PromptVoice["提示词、语音与共享资源"]
+        PromptVoice["提示词与共享资源"]
+        StoryReply["有效 AI 正文判定"]
+        VoiceRuntime["语音预设、音色库、试听与合成"]
     end
 
     subgraph DomainLayer["领域与协议校验层"]
@@ -23,14 +34,16 @@ flowchart TD
         ActionValidator["AI 动作批次解析与原子校验"]
     end
 
-    subgraph StorageLayer["IndexedDB 分离存储"]
-        StateStore["领域状态与共享资源文档仓"]
+    subgraph StorageLayer["IndexedDB v4 分片存储（旧数据校验与迁移同事务）"]
+        ScopeStore["按作用域分片领域状态仓"]
+        SharedResourceStore["跨聊天共享资源文档仓"]
         MediaStore["媒体二进制独立仓"]
         UxScopeStore["作用域扩展交互与动态状态仓"]
     end
 
     subgraph GatewayLayer["宿主与世界书网关"]
-        HostAdapter["宿主上下文与删聊适配"]
+        HostAdapter["宿主上下文与删聊适配（与读取目录共用聊天标识）"]
+        ReadingCatalog["手机共用的世界书只读目录与匹配"]
         WorldbookProj["世界书单聊群聊与动态投影服务"]
         WorldbookGw["世界书整书读写网关"]
         AIBackends["酒馆代理与数据库 AI 通道"]
@@ -38,31 +51,66 @@ flowchart TD
 
     QQShell -->|"委托挂载"| RouteMount
     OtherPlatformShells -->|"委托挂载"| RouteMount
-    OtherPlatformShells -->|"复用跨端原语"| SharedPlatformCore
-    QQShell -->|"局部复用共享组件"| SharedPlatformCore
+    OtherPlatformShells -->|"复用统一聊天引擎"| UnifiedPlatformEngine
+    QQShell -->|"提供会话窗口和渲染代次，仅可见聊天页标为已读"| QQChat
+    QQChat -->|"会话左滑删除与消息左滑引用"| Swipe
+    QQShell -->|"按页面装配"| QQProfiles
+    QQShell -->|"按页面装配"| QQSettings
+    QQShell -->|"统一清理与焦点恢复"| QQLayers
+    QQProfiles -->|"添加与迁移"| ContactActions
+    ContactActions -->|"选群成员只取 QQ 私聊，迁移按真名跨平台查找私聊"| AppFacade
+    QQProfiles -->|"共用确认与选项"| QQLayers
+    QQSettings -->|"图库随页面挂载，暂停后恢复未读缩略图"| MediaQueue
+    QQProfiles -->|"资料选图按弹层滚动范围预取"| MediaQueue
+    QQSettings -->|"回复设置与手机通讯设置共用 API 和指令预设名称列表"| AppFacade
+    UnifiedPlatformEngine -->|"四端选图"| MediaQueue
+    MediaQueue -->|"按需加载，离页丢弃排队项"| PreviewLeases
+    PreviewLeases -->|"申请与释放媒体和表情地址"| AppFacade
+    UnifiedPlatformEngine --> ContactActions
     RouteMount -->|"核对作用域并订阅"| AppFacade
     QQShell -->|"通过门面读写"| AppFacade
+    QQProfiles -->|"好友与群管理"| AppFacade
     OtherPlatformShells -->|"通过门面读写"| AppFacade
-    SharedPlatformCore -->|"调用会话与媒体接口"| AppFacade
+    UnifiedPlatformEngine -->|"只取本平台会话，按各端规则计算未读"| AppFacade
+    QQChat -->|"助手只取陪聊，消息与联系人只取 QQ 普通会话"| AppFacade
 
-    AppFacade -->|"调度领域操作"| ProdRuntime
+    AppFacade -->|"按当前聊天调度，同轮查询合用设置快照"| ProdRuntime
+    ProdRuntime -->|"管理媒体与语音租约"| RenderLeases
+    ProdRuntime -->|"校准共享头像框只改位置和缩放，保留原图、人物与套装引用"| DomainRepo
     ProdRuntime -->|"管理会话代次"| ScopeCoord
+    ProdRuntime -->|"两类正文事件各取一次当前聊天快照，仅收到消息推进轮数"| HostAdapter
     ProdRuntime -->|"推进主动回复"| ProactiveSvc
     ProdRuntime -->|"发起会话生成"| RequestRouter
-    ProdRuntime -->|"装配上下文与语音"| PromptVoice
-    ProdRuntime -->|"读写作用域数据"| DomainRepo
+    ProdRuntime -->|"装配请求上下文"| PromptVoice
+    ProdRuntime -->|"五端按当前聊天读取，独立于注入目标"| ReadingCatalog
+    ProdRuntime -->|"主动轮数与去重"| StoryReply
+    PromptVoice -->|"最近正文筛选"| StoryReply
+    ProdRuntime -->|"协调语音请求与保存"| VoiceRuntime
+    VoiceRuntime -->|"试听租约"| RenderLeases
+    VoiceRuntime -->|"更新音色绑定"| DomainRepo
+    VoiceRuntime -->|"连接预设与音色"| SharedResourceStore
+    ProdRuntime -->|"通知按编号批量取会话，列表先按平台及陪聊标记筛选，再排序并整理摘要。未指定条件时保留全部"| DomainRepo
+    ProdRuntime -->|"角标只读会话编号、平台与未读数，兼容旧动作结果的未读更新"| DomainRepo
+    ProdRuntime -->|"读取通讯设置不带人物和会话，音色绑定与聊天页共用精简的人物资料"| DomainRepo
+    ProdRuntime -->|"提供当前可见的聊天会话"| ActionValidator
+    ProdRuntime -->|"主动与普通消息提交后通知界面及角标"| AppFacade
     ProdRuntime -->|"同步与清理投影"| WorldbookProj
     ProdRuntime -->|"读取身份与删聊消歧"| HostAdapter
     ProdRuntime -->|"读写扩展交互状态"| UxScopeStore
+    RenderLeases -->|"核对媒体引用"| DomainRepo
 
+    ProactiveSvc -->|"判断是否排队只需设置，生成时共用候选会话历史"| DomainRepo
+    RequestRouter -->|"发送前只取设置判断是否请求，生成时读取完整历史，重试与取消核对待回复数"| DomainRepo
     ProactiveSvc -->|"复用生成链路"| RequestRouter
     RequestRouter -->|"解析与原子校验"| ActionValidator
     RequestRouter -->|"分发请求"| AIBackends
-    ActionValidator -->|"原子提交变更"| DomainRepo
+    ActionValidator -->|"同一事务校验回复边界、保存消息、按入群次序累计未读"| DomainRepo
 
-    DomainRepo -->|"事务写入结构状态"| StateStore
-    DomainRepo -->|"同事务读写与回收媒体"| MediaStore
-    PromptVoice -->|"读写跨聊天共享资源"| StateStore
+    DomainRepo -->|"同代合并冷读，按作用域记录消息到达顺序，仅写变化分片"| ScopeStore
+    DialoguePicker["正文设置选图"] -->|"独立读者每次读取最新共享记录，不加载聊天"| SharedResourceStore
+    DialoguePicker -->|"仅预览和选中时读原图"| MediaStore
+    DomainRepo -->|"同事务批量核对引用与回收媒体"| MediaStore
+    PromptVoice -->|"按类别读取资源，选择预设时只复制编号和名称，编辑时保留完整内容"| SharedResourceStore
 
     ScopeCoord -->|"读取最新宿主作用域"| HostAdapter
     WorldbookProj -->|"读写投影元数据"| DomainRepo
@@ -70,5 +118,6 @@ flowchart TD
     WorldbookGw -->|"按次取最新上下文"| HostAdapter
 
     click ScopeCoord href "./impl/state-scope-session.mmd" "下钻作用域会话生命周期状态机"
+    click ReadingCatalog href "../settings/context.mmd" "查看读取来源与条目设置"
     click WorldbookProj href "./impl/seq-worldbook-sync.mmd" "下钻世界书唯一投影与删聊清理时序"
     click WorldbookGw href "./impl/seq-worldbook-sync.mmd" "查看世界书整书读写与代次校验"

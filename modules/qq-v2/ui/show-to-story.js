@@ -10,6 +10,7 @@
  *   via `formatQQV2MessageSemantic` + `summarizeCallRecordById` from `ux-state-store.js`.
  */
 
+import { asText } from '../../utils/value-coercion.js';
 import { formatQQV2MessageSemantic } from '../domain/message-semantics.js';
 import { parseQQVoiceText } from '../voice/emotion-tags.js';
 import { normalizeMessagingPlatform, resolveMessagingPlatformLabel } from '../platforms.js';
@@ -20,11 +21,6 @@ import { writeToClipboard } from '../../utils/clipboard.js';
 import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
 
 const SELF_ID = '__self__';
-
-function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 function extractHHMM(storyTime) {
     const m = /(\d{2}:\d{2})/.exec(asText(storyTime, 64));

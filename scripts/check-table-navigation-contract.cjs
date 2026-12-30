@@ -142,6 +142,8 @@ async function main() {
     assert.equal(routeTableReadCount, 1);
     await genericRenderer.render({ page: 'generic' });
     const genericRenderCall = rendered.pop();
+    assert.equal(presetCalls[0][1].catalogEntry.presentation, 'generic');
+    assert.equal(presetCalls[0][2].initialNavigationContext, genericRenderCall.args[2].initialNavigationContext);
     assert.equal(genericRenderCall.kind, 'viewer');
     assert.deepEqual(genericRenderCall.args.slice(0, 2), [{ page: 'generic' }, 'generic']);
     assert.equal(genericRenderCall.args[2].forceGenericList, true);
@@ -156,6 +158,8 @@ async function main() {
     assert.equal(routeTableReadCount, 2);
     await theaterRenderer.render({ page: 'theater' });
     const theaterRenderCall = rendered.pop();
+    assert.equal(presetCalls[1][1].catalogEntry.presentation, 'theater');
+    assert.equal(presetCalls[1][2].initialNavigationContext, theaterRenderCall.args[2].initialNavigationContext);
     assert.equal(theaterRenderCall.kind, 'theater');
     assert.deepEqual(theaterRenderCall.args.slice(0, 2), [{ page: 'theater' }, 'square']);
     assert.equal(theaterRenderCall.args[2].renderToken, 13);
@@ -191,6 +195,15 @@ async function main() {
     assert.deepEqual(appGenericRenderCall.args[2].initialNavigationContext.catalog, catalog);
     assert.equal(presetCalls.length, 2);
     assert.equal(routeTableReadCount, 4);
+
+    const unresolvedApp = await __test__loadRouteRenderer('app:missing', 142, {
+        ...routeDeps, resolveTableNavigationTarget: () => null,
+    });
+    await unresolvedApp.render({});
+    const missingCall = rendered.pop();
+    assert.equal(missingCall.args[1], 'missing');
+    assert.equal(Object.hasOwn(missingCall.args[2], 'navigationSheetKey'), false);
+    assert.equal(routeTableReadCount, 5);
 
     const forcedGenericRenderer = await __test__loadRouteRenderer('table-generic:generic', 15, routeDeps);
     assert.equal(forcedGenericRenderer.routeType, 'table-generic');
@@ -361,21 +374,7 @@ async function main() {
         });
     }
 
-    const routeRenderer = fs.readFileSync(path.resolve('modules/phone-core/route-renderer.js'), 'utf8');
     const controls = fs.readFileSync(path.resolve('modules/table-navigation/controls.js'), 'utf8');
-    const tableRouteIndex = routeRenderer.indexOf('route.startsWith(TABLE_ROUTE_PREFIX)');
-    const appRouteIndex = routeRenderer.indexOf("route.startsWith('app:')");
-    assert(tableRouteIndex >= 0 && appRouteIndex > tableRouteIndex);
-    assert.equal((routeRenderer.match(/const initialTableData = getTableData\(\);/g) || []).length, 2);
-    assert(routeRenderer.includes('const navigationContext = buildTableNavigationContext(initialTableData);'));
-    assert(routeRenderer.includes('resolveTableNavigationTarget(initialTableData, sheetKey, { navigationContext })'));
-    assert(routeRenderer.includes("routeType: 'table-theater'")
-        && routeRenderer.includes('renderTheaterScene(page, target.sceneId, {')
-        && routeRenderer.includes('navigationSheetKey: target.sheetKey'));
-    assert(routeRenderer.includes("routeType: 'table-generic-auto'")
-        && routeRenderer.includes("forceGenericList: target.presentation === 'generic'"));
-    assert(routeRenderer.includes('if (!sheetKey) return null;')
-        && routeRenderer.includes('if (!target) return null;'));
     assert(controls.includes("import { replaceCurrentRoute } from '../phone-core/routing.js';")
         && controls.includes('const replaceRoute = options.replaceCurrentRoute || replaceCurrentRoute;')
         && controls.includes('replaceRoute(result.target.route);'));

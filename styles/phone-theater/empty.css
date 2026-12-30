@@ -1,0 +1,140 @@
+/* 主表不可用时，通用壳仍保留各场景的导航与空态配色。正常页面见 builtin/。 */
+.phone-app-page.phone-theater-page[data-theater-scene="square"] {
+    --yuzi-theater-square-jade-deep: #496f66;
+    --yuzi-theater-square-ink: #2f2923;
+    background:
+        radial-gradient(circle at 18% 0%, rgba(111, 145, 135, 0.08), transparent 30%),
+        radial-gradient(circle at 88% 12%, rgba(199, 162, 104, 0.12), transparent 28%),
+        linear-gradient(180deg, #fdfbf6 0%, #f4eee3 100%);
+    box-shadow: inset 0 0 0 1px rgba(246, 244, 238, 0.96);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="square"] .phone-theater-body {
+    background:
+        radial-gradient(circle at 84% 4%, rgba(199, 162, 104, 0.09), transparent 24%),
+        linear-gradient(180deg, rgba(253, 251, 246, 0.98) 0%, rgba(244, 238, 227, 0.96) 100%);
+    color: var(--yuzi-theater-square-ink);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="square"] .phone-theater-nav {
+    background: linear-gradient(180deg, rgba(253, 251, 246, 0.97) 0%, rgba(248, 243, 233, 0.92) 100%);
+    border-bottom: 1px solid rgba(199, 162, 104, 0.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="square"] .phone-theater-nav .phone-nav-title {
+    color: var(--yuzi-theater-square-ink);
+    letter-spacing: 0.08em;
+    font-weight: 700;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="square"] .phone-theater-nav .phone-nav-back {
+    color: var(--yuzi-theater-square-jade-deep);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="forum"] {
+    background: #f5f4ef;
+    box-shadow: inset 0 0 0 1px rgba(245, 244, 239, 0.96);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="forum"] .phone-theater-nav {
+    background: #f5f4ef;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="forum"] .phone-theater-body {
+    background: #f5f4ef;
+    color: #1d1d1f;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="forum"] .phone-theater-nav .phone-nav-title,
+.phone-app-page.phone-theater-page[data-theater-scene="forum"] .phone-theater-nav .phone-nav-back {
+    color: #1d1d1f;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="live"] {
+    --yuzi-theater-live-text: #3f2d26;
+    --yuzi-theater-live-muted: rgba(63, 45, 38, 0.58);
+    background:
+        radial-gradient(circle at 18% 10%, rgba(244, 218, 224, 0.58) 0, rgba(244, 218, 224, 0) 34%),
+        radial-gradient(circle at 86% 22%, rgba(218, 224, 242, 0.48) 0, rgba(218, 224, 242, 0) 32%),
+        linear-gradient(180deg, #f5f4ef 0%, #f6f0ee 52%, #f3efe7 100%);
+    color: var(--yuzi-theater-live-text);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="live"] .phone-theater-body {
+    position: relative;
+    background:
+        radial-gradient(circle at 86% 34%, rgba(211, 198, 235, 0.18) 0, rgba(211, 198, 235, 0) 28%),
+        radial-gradient(circle at 12% 74%, rgba(235, 205, 213, 0.24) 0, rgba(235, 205, 213, 0) 36%),
+        linear-gradient(180deg, rgba(245, 244, 239, 0.98) 0%, rgba(244, 239, 232, 0.96) 100%);
+    color: var(--yuzi-theater-live-text);
+    overflow-x: hidden;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="live"] .phone-theater-body::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        radial-gradient(circle, rgba(255, 255, 255, 0.42) 0 1px, transparent 1.8px),
+        radial-gradient(circle, rgba(201, 155, 82, 0.18) 0 1px, transparent 1.6px);
+    background-size: 96px 96px, 128px 128px;
+    background-position: 18px 32px, 74px 6px;
+    opacity: 0.55;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="live"] .phone-theater-nav {
+    position: relative;
+    z-index: 2;
+    background: #f5f4ef;
+    border-bottom: 1px solid rgba(201, 155, 82, 0.16);
+    color: var(--yuzi-theater-live-text);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 8px 24px rgba(178, 136, 144, 0.08);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="live"] .phone-theater-nav .phone-nav-back,
+.phone-app-page.phone-theater-page[data-theater-scene="live"] .phone-theater-nav .phone-nav-title {
+    color: var(--yuzi-theater-live-text);
+}
+
+.phone-theater-page[data-theater-scene="live"] .phone-theater-empty {
+    position: relative;
+    z-index: 1;
+    color: var(--yuzi-theater-live-muted);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="diary"] {
+    --yuzi-theater-diary-ink: #5d412a;
+    color: var(--yuzi-theater-diary-ink);
+    background:
+        radial-gradient(circle at 18% 8%, rgba(255, 255, 255, 0.72), transparent 26%),
+        radial-gradient(circle at 82% 18%, rgba(222, 171, 103, 0.18), transparent 30%),
+        linear-gradient(180deg, #fff8e9 0%, #f3dfbd 100%);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="diary"] .phone-theater-nav {
+    color: var(--yuzi-theater-diary-ink);
+    background: linear-gradient(180deg, rgba(255, 250, 238, 0.96), rgba(248, 233, 204, 0.9));
+    border-bottom: 1px solid rgba(162, 109, 56, 0.14);
+    box-shadow: none;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="diary"] .phone-theater-nav .phone-nav-title {
+    color: #624126;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-shadow: none;
+}
+
+.phone-app-page.phone-theater-page[data-theater-scene="diary"] .phone-theater-nav .phone-nav-back {
+    color: #624126;
+    text-shadow: none;
+}

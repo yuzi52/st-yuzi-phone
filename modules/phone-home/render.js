@@ -1,28 +1,11 @@
 import { t } from '../i18n/index.js';
-// modules/phone-home/render.js
-/**
- * 玉子的手机 - 主屏渲染入口
- *
- * 这是 [`route-renderer.js`](modules/phone-core/route-renderer.js:25) 在路由进入 'home' 时
- * 通过动态 import 的入口。
- *
- * 渲染流程：
- *   1. 读取 phoneSettings + tableData 算出尺寸/布局/badge
- *   2. ensureHomeShell(container)：复用既有 shell DOM 或重建（路线图阶段三 step_13 类似的 in-place patch 思路）
- *   3. ensureHomeInteractionRuntime(container)：拿到 runtime（销毁时自动清理）
- *   4. 通过 view-model.js 计算 apps + dockApps
- *   5. patchHomeGrid / patchHomeDock：用 replaceChildren + DOM 创建（不是 innerHTML 字符串拼接）做 grid / dock 局部刷新
- *   6. bindHomeGridInteractions / bindHomeDockInteractions：把 grid/dock 的点击委托接到 runtime
- *
- * 注意：ensureHomeShell 必须保留"复用既有节点"路径，这是首屏不闪烁的关键。
- */
-
 import {
     getTableData,
-    getSheetKeys,
     openVisualizerWithStatus,
     openDatabaseUiWithStatus,
 } from '../phone-core/data-api.js';
+import { subscribeTableUpdate } from '../phone-core/callbacks.js';
+import { getPhoneCoreState } from '../phone-core/state.js';
 import { getCurrentRoute, navigateTo } from '../phone-core/routing.js';
 import { defaultSettings, getPhoneSettings } from '../settings.js';
 import { escapeHtmlAttr } from '../utils/dom-escape.js';
@@ -38,12 +21,51 @@ import { buildHomeShellStyleText, buildHomeShellHtml, buildHomeAppItemHtml, buil
 import { ensureHomeInteractionRuntime } from './runtime.js';
 import { resolveStatusBarData } from './status-bar-data.js';
 import { getQQV2Facade } from '../qq-v2/runtime/default-runtime.js';
-import { KAKAOTALK_APP, LINE_APP, QQ_APP, WECHAT_APP, WHATSAPP_APP } from '../qq-v2/app-definition.js';
+import { MESSAGING_APPS } from '../qq-v2/app-definition.js';
 import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 
 const HOME_TABLE_READY_RETRY_DELAY_MS = 500;
 const HOME_TABLE_READY_RETRY_MAX = 6;
 const HOME_TABLE_READY_RETRY_KEY = '__yuziHomeTableReadyRetry';
+const platformByAppId = new Map(MESSAGING_APPS.map(app => [app.id, app.platform]));
+const renderedHtml = new WeakMap();
+const subscribedHomes = new WeakSet();
+
+function patchHomeTables(shell, data, settings, unread, navigationContext) {
+    const model = buildHomeScreenViewModel(data, settings, {
+        unreadByPlatform: unread?.getByPlatform(), navigationContext,
+    });
+    patchHomeGrid(shell.grid, model.apps);
+    patchStatusBar(shell.statusBar, resolveStatusBarData(data), shell.root);
+    return model;
+}
+
+function watchHomeTables(container, runtime, shell, unread) {
+    if (subscribedHomes.has(runtime)) return;
+    let scheduled = false;
+    const visible = () => getPhoneCoreState().isPhoneActive && getCurrentRoute() === 'home' && container.isConnected;
+    const stop = subscribeTableUpdate(() => {
+        if (scheduled || !visible()) return;
+        scheduled = true;
+        runtime.requestAnimationFrame(() => {
+            scheduled = false;
+            if (!visible()) return;
+            const data = getTableData();
+            if (!data) return;
+            patchHomeTables(shell, data, getPhoneSettings(), unread, buildTableNavigationContext(data));
+        });
+    });
+    if (stop) {
+        subscribedHomes.add(runtime);
+        runtime.registerCleanup(stop);
+    }
+}
+
+function patchHtml(element, html) {
+    if (renderedHtml.get(element) === html) return;
+    element.innerHTML = html;
+    renderedHtml.set(element, html);
+}
 
 function resolveHomeAppLabelColorTokens(mode) {
     if (mode === 'black') {
@@ -78,7 +100,8 @@ export function ensureHomeShell(container, homeShellStyle) {
     const currentStatusBar = container.querySelector('[data-shell-region="home-status-bar"]');
 
     if (currentRoot instanceof HTMLElement && currentGrid instanceof HTMLElement && currentDock instanceof HTMLElement) {
-        currentRoot.setAttribute('style', String(homeShellStyle || ''));
+        const style = String(homeShellStyle || '');
+        if (currentRoot.getAttribute('style') !== style) currentRoot.setAttribute('style', style);
         return {
             root: currentRoot,
             grid: currentGrid,
@@ -106,30 +129,24 @@ export function ensureHomeShell(container, homeShellStyle) {
  */
 export function patchHomeGrid(grid, apps = []) {
     if (!(grid instanceof HTMLElement)) return;
-
-    grid.replaceChildren();
-
-    apps.forEach((item) => {
-        const app = document.createElement('div');
-        app.className = 'phone-app-item';
-        app.dataset.sheetKey = item.key;
+    const previous = [...grid.children];
+    const byKey = new Map(previous.map(node => [node.dataset.sheetKey, node]));
+    const next = apps.map(item => {
+        let app = byKey.get(item.key);
+        if (!app) {
+            app = document.createElement('div');
+            app.className = 'phone-app-item';
+            app.dataset.sheetKey = item.key;
+        }
         if (item.route) {
-            app.dataset.route = item.route;
-        }
-        app.style.animationDelay = item.animationDelay;
-        app.innerHTML = buildHomeAppItemHtml(item.iconHtml, item.name);
-
-        if (item.badgeText) {
-            const badge = document.createElement('div');
-            badge.className = 'phone-table-count-badge';
-            badge.textContent = item.badgeText;
-            badge.setAttribute('aria-label', t`总条目数 ${item.totalCount}`);
-            const iconWrap = app.querySelector('.phone-app-icon');
-            if (iconWrap) iconWrap.appendChild(badge);
-        }
-
-        grid.appendChild(app);
+            if (app.dataset.route !== item.route) app.dataset.route = item.route;
+        } else if (app.hasAttribute('data-route')) delete app.dataset.route;
+        if (app.style.animationDelay !== item.animationDelay) app.style.animationDelay = item.animationDelay;
+        patchHtml(app, buildHomeAppItemHtml(item.iconHtml, item.name));
+        patchHomeBadge(app, item.badgeText, item.totalCount, platformByAppId.has(item.key));
+        return app;
     });
+    if (next.length !== previous.length || next.some((node, index) => node !== previous[index])) grid.replaceChildren(...next);
 }
 
 /**
@@ -140,36 +157,17 @@ export function patchHomeGrid(grid, apps = []) {
 export function patchHomeDock(dock, dockApps = []) {
     if (!(dock instanceof HTMLElement)) return;
 
-    const material = document.createElement('div');
-    material.className = 'phone-dock-material';
-    dock.replaceChildren();
-    dock.appendChild(material);
-
-    dockApps.forEach((app) => {
-        const el = document.createElement('div');
-        el.className = `phone-dock-item phone-dock-item-${app.safeAppIdClass}`;
-        el.innerHTML = buildDockItemHtml(app.iconHtml, app.name);
-        el.dataset.dockAppId = app.id;
-        el.setAttribute('aria-label', String(app.name || ''));
-        material.appendChild(el);
-    });
+    const items = dockApps.map(app => `<div class="phone-dock-item phone-dock-item-${escapeHtmlAttr(app.safeAppIdClass)}" data-dock-app-id="${escapeHtmlAttr(app.id)}" aria-label="${escapeHtmlAttr(app.name || '')}">${buildDockItemHtml(app.iconHtml, app.name)}</div>`);
+    patchHtml(dock, `<div class="phone-dock-material">${items.join('')}</div>`);
 }
 
-function patchHomeAppUnreadBadge(grid, appKey, unreadTotal = 0) {
-    if (!(grid instanceof HTMLElement)) return false;
-    const targetApp = Array.from(grid.querySelectorAll('.phone-app-item'))
-        .find(item => item instanceof HTMLElement && item.dataset.sheetKey === appKey);
-    if (!(targetApp instanceof HTMLElement)) return false;
-
-    const iconWrap = targetApp.querySelector('.phone-app-icon');
-    if (!(iconWrap instanceof HTMLElement)) return false;
-
-    const normalizedTotal = normalizeQQHomeUnreadTotal(unreadTotal);
-    const badgeText = formatQQHomeUnreadBadge(normalizedTotal);
+function patchHomeBadge(app, badgeText, total, unread) {
+    const iconWrap = app.querySelector('.phone-app-icon');
+    if (!iconWrap) return;
     let badge = iconWrap.querySelector('.phone-table-count-badge');
     if (!badgeText) {
         badge?.remove();
-        return true;
+        return;
     }
 
     if (!(badge instanceof HTMLElement)) {
@@ -177,29 +175,19 @@ function patchHomeAppUnreadBadge(grid, appKey, unreadTotal = 0) {
         badge.className = 'phone-table-count-badge';
         iconWrap.appendChild(badge);
     }
-    badge.textContent = badgeText;
-    badge.setAttribute('aria-label', t`未读消息 ${normalizedTotal}`);
-    return true;
+    if (badge.textContent !== badgeText) badge.textContent = badgeText;
+    const label = unread ? t`未读消息 ${total}` : t`总条目数 ${total}`;
+    if (badge.getAttribute('aria-label') !== label) badge.setAttribute('aria-label', label);
 }
 
-export function patchQQHomeUnreadBadge(grid, unreadTotal = 0) {
-    return patchHomeAppUnreadBadge(grid, QQ_APP.id, unreadTotal);
-}
-
-export function patchWeChatHomeUnreadBadge(grid, unreadTotal = 0) {
-    return patchHomeAppUnreadBadge(grid, WECHAT_APP.id, unreadTotal);
-}
-
-export function patchLineHomeUnreadBadge(grid, unreadTotal = 0) {
-    return patchHomeAppUnreadBadge(grid, LINE_APP.id, unreadTotal);
-}
-
-export function patchWhatsAppHomeUnreadBadge(grid, unreadTotal = 0) {
-    return patchHomeAppUnreadBadge(grid, WHATSAPP_APP.id, unreadTotal);
-}
-
-export function patchKakaoTalkHomeUnreadBadge(grid, unreadTotal = 0) {
-    return patchHomeAppUnreadBadge(grid, KAKAOTALK_APP.id, unreadTotal);
+function patchHomeUnread(grid, counts) {
+    if (!(grid instanceof HTMLElement)) return;
+    for (const app of grid.children) {
+        const platform = platformByAppId.get(app.dataset.sheetKey);
+        if (!platform) continue;
+        const total = normalizeQQHomeUnreadTotal(counts?.[platform]);
+        patchHomeBadge(app, formatQQHomeUnreadBadge(total), total, true);
+    }
 }
 
 function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
@@ -239,9 +227,10 @@ function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
 
         remainingAttempts -= 1;
         const rawData = getTableData();
-        if (getSheetKeys(rawData).length > 0) {
+        const readyContext = rawData && buildTableNavigationContext(rawData);
+        if (readyContext?.catalog.length) {
             stop();
-            renderHomeScreen(container, rawData);
+            renderHomeScreen(container, rawData, readyContext);
             return;
         }
 
@@ -258,7 +247,7 @@ function scheduleHomeTableReadyRetry(container, runtime, navigationContext) {
  * @param {HTMLElement} container
  * @param {object} [initialTableData] 重试时刚读到的表格数据，仅用于本次渲染。
  */
-export function renderHomeScreen(container, initialTableData) {
+export function renderHomeScreen(container, initialTableData, initialNavigation) {
     if (!(container instanceof HTMLElement)) return;
 
     const rawData = initialTableData ?? getTableData();
@@ -297,29 +286,13 @@ export function renderHomeScreen(container, initialTableData) {
         container,
         facade: getQQV2Facade(),
         runtime: interactionRuntime,
-        onChange: (qqUnreadTotal, counts) => {
-            if (interactionRuntime.isDisposed()) return;
-            patchQQHomeUnreadBadge(grid, qqUnreadTotal);
-            patchWeChatHomeUnreadBadge(grid, counts?.wechat || 0);
-            patchLineHomeUnreadBadge(grid, counts?.line || 0);
-            patchWhatsAppHomeUnreadBadge(grid, counts?.whatsapp || 0);
-            patchKakaoTalkHomeUnreadBadge(grid, counts?.kakaotalk || 0);
+        onChange: (_qqUnreadTotal, counts) => {
+            if (!interactionRuntime.isDisposed()) patchHomeUnread(grid, counts);
         },
     });
-    const navigationContext = rawData ? buildTableNavigationContext(rawData) : null;
-    const viewModel = buildHomeScreenViewModel(rawData, phoneSettings, {
-        qqUnreadTotal: unreadProjection?.getTotal() || 0,
-        wechatUnreadTotal: unreadProjection?.getPlatformTotal?.('wechat') || 0,
-        lineUnreadTotal: unreadProjection?.getPlatformTotal?.('line') || 0,
-        whatsappUnreadTotal: unreadProjection?.getPlatformTotal?.('whatsapp') || 0,
-        kakaotalkUnreadTotal: unreadProjection?.getPlatformTotal?.('kakaotalk') || 0,
-        navigationContext,
-    });
-    patchHomeGrid(grid, viewModel.apps);
+    const navigationContext = initialNavigation ?? (rawData ? buildTableNavigationContext(rawData) : null);
+    const viewModel = patchHomeTables(shell, rawData, phoneSettings, unreadProjection, navigationContext);
     bindHomeGridInteractions(grid, { navigateTo, runtime: interactionRuntime });
-
-    const statusBarData = resolveStatusBarData(rawData);
-    patchStatusBar(shell.statusBar, statusBarData, shell.root);
 
     patchHomeDock(dock, viewModel.dockApps);
     bindHomeDockInteractions(dock, viewModel.dockApps, container, {
@@ -328,6 +301,7 @@ export function renderHomeScreen(container, initialTableData) {
         openDatabaseUiWithStatus,
         runtime: interactionRuntime,
     });
+    watchHomeTables(container, interactionRuntime, shell, unreadProjection);
     scheduleHomeTableReadyRetry(container, interactionRuntime, navigationContext);
 }
 
@@ -345,12 +319,12 @@ export function patchStatusBar(statusBarEl, data, rootEl) {
 
     if (!hasData) {
         statusBarEl.style.display = 'none';
-        statusBarEl.innerHTML = '';
+        patchHtml(statusBarEl, '');
         if (rootEl instanceof HTMLElement) rootEl.classList.remove('has-status-bar');
         return;
     }
 
     if (rootEl instanceof HTMLElement) rootEl.classList.add('has-status-bar');
     statusBarEl.style.display = '';
-    statusBarEl.innerHTML = buildStatusBarHtml(data);
+    patchHtml(statusBarEl, buildStatusBarHtml(data));
 }

@@ -1,56 +1,39 @@
+import { asText } from '../ui/page-helpers.js';
+
 export const AI_INSTRUCTION_PROMPT_ROLES = Object.freeze(['system', 'user', 'assistant']);
 
-function asText(value) {
-    return String(value || '').trim();
-}
+export const normalizeAiInstructionMessages = messages => (Array.isArray(messages) ? messages : []).map(message => ({
+    id: asText(message?.id),
+    name: asText(message?.name) || '未命名消息块',
+    role: AI_INSTRUCTION_PROMPT_ROLES.includes(message?.role) ? message.role : 'system',
+    content: String(message?.content || ''),
+}));
 
-export function normalizeAiInstructionMessages(messages) {
-    return (Array.isArray(messages) ? messages : []).map(message => ({
-        id: asText(message?.id),
-        name: asText(message?.name) || '未命名消息块',
-        role: AI_INSTRUCTION_PROMPT_ROLES.includes(message?.role) ? message.role : 'system',
-        content: String(message?.content || ''),
-    }));
-}
+export const createAiInstructionDraft = (preset = {}) => ({
+    presetId: asText(preset.presetId),
+    name: asText(preset.name),
+    isBuiltIn: preset.isBuiltIn === true,
+    messages: normalizeAiInstructionMessages(preset.messages),
+});
 
-export function createAiInstructionDraft(preset = {}) {
-    return {
-        presetId: asText(preset.presetId),
-        name: asText(preset.name),
-        isBuiltIn: preset.isBuiltIn === true,
-        messages: normalizeAiInstructionMessages(preset.messages),
-    };
-}
+export const createNewAiInstructionDraft = () => createAiInstructionDraft({
+    name: '新建 AI 指令预设',
+    messages: [{ id: '', name: '新消息块', role: 'system', content: '' }],
+});
 
-export function createNewAiInstructionDraft() {
-    return createAiInstructionDraft({
-        name: '新建 AI 指令预设',
-        messages: [{ id: '', name: '新消息块', role: 'system', content: '' }],
-    });
-}
-
-function isMisreadControlMessage(message) {
-    return message.name === '未命名消息块'
-        && message.role === 'system'
-        && message.content === '';
-}
+const isMisreadControlMessage = m => m.name === '未命名消息块' && m.role === 'system' && m.content === '';
 
 export function findMisreadControlMessages(messages) {
     const normalized = normalizeAiInstructionMessages(messages);
     const indexes = [];
-    let runStart = -1;
-    normalized.forEach((message, index) => {
-        if (isMisreadControlMessage(message)) {
-            if (runStart === -1) runStart = index;
-            return;
+    for (let i = 0; i < normalized.length;) {
+        if (!isMisreadControlMessage(normalized[i])) { i += 1; continue; }
+        let end = i;
+        while (end < normalized.length && isMisreadControlMessage(normalized[end])) end += 1;
+        if (end - i >= 3) {
+            for (let k = i; k < end; k += 1) indexes.push(k);
         }
-        if (runStart !== -1 && index - runStart >= 3) {
-            for (let runIndex = runStart; runIndex < index; runIndex += 1) indexes.push(runIndex);
-        }
-        runStart = -1;
-    });
-    if (runStart !== -1 && normalized.length - runStart >= 3) {
-        for (let runIndex = runStart; runIndex < normalized.length; runIndex += 1) indexes.push(runIndex);
+        i = end;
     }
     return { messages: normalized, indexes };
 }

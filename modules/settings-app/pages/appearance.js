@@ -7,86 +7,50 @@ import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
 import { defaultSettings } from '../../settings.js';
 import { MESSAGING_APPS } from '../../qq-v2/app-definition.js';
 import { VARIABLE_MANAGER_APP } from '../../variable-manager/index.js';
-import {
-    TABLE_UPDATE_REVIEW_APP_ID,
-    TABLE_UPDATE_REVIEW_APP_NAME,
-} from '../../table-update-review/constants.js';
+import { TABLE_UPDATE_REVIEW_APP_ID, TABLE_UPDATE_REVIEW_APP_NAME } from '../../table-update-review/constants.js';
+import { CHEVRON_HTML, iosEmptyRow, iosGroup } from '../ui/ios-builders.js';
+import { asArray, asText, bindHiddenFilePicker, createCleanupBag, createSimplePageFactory, formatBytes } from '../ui/page-helpers.js';
 
 const FALLBACK_SYSTEM_APP_SLOTS = Object.freeze([
     Object.freeze({ key: TABLE_UPDATE_REVIEW_APP_ID, name: TABLE_UPDATE_REVIEW_APP_NAME, type: 'system' }),
     Object.freeze({ key: VARIABLE_MANAGER_APP.id, name: VARIABLE_MANAGER_APP.name, type: 'system' }),
-    ...MESSAGING_APPS.map((app) => Object.freeze({ key: app.id, name: app.name, type: 'system' })),
+    ...MESSAGING_APPS.map(app => Object.freeze({ key: app.id, name: app.name, type: 'system' })),
 ]);
 
 function ensureAppearanceSystemIconSlots(rawSlots) {
-    const slots = Array.isArray(rawSlots) ? rawSlots : [];
-    const existingKeys = new Set(slots.map((item) => String(item?.key || '').trim()).filter(Boolean));
-    const missingSystemSlots = FALLBACK_SYSTEM_APP_SLOTS.filter((slot) => !existingKeys.has(slot.key));
-    if (!missingSystemSlots.length) return slots;
-    return [...missingSystemSlots, ...slots];
+    const slots = asArray(rawSlots);
+    const existingKeys = new Set(slots.map(item => asText(item?.key)).filter(Boolean));
+    const missing = FALLBACK_SYSTEM_APP_SLOTS.filter(slot => !existingKeys.has(slot.key));
+    return missing.length ? [...missing, ...slots] : slots;
 }
 
 // Kept at module scope so a full appearance-page rerender can prefill the repository UI before IndexedDB finishes listing packs.
 // Repository structure changes must invalidate it before refreshRepositoryList() to avoid briefly showing removed or missing packs.
 let cachedRepositoryListResult = null;
 
-function createRuntimeBinder(runtime) {
-    return runtime?.addEventListener
-        ? runtime.addEventListener.bind(runtime)
-        : (target, type, listener, options) => {
-            if (!target || typeof target.addEventListener !== 'function') return () => {};
-            target.addEventListener(type, listener, options);
-            return () => target.removeEventListener(type, listener, options);
-        };
-}
-
-function formatRepositoryBytes(bytes) {
-    const size = Math.max(0, Number(bytes) || 0);
-    if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`;
-    if (size >= 1024) return `${Math.round(size / 1024)} KB`;
-    return `${size} B`;
-}
-
-function formatRepositoryTime(timestamp) {
-    const value = Number(timestamp) || 0;
+const formatRepositoryTime = (ts) => {
+    const value = Number(ts) || 0;
     if (!value) return t("未知时间");
-    try {
-        return formatPhoneDateTime(value);
-    } catch (_) {
-        return t("未知时间");
-    }
-}
-
-function normalizeRepositoryPackId(pack) {
-    return String(pack?.id || '').trim();
-}
-
-function findRepositoryPackById(packs, packId) {
-    const normalizedPackId = String(packId || '').trim();
-    if (!normalizedPackId) return null;
-    return packs.find(pack => normalizeRepositoryPackId(pack) === normalizedPackId) || null;
-}
-
-function getRepositoryPackMetaText(pack) {
-    return t`${Number(pack?.wallpaperCount) || 0} 张背景 · ${Number(pack?.iconCount) || 0} 个图标 · ${formatRepositoryBytes(pack?.totalBytes)}`;
-}
+    try { return formatPhoneDateTime(value); } catch { return t("未知时间"); }
+};
+const normalizeRepositoryPackId = pack => asText(pack?.id);
+const findRepositoryPackById = (packs, packId) => (asText(packId) ? packs.find(p => normalizeRepositoryPackId(p) === asText(packId)) || null : null);
+const getRepositoryPackMetaText = pack => t`${Number(pack?.wallpaperCount) || 0} 张背景 · ${Number(pack?.iconCount) || 0} 个图标 · ${formatBytes(pack?.totalBytes, true)}`;
 
 function renderAppearancePackRepositoryList(listEl, result, settings = {}, selectedPackId = '') {
     if (!listEl) return;
     if (!result?.success) {
-        listEl.innerHTML = `<section class="phone-ios-group"><div class="phone-ios-row phone-ios-row-empty">${escapeHtml(result?.message || t("美化包仓库读取失败"))}</div></section>`;
+        listEl.innerHTML = iosGroup({ body: iosEmptyRow(result?.message || t("美化包仓库读取失败")) });
         return;
     }
-
-    const packs = Array.isArray(result.packs) ? result.packs : [];
-    const activePackId = String(settings?.appearanceActivePackId || '').trim();
+    const packs = asArray(result.packs);
+    const activePackId = asText(settings?.appearanceActivePackId);
     if (!packs.length) {
-        listEl.innerHTML = `<section class="phone-ios-group"><div class="phone-ios-row phone-ios-row-empty">${t("暂无美化包，请先导入。")}</div></section>`;
+        listEl.innerHTML = iosGroup({ body: iosEmptyRow(t("暂无美化包，请先导入。")) });
         return;
     }
-
     const selectedId = findRepositoryPackById(packs, selectedPackId)
-        ? String(selectedPackId || '').trim()
+        ? asText(selectedPackId)
         : normalizeRepositoryPackId(findRepositoryPackById(packs, activePackId) || packs[0]);
     const selectedPack = findRepositoryPackById(packs, selectedId) || packs[0];
     const selectedPackIdValue = normalizeRepositoryPackId(selectedPack);
@@ -104,7 +68,6 @@ function renderAppearancePackRepositoryList(listEl, result, settings = {}, selec
         return `<option value="${escapeHtmlAttr(id)}" data-sub="${escapeHtmlAttr(getRepositoryPackMetaText(pack))}" data-badge="${isActive ? escapeHtmlAttr(t("使用中")) : ''}" ${id === selectedPackIdValue ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
 
-    // 分组卡片：包名 + 使用中标签 + 汇总副标题；切换走底部选择面板，原生 select 隐藏保留。
     listEl.innerHTML = `
         <section class="phone-ios-group">
             <div class="phone-ios-row phone-ios-pack-head phone-appearance-pack-repository-summary" data-selected-pack-id="${escapeHtmlAttr(selectedPackIdValue)}">
@@ -116,11 +79,9 @@ function renderAppearancePackRepositoryList(listEl, result, settings = {}, selec
             </div>
             <button type="button" class="phone-ios-row is-tappable" data-settings-select="phone-appearance-pack-select" aria-haspopup="dialog">
                 <span class="phone-ios-row-label">${t`切换美化包`}</span>
-                <span class="phone-ios-row-value"><span class="phone-ios-row-value-text">${escapeHtml(t`共 ${packs.length} 个`)}</span><span class="phone-ios-row-chevron" aria-hidden="true">›</span></span>
+                <span class="phone-ios-row-value"><span class="phone-ios-row-value-text">${escapeHtml(t`共 ${packs.length} 个`)}</span>${CHEVRON_HTML}</span>
             </button>
-            <select id="phone-appearance-pack-select" class="phone-settings-select" aria-label="${escapeHtmlAttr(t`选择美化包`)}" hidden>
-                ${optionsHtml}
-            </select>
+            <select id="phone-appearance-pack-select" class="phone-settings-select" aria-label="${escapeHtmlAttr(t`选择美化包`)}" hidden>${optionsHtml}</select>
             <button type="button" class="phone-ios-row is-action" data-action="apply-appearance-pack" data-pack-id="${escapeHtmlAttr(selectedPackIdValue)}" ${selectedIsActive ? 'disabled' : ''}>${selectedIsActive ? t`已应用` : t`应用此美化包`}</button>
             <button type="button" class="phone-ios-row is-action is-danger" data-action="delete-appearance-pack" data-pack-id="${escapeHtmlAttr(selectedPackIdValue)}" aria-haspopup="dialog">${t`删除此美化包`}</button>
         </section>
@@ -138,98 +99,54 @@ function bindAppearanceFontLibraryActions(ctx, runtime) {
     const urlNameInput = container.querySelector('#phone-font-url-name');
     const cssUrlInput = container.querySelector('#phone-font-css-url');
     const urlFamilyInput = container.querySelector('#phone-font-url-family');
-    const showToast = typeof ctx.showToast === 'function'
-        ? ctx.showToast
-        : () => {};
-    const rerenderKeepScroll = typeof ctx.rerenderAppearanceKeepScroll === 'function'
-        ? ctx.rerenderAppearanceKeepScroll
-        : render;
+    const showToast = typeof ctx.showToast === 'function' ? ctx.showToast : () => {};
+    const rerenderKeepScroll = typeof ctx.rerenderAppearanceKeepScroll === 'function' ? ctx.rerenderAppearanceKeepScroll : render;
     const isDisposed = () => !!(runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed());
-    const bindEvent = createRuntimeBinder(runtime);
-    const cleanupFns = [];
+    const bag = createCleanupBag({ runtime });
+
+    const finishFontOp = (result, okMsg, failMsg, alwaysRerender = false) => {
+        if (!result.success) appearancePageService.applyAppearanceFontLibrary();
+        showToast(container, result.message || (result.success ? okMsg : failMsg), !result.success);
+        if (alwaysRerender || result.success) rerenderKeepScroll();
+    };
 
     if (selectEl) {
-        cleanupFns.push(bindEvent(selectEl, 'change', () => {
-            const result = appearancePageService.selectAppearanceFont(selectEl.value);
-            if (!result.success) appearancePageService.applyAppearanceFontLibrary();
-            showToast(container, result.message || (result.success ? t("字体已应用") : t("字体应用失败")), !result.success);
-            rerenderKeepScroll();
-        }));
+        bag.bind(selectEl, 'change', () => finishFontOp(appearancePageService.selectAppearanceFont(selectEl.value), t("字体已应用"), t("字体应用失败"), true));
     }
-
     if (importBtn && fileInput) {
-        cleanupFns.push(bindEvent(importBtn, 'click', () => {
-            fileInput.value = '';
-            fileInput.click();
-        }));
-
-        cleanupFns.push(bindEvent(fileInput, 'change', async () => {
-            const file = fileInput.files?.[0] || null;
-            if (!file) return;
+        bindHiddenFilePicker(container, bag.bind, '#phone-import-font-btn', '#phone-font-file', async (file) => {
             const result = await appearancePageService.importAppearanceFontFile(file);
             if (isDisposed()) return;
-            if (!result.success) appearancePageService.applyAppearanceFontLibrary();
-            showToast(container, result.message || (result.success ? t("字体已导入") : t("字体导入失败")), !result.success);
-            if (result.success) {
-                rerenderKeepScroll();
-            }
-        }));
+            finishFontOp(result, t("字体已导入"), t("字体导入失败"));
+        });
     }
-
     if (importUrlBtn && urlNameInput && cssUrlInput && urlFamilyInput) {
-        cleanupFns.push(bindEvent(importUrlBtn, 'click', () => {
-            const name = urlNameInput.value || '';
-            const cssUrl = cssUrlInput.value || '';
-            const family = urlFamilyInput.value || '';
-
+        bag.bind(importUrlBtn, 'click', () => {
+            const name = urlNameInput.value || '', cssUrl = cssUrlInput.value || '', family = urlFamilyInput.value || '';
             if (!name.trim() || !cssUrl.trim() || !family.trim()) {
                 showToast(container, t("请填写显示名称、字体 CSS URL 和字体族名"), true);
                 return;
             }
-
             const result = appearancePageService.importAppearanceFontCssUrl({ name, cssUrl, family });
             if (isDisposed()) return;
             showToast(container, result.message || (result.success ? t("URL 字体已保存") : t("URL 字体保存失败")), !result.success);
-
-            if (!result.success) {
-                return;
-            }
-
+            if (!result.success) return;
             urlNameInput.value = '';
             cssUrlInput.value = '';
             urlFamilyInput.value = '';
             rerenderKeepScroll();
-        }));
-    }
-
-    if (deleteBtn) {
-        cleanupFns.push(bindEvent(deleteBtn, 'click', () => {
-            const fontId = selectEl?.value || '';
-            showConfirmDialog(
-                container,
-                t("删除当前字体？"),
-                t("删除后将切换回系统默认字体，此操作无法撤销。"),
-                () => {
-                    if (isDisposed()) return;
-                    const result = appearancePageService.deleteAppearanceFont(fontId);
-                    if (!result.success) appearancePageService.applyAppearanceFontLibrary();
-                    showToast(container, result.message || (result.success ? t("字体已删除") : t("字体删除失败")), !result.success);
-                    if (result.success) {
-                        rerenderKeepScroll();
-                    }
-                },
-                t("删除"),
-                t("取消"),
-                runtime,
-            );
-        }));
-    }
-
-    return () => {
-        cleanupFns.forEach((cleanup) => {
-            if (typeof cleanup === 'function') cleanup();
         });
-    };
+    }
+    if (deleteBtn) {
+        bag.bind(deleteBtn, 'click', () => {
+            const fontId = selectEl?.value || '';
+            showConfirmDialog(container, t("删除当前字体？"), t("删除后将切换回系统默认字体，此操作无法撤销。"), () => {
+                if (isDisposed()) return;
+                finishFontOp(appearancePageService.deleteAppearanceFont(fontId), t("字体已删除"), t("字体删除失败"));
+            }, t("删除"), t("取消"), runtime);
+        });
+    }
+    return bag.dispose;
 }
 
 function bindAppearanceResourcePackActions(ctx, runtime) {
@@ -238,118 +155,73 @@ function bindAppearanceResourcePackActions(ctx, runtime) {
     const exportBtn = container.querySelector('#phone-export-appearance-pack');
     const fileInput = container.querySelector('#phone-appearance-pack-file');
     const repositoryListEl = container.querySelector('#phone-appearance-pack-repository-list');
-    const showToast = typeof ctx.showToast === 'function'
-        ? ctx.showToast
-        : () => {};
-    const rerenderKeepScroll = typeof ctx.rerenderAppearanceKeepScroll === 'function'
-        ? ctx.rerenderAppearanceKeepScroll
-        : render;
+    const showToast = typeof ctx.showToast === 'function' ? ctx.showToast : () => {};
+    const rerenderKeepScroll = typeof ctx.rerenderAppearanceKeepScroll === 'function' ? ctx.rerenderAppearanceKeepScroll : render;
     const isDisposed = () => !!(runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed());
-    const bindEvent = createRuntimeBinder(runtime);
-    const cleanupFns = [];
+    const bag = createCleanupBag({ runtime });
 
+    let listVersion = 0;
+    const readSelectedPackId = () => repositoryListEl?.querySelector('#phone-appearance-pack-select')?.value || '';
     const refreshRepositoryList = async () => {
         if (!repositoryListEl) return;
-        const selectedPackId = repositoryListEl.querySelector('#phone-appearance-pack-select')?.value || '';
+        const version = ++listVersion;
         if (cachedRepositoryListResult) {
-            renderAppearancePackRepositoryList(
-                repositoryListEl,
-                cachedRepositoryListResult,
-                appearancePageService.getPhoneSettings(),
-                selectedPackId,
-            );
+            renderAppearancePackRepositoryList(repositoryListEl, cachedRepositoryListResult, appearancePageService.getPhoneSettings(), readSelectedPackId());
         }
         try {
             const result = await appearancePageService.listAppearancePacks();
-            if (isDisposed()) return;
+            if (isDisposed() || version !== listVersion) return;
             cachedRepositoryListResult = result;
-            renderAppearancePackRepositoryList(repositoryListEl, result, appearancePageService.getPhoneSettings(), selectedPackId);
+            renderAppearancePackRepositoryList(repositoryListEl, result, appearancePageService.getPhoneSettings(), readSelectedPackId());
         } catch (error) {
-            if (isDisposed()) return;
-            const failureResult = {
-                success: false,
-                message: t`美化包仓库读取失败：${error?.message || t("未知错误")}`,
-            };
+            if (isDisposed() || version !== listVersion) return;
+            const failureResult = { success: false, message: t`美化包仓库读取失败：${error?.message || t("未知错误")}` };
             cachedRepositoryListResult = failureResult;
             renderAppearancePackRepositoryList(repositoryListEl, failureResult);
         }
     };
-
     refreshRepositoryList();
 
     if (importBtn && fileInput) {
-        cleanupFns.push(bindEvent(importBtn, 'click', () => {
-            fileInput.value = '';
-            fileInput.click();
-        }));
-
-        cleanupFns.push(bindEvent(fileInput, 'change', () => {
-            const file = fileInput.files?.[0] || null;
-            if (!file) return;
-
+        bindHiddenFilePicker(container, bag.bind, '#phone-import-appearance-pack', '#phone-appearance-pack-file', (file) => {
             const reader = new FileReader();
             reader.onload = async () => {
                 if (isDisposed()) return;
                 const content = typeof reader.result === 'string' ? reader.result : '';
-                if (!content.trim()) {
-                    showToast(container, t("导入失败：文件为空"), true);
-                    return;
-                }
-
+                if (!content.trim()) { showToast(container, t("导入失败：文件为空"), true); return; }
                 try {
-                    const result = await appearancePageService.importAppearancePackToRepository(content, {
-                        sourceFileName: file.name || '',
-                    });
+                    const result = await appearancePageService.importAppearancePackToRepository(content, { sourceFileName: file.name || '' });
                     if (isDisposed()) return;
                     showToast(container, result.message || (result.success ? t("已保存到美化包仓库") : t("导入仓库失败")), !result.success);
-                    if (result.success) {
-                        cachedRepositoryListResult = null;
-                        await refreshRepositoryList();
-                    }
+                    if (result.success) { cachedRepositoryListResult = null; await refreshRepositoryList(); }
                 } catch (error) {
-                    if (isDisposed()) return;
-                    showToast(container, t`导入仓库失败：${error?.message || t("未知错误")}`, true);
+                    if (!isDisposed()) showToast(container, t`导入仓库失败：${error?.message || t("未知错误")}`, true);
                 }
             };
-            reader.onerror = () => {
-                if (isDisposed()) return;
-                showToast(container, t("导入失败：无法读取文件"), true);
-            };
+            reader.onerror = () => { if (!isDisposed()) showToast(container, t("导入失败：无法读取文件"), true); };
             reader.readAsText(file, 'utf-8');
-        }));
+        });
     }
 
     if (repositoryListEl) {
-        cleanupFns.push(bindEvent(repositoryListEl, 'change', (event) => {
+        bag.bind(repositoryListEl, 'change', (event) => {
             const selectEl = event.target?.closest?.('#phone-appearance-pack-select') || null;
             if (!selectEl || !repositoryListEl.contains(selectEl) || !cachedRepositoryListResult) return;
-            renderAppearancePackRepositoryList(
-                repositoryListEl,
-                cachedRepositoryListResult,
-                appearancePageService.getPhoneSettings(),
-                selectEl.value,
-            );
-        }));
-
-        cleanupFns.push(bindEvent(repositoryListEl, 'click', async (event) => {
+            renderAppearancePackRepositoryList(repositoryListEl, cachedRepositoryListResult, appearancePageService.getPhoneSettings(), selectEl.value,);
+        });
+        bag.bind(repositoryListEl, 'click', async (event) => {
             const actionBtn = event.target?.closest?.('button[data-action][data-pack-id]') || null;
             if (!actionBtn || !repositoryListEl.contains(actionBtn)) return;
-
-            const action = actionBtn.dataset.action || '';
-            const packId = actionBtn.dataset.packId || '';
+            const action = actionBtn.dataset.action || '', packId = actionBtn.dataset.packId || '';
             if (!packId) return;
-
             if (action === 'apply-appearance-pack') {
                 actionBtn.disabled = true;
                 try {
                     const result = await appearancePageService.applyAppearancePackFromRepository(packId);
                     if (isDisposed()) return;
                     showToast(container, result.message || (result.success ? t("美化包已应用") : t("美化包应用失败")), !result.success);
-                    if (result.success) {
-                        rerenderKeepScroll();
-                    } else {
-                        await refreshRepositoryList();
-                    }
+                    if (result.success) rerenderKeepScroll();
+                    else await refreshRepositoryList();
                 } catch (error) {
                     if (isDisposed()) return;
                     showToast(container, t`美化包应用失败：${error?.message || t("未知错误")}`, true);
@@ -357,11 +229,9 @@ function bindAppearanceResourcePackActions(ctx, runtime) {
                 }
                 return;
             }
-
             if (action === 'delete-appearance-pack') {
                 showConfirmDialog(
-                    container,
-                    t("确认删除美化包？"),
+                    container, t("确认删除美化包？"),
                     t("删除仓库条目不会清空当前已应用的背景和图标。此操作只会移除仓库中的这个美化包。"),
                     async () => {
                         if (isDisposed()) return;
@@ -377,98 +247,51 @@ function bindAppearanceResourcePackActions(ctx, runtime) {
                             showToast(container, t`美化包删除失败：${error?.message || t("未知错误")}`, true);
                             await refreshRepositoryList();
                         }
-                    },
-                    t("删除"),
-                    t("取消"),
-                    runtime,
+                    }, t("删除"), t("取消"), runtime,
                 );
             }
-        }));
+        });
     }
 
     if (exportBtn) {
-        cleanupFns.push(bindEvent(exportBtn, 'click', () => {
-            const result = appearancePageService.exportAppearanceResourcePack({
-                packName: t("玉子手机外观资源包"),
-            });
-            if (!result?.success || !result.pack) {
-                showToast(container, t("导出失败：外观资源包生成失败"), true);
-                return;
-            }
+        bag.bind(exportBtn, 'click', () => {
+            const result = appearancePageService.exportAppearanceResourcePack({ packName: t("玉子手机外观资源包") });
+            if (!result?.success || !result.pack) { showToast(container, t("导出失败：外观资源包生成失败"), true); return; }
             downloadTextFile(t("玉子手机外观资源包.json"), JSON.stringify(result.pack, null, 2), 'application/json');
             showToast(container, t("已导出当前外观资源包"));
-        }));
-    }
-
-    return () => {
-        cleanupFns.forEach((cleanup) => {
-            if (typeof cleanup === 'function') cleanup();
         });
-    };
+    }
+    return bag.dispose;
 }
 
-export function createAppearancePage(ctx) {
-    return {
-        mount() {
-            renderAppearancePage(ctx);
-        },
-        update() {
-            renderAppearancePage(ctx);
-        },
-        dispose() {},
-    };
-}
+export const createAppearancePage = createSimplePageFactory(renderAppearancePage);
 
 export function renderAppearancePage(ctx) {
-    const {
-        container,
-        state,
-        render,
-        registerCleanup,
-        pageRuntime,
-        appearancePageService,
-    } = ctx;
-    const getPhoneSettings = appearancePageService.getPhoneSettings;
-    const rawBuildAppearanceAppCatalog = appearancePageService.buildAppearanceAppCatalog;
-    const buildAppearanceAppCatalog = () => {
-        let catalog = rawBuildAppearanceAppCatalog();
-        if (!Array.isArray(catalog?.iconSlots) || catalog.iconSlots.length === 0) {
-            try {
-                catalog = rawBuildAppearanceAppCatalog({});
-            } catch (_) {
-                // Fall back to system app slots below so system messaging apps stay toggleable without table data.
-            }
-        }
-        return {
-            ...(catalog && typeof catalog === 'object' ? catalog : {}),
-            iconSlots: ensureAppearanceSystemIconSlots(catalog?.iconSlots),
-        };
-    };
+    const { container, state, render, registerCleanup, pageRuntime, appearancePageService } = ctx;
     const setupBgUpload = appearancePageService.setupBgUpload;
-    const setupIconLayoutSettings = appearancePageService.setupIconLayoutSettings;
-    const setupAppearanceToggles = appearancePageService.setupAppearanceToggles;
-    const renderHiddenTableAppsList = appearancePageService.renderHiddenTableAppsList;
     const renderIconUploadList = appearancePageService.renderIconUploadList;
-    const getAppearanceFontLibraryViewModel = appearancePageService.getAppearanceFontLibraryViewModel;
-    const applyAppearanceFontLibrary = appearancePageService.applyAppearanceFontLibrary;
-    const getReadableTextScalePercentValue = appearancePageService.getReadableTextScalePercentValue;
-    const applyReadableTextScale = appearancePageService.applyReadableTextScale;
-    const setupReadableTextScaleSettings = appearancePageService.setupReadableTextScaleSettings;
     const getHomeAppLabelColorModeValue = appearancePageService.getHomeAppLabelColorModeValue;
     const setupHomeAppLabelColorSettings = appearancePageService.setupHomeAppLabelColorSettings;
-    const getPhoneThemeModeValue = appearancePageService.getPhoneThemeModeValue;
-    const applyPhoneThemeMode = appearancePageService.applyPhoneThemeMode;
-    const setupPhoneThemeModeSettings = appearancePageService.setupPhoneThemeModeSettings;
+    const {
+        getPhoneSettings, setupIconLayoutSettings, setupAppearanceToggles, renderHiddenTableAppsList,
+        getAppearanceFontLibraryViewModel, applyAppearanceFontLibrary, getReadableTextScalePercentValue,
+        applyReadableTextScale, setupReadableTextScaleSettings, getPhoneThemeModeValue,
+        applyPhoneThemeMode, setupPhoneThemeModeSettings,
+    } = appearancePageService;
+
+    const buildAppearanceAppCatalog = () => {
+        let catalog = appearancePageService.buildAppearanceAppCatalog();
+        if (!Array.isArray(catalog?.iconSlots) || !catalog.iconSlots.length) {
+            try { catalog = appearancePageService.buildAppearanceAppCatalog({}); } catch {}
+        }
+        return { ...(catalog && typeof catalog === 'object' ? catalog : {}), iconSlots: ensureAppearanceSystemIconSlots(catalog?.iconSlots) };
+    };
 
     const settings = getPhoneSettings();
-    const layoutValue = key => appearancePageService.getLayoutValue(key, defaultSettings[key], settings);
-    const layoutValues = {
-        appGridColumns: layoutValue('appGridColumns'),
-        appIconSize: layoutValue('appIconSize'),
-        appIconRadius: layoutValue('appIconRadius'),
-        appGridGap: layoutValue('appGridGap'),
-        dockIconSize: layoutValue('dockIconSize'),
-    };
+    const layoutValues = Object.fromEntries(
+        ['appGridColumns', 'appIconSize', 'appIconRadius', 'appGridGap', 'dockIconSize']
+            .map(key => [key, appearancePageService.getLayoutValue(key, defaultSettings[key], settings)]),
+    );
     const appearanceAppCatalog = buildAppearanceAppCatalog();
     const iconSlots = appearanceAppCatalog.iconSlots;
     const visibilityItems = iconSlots.filter(item => item.type !== 'dock');
@@ -485,19 +308,11 @@ export function renderAppearancePage(ctx) {
     applyPhoneThemeMode();
     applyReadableTextScale();
 
-    // Async uploads and repository reads belong to this paint, not a later settings page.
     const runtime = pageRuntime?.getCurrentRuntime?.() || pageRuntime || null;
-    const bindEvent = (target, type, listener, options) => {
-        if (!runtime?.addEventListener) {
-            return () => {};
-        }
-        return runtime.addEventListener(target, type, listener, options);
-    };
+    const bindEvent = (target, type, listener, options) => (runtime?.addEventListener ? runtime.addEventListener(target, type, listener, options) : () => {});
 
     bindEvent(container.querySelector('#phone-language-select'), 'change', (event) => {
-        const select = event.target;
-        const previous = getPhoneSettings().phoneLanguage;
-        // 语言重绘不提交其他表单草稿。仅恢复这个页面原有控件的值。
+        const select = event.target, previous = getPhoneSettings().phoneLanguage;
         const drafts = [...container.querySelectorAll('input[id], textarea[id], select[id]')]
             .filter(el => el.id !== 'phone-language-select' && el.type !== 'file')
             .map(el => ({ id: el.id, value: el.value, checked: el.checked }));
@@ -515,47 +330,30 @@ export function renderAppearancePage(ctx) {
         }
         container.querySelector('[data-settings-select="phone-language-select"]')?.focus({ preventScroll: true });
     });
+    bindEvent(container.querySelector('.phone-nav-back'), 'click', () => { state.mode = 'home'; render(); });
 
-    bindEvent(container.querySelector('.phone-nav-back'), 'click', () => {
-        state.mode = 'home';
-        render();
-    });
-
+    const commonCleanups = [
+        setupIconLayoutSettings(container),
+        setupAppearanceToggles(container),
+        renderHiddenTableAppsList(container.querySelector('#phone-hidden-table-apps'), { items: visibilityItems },),
+        setupReadableTextScaleSettings(container),
+        setupPhoneThemeModeSettings(container),
+    ];
     if (runtime?.registerCleanup) {
         runtime.registerCleanup(bindSettingsGroupedControls(container, runtime));
         runtime.registerCleanup(setupBgUpload(container, { runtime }));
-        runtime.registerCleanup(setupIconLayoutSettings(container));
-        runtime.registerCleanup(setupAppearanceToggles(container));
-        runtime.registerCleanup(renderHiddenTableAppsList(
-            container.querySelector('#phone-hidden-table-apps'),
-            { items: visibilityItems },
-        ));
-        runtime.registerCleanup(renderIconUploadList(
-            container.querySelector('#phone-icon-upload-list'),
-            { runtime, items: iconSlots },
-        ));
+        runtime.registerCleanup(renderIconUploadList(container.querySelector('#phone-icon-upload-list'), { runtime, items: iconSlots },));
         runtime.registerCleanup(bindAppearanceResourcePackActions(ctx, runtime));
         runtime.registerCleanup(bindAppearanceFontLibraryActions(ctx, runtime));
-        runtime.registerCleanup(setupReadableTextScaleSettings(container));
         runtime.registerCleanup(setupHomeAppLabelColorSettings(container));
-        runtime.registerCleanup(setupPhoneThemeModeSettings(container));
+        commonCleanups.forEach(c => runtime.registerCleanup(c));
     } else if (typeof registerCleanup === 'function') {
         registerCleanup(bindSettingsGroupedControls(container, null));
         registerCleanup(setupBgUpload(container));
-        registerCleanup(setupIconLayoutSettings(container));
-        registerCleanup(setupAppearanceToggles(container));
-        registerCleanup(renderHiddenTableAppsList(
-            container.querySelector('#phone-hidden-table-apps'),
-            { items: visibilityItems },
-        ));
-        registerCleanup(renderIconUploadList(
-            container.querySelector('#phone-icon-upload-list'),
-            { items: iconSlots },
-        ));
+        registerCleanup(renderIconUploadList(container.querySelector('#phone-icon-upload-list'), { items: iconSlots },));
         registerCleanup(bindAppearanceResourcePackActions(ctx, null));
         registerCleanup(bindAppearanceFontLibraryActions(ctx, null));
-        registerCleanup(setupReadableTextScaleSettings(container));
         registerCleanup(setupHomeAppLabelColorSettings(container));
-        registerCleanup(setupPhoneThemeModeSettings(container));
+        commonCleanups.forEach(c => registerCleanup(c));
     }
 }

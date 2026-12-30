@@ -2,26 +2,16 @@ import { mountBuiltinTheater } from './builtin/runtime.js';
 import { getTableData } from '../phone-core/data-api.js';
 import { navigateBack } from '../phone-core/routing.js';
 import { getPhoneCoreState, phoneRuntime } from '../phone-core/state.js';
+import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 import { buildTableNavigationControlState } from '../table-navigation/controls.js';
 import { createRuntimeScrollPreserver } from '../ui-runtime/scroll-preserver-core.js';
-import {
-    buildTheaterSceneViewModel,
-    buildTheaterTableIndex,
-    resolveTheaterNavigationSheetKey,
-    resolveTheaterSceneTables,
-} from './data.js';
-import { getTheaterSceneDefinition } from './config.js';
+import { buildTheaterSceneViewModel, resolveTheaterNavigationSheetKey } from './data.js';
+import { normalizeTheaterSceneId } from './config.js';
 import { buildTheaterScenePageHtml } from './templates.js';
 import { bindTheaterSceneInteractions } from './interactions.js';
 
-function normalizeText(value) {
-    return String(value ?? '').trim();
-}
-
-function normalizeRenderToken(value) {
-    const token = Number(value);
-    return Number.isFinite(token) ? token : null;
-}
+const normalizeText = value => String(value ?? '').trim();
+const normalizeRenderToken = value => (Number.isFinite(Number(value)) ? Number(value) : null);
 
 function createTheaterLifecycleContext(container, sceneId, options = {}) {
     const expectedSceneId = normalizeText(sceneId);
@@ -49,22 +39,13 @@ function createTheaterLifecycleContext(container, sceneId, options = {}) {
     });
 }
 
-function createInitialState(sceneId) {
-    return {
-        sceneId: normalizeText(sceneId),
-        navigationSheetKey: '',
-        deleteManageMode: false,
-        selectedKeys: new Set(),
-        deleting: false,
-        bodyScrollTop: 0,
-        editMenuOpen: false,
-    };
-}
-
 function getTheaterRenderState(container, sceneId) {
-    const normalizedSceneId = normalizeText(sceneId);
-    if (!container.__phoneTheaterSceneState || container.__phoneTheaterSceneState.sceneId !== normalizedSceneId) {
-        container.__phoneTheaterSceneState = createInitialState(normalizedSceneId);
+    const normalized = normalizeText(sceneId);
+    if (!container.__phoneTheaterSceneState || container.__phoneTheaterSceneState.sceneId !== normalized) {
+        container.__phoneTheaterSceneState = {
+            sceneId: normalized, navigationSheetKey: '', deleteManageMode: false,
+            selectedKeys: new Set(), deleting: false, bodyScrollTop: 0, editMenuOpen: false,
+        };
     }
     const state = container.__phoneTheaterSceneState;
     if (!(state.selectedKeys instanceof Set)) {
@@ -73,14 +54,10 @@ function getTheaterRenderState(container, sceneId) {
     return state;
 }
 
-function collectDeletableKeys(viewModel) {
-    const collector = viewModel?.scene?.collectDeletableKeys;
-    const keys = typeof collector === 'function' ? collector(viewModel) : [];
-    return [...new Set((Array.isArray(keys) ? keys : []).map(normalizeText).filter(Boolean))];
-}
-
 function buildUiState(state, viewModel) {
-    const deletableKeys = collectDeletableKeys(viewModel);
+    const collector = viewModel?.scene?.collectDeletableKeys;
+    const rawKeys = typeof collector === 'function' ? collector(viewModel) : [];
+    const deletableKeys = [...new Set((Array.isArray(rawKeys) ? rawKeys : []).map(normalizeText).filter(Boolean))];
     const availableKeys = new Set(deletableKeys);
     state.selectedKeys = new Set([...state.selectedKeys].filter(key => availableKeys.has(key)));
     const editableTables = Array.isArray(viewModel?.editableTables) ? viewModel.editableTables : [];
@@ -90,9 +67,7 @@ function buildUiState(state, viewModel) {
         state.deleteManageMode = false;
         state.selectedKeys.clear();
     }
-    if (!canEdit && state.editMenuOpen) {
-        state.editMenuOpen = false;
-    }
+    if (!canEdit && state.editMenuOpen) state.editMenuOpen = false;
     return {
         deleteManageMode: !!state.deleteManageMode,
         selectedKeys: state.selectedKeys,
@@ -109,14 +84,12 @@ function buildUiState(state, viewModel) {
 function bindTheaterSceneEvents(container, lifecycle) {
     const backButton = container.querySelector('.phone-nav-back');
     if (!(backButton instanceof HTMLElement)) return;
-
     const runtime = lifecycle?.runtime;
-    if (runtime && typeof runtime.addEventListener === 'function' && typeof runtime.isDisposed === 'function' && !runtime.isDisposed()) {
+    if (runtime?.addEventListener && typeof runtime.isDisposed === 'function' && !runtime.isDisposed()) {
         runtime.addEventListener(backButton, 'click', navigateBack);
-        return;
+    } else {
+        backButton.addEventListener('click', navigateBack);
     }
-
-    backButton.addEventListener('click', navigateBack);
 }
 
 export function renderTheaterScene(container, sceneId, options = {}) {
@@ -127,48 +100,47 @@ export function renderTheaterScene(container, sceneId, options = {}) {
     const lifecycle = options.lifecycle || createTheaterLifecycleContext(container, state.sceneId, options);
     const runtime = lifecycle.runtime || phoneRuntime;
     const scrollPreserver = createRuntimeScrollPreserver(container, state, '.phone-app-body.phone-theater-body', runtime);
-    const hasExistingScrollableBody = !!container.querySelector('.phone-app-body.phone-theater-body');
-    const prevContainerHeight = Math.max(0, container.offsetHeight || 0);
+    const hasExistingBody = !!container.querySelector('.phone-app-body.phone-theater-body');
+    const prevHeight = Math.max(0, container.offsetHeight || 0);
     const nextRenderOptions = options.initialTableData || options.initialNavigationContext
-        ? {
-            ...options,
-            initialTableData: undefined,
-            initialNavigationContext: undefined,
-        }
+        ? { ...options, initialTableData: undefined, initialNavigationContext: undefined }
         : options;
     const renderCurrentScene = () => {
         if (!lifecycle.isActive()) return;
         renderTheaterScene(container, state.sceneId, nextRenderOptions);
     };
+
     const rawData = options.initialTableData || getTableData();
-    const scene = getTheaterSceneDefinition(state.sceneId);
-    const builtinTables = typeof scene?.mountBuiltin === 'function'
-        ? resolveTheaterSceneTables(rawData, scene, { index: buildTheaterTableIndex(rawData, { includeRows: false }) })
-        : null;
-    const viewModel = builtinTables?.available ? builtinTables : buildTheaterSceneViewModel(rawData, state.sceneId);
+    const navigationContext = options.initialNavigationContext || buildTableNavigationContext(rawData);
+    const id = normalizeTheaterSceneId(state.sceneId);
+    const scene = navigationContext.theaterScenes.find(item => item.id === id);
+    const viewModel = scene?.mountBuiltin
+        ? { available: true, scene }
+        : buildTheaterSceneViewModel(rawData, id, scene?.childSheetKeys);
     state.navigationSheetKey = resolveTheaterNavigationSheetKey(rawData, viewModel, options.navigationSheetKey);
-    const uiState = builtinTables?.available ? {} : buildUiState(state, viewModel);
+    const uiState = scene?.mountBuiltin ? {} : buildUiState(state, viewModel);
     if (options.readOnly) { uiState.canEdit = false; uiState.canDelete = false; }
     uiState.tableNavigation = state.navigationSheetKey
         ? buildTableNavigationControlState(rawData, state.navigationSheetKey, {
             blocked: options.readOnly || state.deleteManageMode || state.deleting,
-            navigationContext: options.initialNavigationContext,
+            navigationContext,
         })
         : null;
 
     if (!lifecycle.isActive({ allowDetached: true })) return;
 
-    if (hasExistingScrollableBody) {
+    if (hasExistingBody) {
         scrollPreserver.captureScroll('bodyScrollTop');
-        if (prevContainerHeight > 0) {
-            container.style.minHeight = `${prevContainerHeight}px`;
-        }
+        if (prevHeight > 0) container.style.minHeight = `${prevHeight}px`;
     }
 
     try {
-        if (viewModel.available && typeof viewModel.scene.mountBuiltin === 'function') {
-            mountBuiltinTheater(container, {scene:viewModel.scene, sheetKey:state.navigationSheetKey, rawData, navigation:uiState.tableNavigation, lifecycle,
-                actions: options.actions, readOnly: options.readOnly, isVisible: options.isVisible, subscribeActivity: options.subscribeActivity});
+        if (scene?.mountBuiltin) {
+            mountBuiltinTheater(container, {
+                scene, sheetKey: state.navigationSheetKey, rawData, navigation: uiState.tableNavigation,
+                lifecycle, actions: options.actions, readOnly: options.readOnly,
+                isVisible: options.isVisible, subscribeActivity: options.subscribeActivity,
+            });
             return;
         }
         container.innerHTML = buildTheaterScenePageHtml(viewModel, uiState);
@@ -184,14 +156,11 @@ export function renderTheaterScene(container, sceneId, options = {}) {
             readOnly: options.readOnly,
         });
     } finally {
-        if (hasExistingScrollableBody) {
+        if (hasExistingBody) {
             scrollPreserver.restoreScroll('bodyScrollTop');
-            runtime.requestAnimationFrame(() => {
-                runtime.requestAnimationFrame(() => {
-                    if (!container.isConnected) return;
-                    container.style.removeProperty('min-height');
-                });
-            });
+            runtime.requestAnimationFrame(() => runtime.requestAnimationFrame(() => {
+                if (container.isConnected) container.style.removeProperty('min-height');
+            }));
         }
     }
 }

@@ -27,7 +27,7 @@ async function exercise(kind) {
     const root = new FakeElement(); root._rootConnected = true;
     app.mount(root); await flush();
     const viewport = root.querySelector('.yuzi-qq-viewport');
-    await viewport.dispatch('click', { target: root.querySelector('[data-qq-conversation-id="c1"]').querySelector('button') });
+    await root.dispatch('click', { target: root.querySelector('[data-qq-conversation-id="c1"]').querySelector('button') });
     await flush();
     const stream = () => root.querySelector('[data-qq-message-stream="c1"]');
     const ids = () => stream().querySelectorAll('[data-qq-scroll-key]').map(n => n.dataset.qqScrollKey).filter(k => k.startsWith('message:'));
@@ -79,8 +79,8 @@ async function exercise(kind) {
     await Promise.all([oldRefresh, latestRefresh]); await flush();
     assert.equal(commits, 1, '隐藏前的迟到渲染不提交，只有恢复后的画面提交');
     assert.ok(!ids().includes('message:m1'));
-    await viewport.dispatch('click', { target: root.querySelector('[data-qq-back]') }); await flush();
-    await viewport.dispatch('click', { target: root.querySelector('[data-qq-conversation-id="c1"]').querySelector('button') }); await flush();
+    await root.dispatch('click', { target: root.querySelector('[data-qq-back]') }); await flush();
+    await root.dispatch('click', { target: root.querySelector('[data-qq-conversation-id="c1"]').querySelector('button') }); await flush();
     assert.equal(ids().length, 50, '从列表重新打开使用新的最新页窗口');
     app.destroy();
     assert.deepEqual(errors, []);

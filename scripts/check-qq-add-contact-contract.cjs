@@ -39,7 +39,7 @@ async function main() {
 
     const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../modules/qq-v2/ui/app.js'), 'utf8');
     assert.match(source, /data-qq-add-contact/);
-    const contactsRootSource = source.slice(source.indexOf('const renderContactsRoot'), source.indexOf('const renderProfile'));
+    const contactsRootSource = source.slice(source.indexOf('const renderContactsRoot'), source.indexOf('const getMentionDraft'));
     assert.match(contactsRootSource, /const contactPack = createButton\('', 'yuzi-qq-icon-button yuzi-qq-identity-action yuzi-qq-contact-root-pack-action'/,
         'contacts header must expose the real import/export entry');
     assert.match(contactsRootSource, /data-qq-contact-pack-menu/,

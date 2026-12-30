@@ -1,83 +1,58 @@
+import { createOpenedConversationSync } from './platform-shell-kit.js';
 import { createVoicePlaybackController } from '../voice/playback.js';
-import { pickQQVoice } from '../voice/picker.js';
-import { normalizeQQContactVoice } from '../voice/contact-voice.js';
-import { parseQQVoiceText } from '../voice/emotion-tags.js';
 import { mountQQSkin } from '../../content-presets/qq-skin.js';
-import { decorateQQAvatar, decorateQQBubble } from './appearance.js';
 import { t } from '../../i18n/index.js';
-import { createMediaViewerContent } from '../../ui-runtime/media-viewer-content.js';
 import { createMessageWindow, mergeMessagePage, reconcileMessageScrollAnchor } from './message-window.js';
 import { createAssistantUI } from './assistant.js';
-import {
-    fileToDataUrl,
-    loadImage,
-    pickImageFiles,
-} from '../../settings-app/services/media-upload.js';
-import { bindSettingsGroupedControls } from '../../settings-app/ui/settings-controls.js';
+import { fileToDataUrl, loadImage, pickImageFiles } from '../../settings-app/services/media-upload.js';
 import { openAvatarFrameCalibrationDialog } from './avatar-frame-calibration.js';
 import { createPhoneNavIconElement } from '../../phone-core/navigation-ui.js';
-import { getPhoneOverlayMountRoot } from '../../phone-core/shell-temporary-layer-host.js';
 import { isScrollContainerNearBottom } from '../../phone-core/stable-scroll-anchor.js';
 import { createPhoneViewScrollState } from '../../phone-core/view-scroll-state.js';
 import { getPhoneSettings } from '../../settings.js';
-import { createLazyLoader } from '../../utils/observers.js';
-import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
-import { showSettingsActionSheet, showSettingsOptionSheet, showSettingsSheet } from '../../settings-app/ui/settings-layer.js';
 import { createEmojiPanelTemporaryLayerController } from './emoji-panel.js';
 import { createStickerUploadDialog } from './sticker-upload-dialog.js';
-import {
-    bindConversationSwipeGesture,
-    resolveConversationSwipe,
-} from './conversation-swipe.js';
+import { bindConversationSwipeGesture, resolveConversationSwipe } from './conversation-swipe.js';
 import { bindMessageQuoteSwipeGesture } from './message-swipe.js';
 import {
-    createComposerAutoHeightController,
-    composerAction,
-    createComposerBatchSubmitter,
-    normalizeComposerSubmission,
+    createComposerAutoHeightController, createComposerBatchSubmitter, normalizeComposerSubmission,
     shouldSubmitComposerKey,
 } from './composer.js';
-import {
-    createQuoteDrafts,
-    createMessageMenuController,
-    quotePreviewText,
-    submitQuotedTextMessage,
-} from './message-menu.js';
-import {
-    createMessageSelection,
-    deleteSelectedMessages,
-    selectedMessagesInjectionAction,
-    shouldShowUnansweredIndicator,
-    updateSelectedMessagesInjection,
-} from './message-selection.js';
-import {
-    handleIncomingTransfer,
-    submitNarrativeMessage,
-    submitTransferMessage,
-    transferStatusLabel,
-    voiceDurationSeconds,
-} from './narrative-tools.js';
+import { createQuoteDrafts, createMessageMenuController, submitQuotedTextMessage } from './message-menu.js';
+import { createMessageSelection, deleteSelectedMessages } from './message-selection.js';
+import { handleIncomingTransfer, submitNarrativeMessage, submitTransferMessage } from './narrative-tools.js';
 import { createRenderLeaseCoordinator } from './render-lease-coordinator.js';
 import { createViewSnapshotCache } from './view-snapshot-cache.js';
-import {
-    consumePendingChatOpenTarget,
-    subscribePendingChatOpenTarget,
-} from './notification-navigation.js';
-import {
-    QQ_FIGMA_ROOT_ICON_MAP,
-    QQ_FIGMA_TOOL_ICON_MAP,
-    createQQFigmaIconElement,
-} from './figma-icons.js';
-import {
-    downloadImageLibraryPack,
-    pickImageLibraryPackFile,
-} from './image-library-pack-actions.js';
+import { consumePendingChatOpenTarget, subscribePendingChatOpenTarget } from './notification-navigation.js';
+import { QQ_FIGMA_ROOT_ICON_MAP, createQQFigmaIconElement } from './figma-icons.js';
 import { downloadJsonPack, pickJsonPackFile } from './json-pack-actions.js';
-import { normalizeQQV2TagName, parseQQV2TagInput } from '../domain/story-context-tags.js';
-import { messageTextColorCssValue } from '../domain/message-text-color.js';
-import { summarizeQQVoiceMessage } from '../voice/service.js';
-import { QQ_PLATFORM_ID, normalizeMessagingPlatform } from '../platforms.js';
-import { addOrMigratePrivateContact } from './platform-chat-core.js';
+import { createQQOverlays } from './overlays.js';
+import { createContactActions } from './contact-actions.js';
+import { asArray, asObject } from '../../utils/value-coercion.js';
+import { asText, asInteger, createElement, createButton, createCancelButton } from './qq-elements.js';
+import {
+    countGraphemes, normalizeContactName, messageContent, needsTimeDivider, chatTitle,
+    groupRoleLabel, chatStatusText, groupTransferRecipients, transferRecipientName,
+    canCurrentUserHandleTransfer, groupMemberManagementActions, groupLifecycleAction,
+    groupFriendCandidates, canCreateUserGroup, shouldRenameGroup, conversationDeletionCopy,
+    isNearMessageBottom, formatUnreadBadge, countIncomingJumpMessages, loadMessageRootModel,
+    planConversationListAnchor, messageScrollKeys, captureConversationListAnchor,
+    restoreConversationListAnchor, scheduleConversationListAnchorRestore,
+    contactDirectoryBucket, groupContactsForDirectory, profileViewModel, loadContactsRootModel,
+    shouldCloseConversationSwipe,
+} from './conversation-model.js';
+import {
+    EMPTY_PAGE, replaceMessageInPage, normalizeGeneratedImagePath,
+    createImageGenerationTaskController, createVoiceSynthesisTaskController,
+} from './message-tasks.js';
+import { qqSettingsGroup, createSettingsSaveQueue, loadQQSettingsModel, saveQQSettings } from './settings-model.js';
+import { createSettingsPages } from './settings-pages.js';
+import { currentProfileName, createProfilePages } from './profile-pages.js';
+import { createImageLibrary } from './image-library.js';
+import { createMessageStream } from './message-stream.js';
+import { createChatComposer, TOOL_META } from './chat-composer.js';
+import { createProfileImages } from './profile-images.js';
+import { createChatVisuals } from './chat-visuals.js';
 
 const TABS = Object.freeze([
     ['messages', '消息'],
@@ -94,909 +69,9 @@ const TAB_META = Object.freeze({
     settings: Object.freeze({ icon: QQ_FIGMA_ROOT_ICON_MAP.settings }),
 });
 
-const TOOL_META = Object.freeze({
-    voice: { get label() { return t("语音"); }, icon: 'microphone', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.voice },
-    image: { get label() { return t("图片"); }, icon: 'image', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.image },
-    video: { get label() { return t("视频"); }, icon: 'camera', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.video },
-    transfer: { get label() { return t("转账"); }, icon: 'wallet', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.transfer },
-    emoji: { get label() { return t("表情"); }, icon: 'face-smile', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.emoji },
-    plus: { get label() { return t("更多"); }, icon: 'circle-plus', figmaIcon: QQ_FIGMA_TOOL_ICON_MAP.plus },
-});
-
-const EMPTY_PAGE = Object.freeze({ items: [], hasMore: false, nextBeforeSequence: null });
-const DEFAULT_WORLDBOOK_INJECTION_COUNT = 30;
 const LOCAL_SEND_REASONS = ['manual-message-saved', 'manual-send-accepted', 'manual-request-retried'];
 
-const QQ_SETTINGS_GROUPS = Object.freeze([
-    Object.freeze({ kind: 'reply', get title() { return t("AI 回复与主动消息"); } }),
-    Object.freeze({ kind: 'context', get title() { return t("上下文"); } }),
-    Object.freeze({ kind: 'worldbook', get title() { return t("世界书注入"); } }),
-    Object.freeze({ kind: 'image-library', get title() { return t("图片资料"); } }),
-]);
-const QQ_WORLDBOOK_TIME_UNITS = new Set(['hour', 'day', 'month', 'year']);
-
-function asText(value) {
-    return String(value ?? '').trim();
-}
-
-function asArray(value) {
-    return Array.isArray(value) ? value : [];
-}
-
-function asObject(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-function asInteger(value, fallback = 0) {
-    const number = Number(value);
-    return Number.isInteger(number) ? number : fallback;
-}
-
-function settingKeywords(value) {
-    const seen = new Set();
-    return asText(value).split('\u3001').map(asText).filter((keyword) => {
-        const key = keyword.toLocaleLowerCase('zh-CN');
-        if (!keyword || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
-}
-
-function cloneQQSettingsForUi(settings) {
-    const source = asObject(settings);
-    const proactive = asObject(source.proactive);
-    const worldbook = asObject(source.worldbook);
-    const timeWindow = asObject(worldbook.timeWindow);
-    const hasExtractTag = Object.hasOwn(source, 'hostContextExtractTag');
-    return Object.freeze({
-        sendButtonEnabled: source.sendButtonEnabled === true,
-        activeApiPresetId: asText(source.activeApiPresetId),
-        assistantReplyPresetId: asText(source.assistantReplyPresetId),
-        privateReplyPresetId: asText(source.privateReplyPresetId),
-        privateProactivePresetId: asText(source.privateProactivePresetId),
-        groupReplyPresetId: asText(source.groupReplyPresetId),
-        groupProactivePresetId: asText(source.groupProactivePresetId),
-        hostContextTurns: asInteger(source.hostContextTurns),
-        conversationHistoryLimit: asInteger(source.conversationHistoryLimit),
-        hostContextExtractTag: hasExtractTag
-            ? (asText(source.hostContextExtractTag)
-                ? normalizeQQV2TagName(source.hostContextExtractTag) || 'content'
-                : '')
-            : 'content',
-        hostContextExcludeTags: Object.freeze(parseQQV2TagInput(source.hostContextExcludeTags).tags),
-        proactive: Object.freeze({
-            enabled: proactive.enabled === true,
-            everyTurns: asInteger(proactive.everyTurns, 5),
-            privateWeight: Math.max(0, Math.min(100, asInteger(proactive.privateWeight, 50))),
-        }),
-        worldbook: Object.freeze({
-            enabled: worldbook.enabled === true,
-            bookName: asText(worldbook.bookName),
-            channelName: asText(worldbook.channelName) || 'QQ',
-            injectionCount: asInteger(worldbook.injectionCount, DEFAULT_WORLDBOOK_INJECTION_COUNT),
-            timeWindow: Object.freeze(timeWindow.mode === 'all'
-                ? { mode: 'all' }
-                : {
-                    mode: 'relative',
-                    value: asInteger(timeWindow.value, 1),
-                    unit: QQ_WORLDBOOK_TIME_UNITS.has(timeWindow.unit) ? timeWindow.unit : 'month',
-                }),
-            light: worldbook.light === 'green' ? 'green' : 'blue',
-            depth: asInteger(worldbook.depth, 999),
-            keywords: Object.freeze(asArray(worldbook.keywords).map(asText).filter(Boolean)),
-        }),
-    });
-}
-
-function qqSettingsGroup(kind) {
-    return QQ_SETTINGS_GROUPS.find((group) => group.kind === kind) || null;
-}
-
-function qqSettingsPatch(kind, values = {}, field = '') {
-    const source = asObject(values);
-    if (kind === 'reply') {
-        if (field === 'activeApiPresetId') return { activeApiPresetId: asText(source.activeApiPresetId) };
-        if (field === 'assistantReplyPresetId') return { assistantReplyPresetId: asText(source.assistantReplyPresetId) };
-        if (field === 'privateReplyPresetId') return { privateReplyPresetId: asText(source.privateReplyPresetId) };
-        if (field === 'privateProactivePresetId') return { privateProactivePresetId: asText(source.privateProactivePresetId) };
-        if (field === 'groupReplyPresetId') return { groupReplyPresetId: asText(source.groupReplyPresetId) };
-        if (field === 'groupProactivePresetId') return { groupProactivePresetId: asText(source.groupProactivePresetId) };
-        if (field === 'enabled') return { proactive: { enabled: source.enabled === true } };
-        if (field === 'everyTurns') return { proactive: { everyTurns: asInteger(source.everyTurns, 0) } };
-        if (field === 'privateWeight') return { proactive: { privateWeight: asInteger(source.privateWeight, 50) } };
-        if (field) return null;
-        return {
-            activeApiPresetId: asText(source.activeApiPresetId),
-            assistantReplyPresetId: asText(source.assistantReplyPresetId),
-            privateReplyPresetId: asText(source.privateReplyPresetId),
-            privateProactivePresetId: asText(source.privateProactivePresetId),
-            groupReplyPresetId: asText(source.groupReplyPresetId),
-            groupProactivePresetId: asText(source.groupProactivePresetId),
-            proactive: {
-                enabled: source.enabled === true,
-                everyTurns: asInteger(source.everyTurns, 0),
-                privateWeight: asInteger(source.privateWeight, 50),
-            },
-        };
-    }
-    if (kind === 'context') {
-        if (field === 'hostContextTurns') return { hostContextTurns: asInteger(source.hostContextTurns) };
-        if (field === 'hostContextExtractTag') {
-            return { hostContextExtractTag: asText(source.hostContextExtractTag) };
-        }
-        if (field === 'hostContextExcludeTags') {
-            return { hostContextExcludeTags: asArray(source.hostContextExcludeTags) };
-        }
-        if (field === 'conversationHistoryLimit') {
-            return { conversationHistoryLimit: asInteger(source.conversationHistoryLimit) };
-        }
-        if (field) return null;
-        return {
-            hostContextTurns: asInteger(source.hostContextTurns),
-            hostContextExtractTag: asText(source.hostContextExtractTag),
-            hostContextExcludeTags: asArray(source.hostContextExcludeTags),
-            conversationHistoryLimit: asInteger(source.conversationHistoryLimit),
-        };
-    }
-    if (kind === 'proactive') {
-        return {
-            privateProactivePresetId: asText(source.privateProactivePresetId),
-            proactive: {
-                enabled: source.enabled === true,
-                everyTurns: asInteger(source.everyTurns, 0),
-            },
-        };
-    }
-    if (kind === 'worldbook') {
-        const mode = source.timeWindowMode === 'all' ? 'all' : 'relative';
-        const timeWindow = mode === 'all'
-            ? { mode }
-            : {
-                mode,
-                value: asInteger(source.timeWindowValue, 0),
-                unit: QQ_WORLDBOOK_TIME_UNITS.has(source.timeWindowUnit) ? source.timeWindowUnit : 'month',
-            };
-        if (field === 'enabled') return { worldbook: { enabled: source.enabled === true } };
-        if (field === 'bookName') return { worldbook: { bookName: asText(source.bookName) } };
-        if (field === 'channelName') return { worldbook: { channelName: asText(source.channelName) || 'QQ' } };
-        if (['timeWindowMode', 'timeWindowValue', 'timeWindowUnit'].includes(field)) {
-            return { worldbook: { timeWindow } };
-        }
-        if (field === 'injectionCount') {
-            return { worldbook: { injectionCount: asInteger(source.injectionCount, -1) } };
-        }
-        if (field === 'light') return { worldbook: { light: source.light === 'green' ? 'green' : 'blue' } };
-        if (field === 'depth') return { worldbook: { depth: asInteger(source.depth, -1) } };
-        if (field === 'keywords') return { worldbook: { keywords: settingKeywords(source.keywords) } };
-        if (field) return null;
-        return {
-            worldbook: {
-                enabled: source.enabled === true,
-                bookName: asText(source.bookName),
-                channelName: asText(source.channelName) || 'QQ',
-                timeWindow,
-                injectionCount: asInteger(source.injectionCount, -1),
-                light: source.light === 'green' ? 'green' : 'blue',
-                depth: asInteger(source.depth, -1),
-                keywords: settingKeywords(source.keywords),
-            },
-        };
-    }
-    return null;
-}
-
-function createSettingsSaveQueue() {
-    let saveQueue = Promise.resolve();
-    return (operation) => {
-        const nextOperation = saveQueue.then(operation, operation);
-        saveQueue = nextOperation.catch(() => {});
-        return nextOperation;
-    };
-}
-
-async function loadQQSettingsModel(facade) {
-    const result = await facade?.query?.bootstrap?.();
-    if (!result?.ok) return result || Object.freeze({ ok: false, status: 'unavailable' });
-    const scopeId = asText(result.context?.scopeId);
-    if (!scopeId) return Object.freeze({ ok: false, status: 'unavailable', reason: 'scope-required' });
-    return Object.freeze({
-        ok: true,
-        status: asText(result.status) || 'ready',
-        scopeId,
-        groups: QQ_SETTINGS_GROUPS,
-        settings: cloneQQSettingsForUi(result.globalSettings),
-    });
-}
-
-async function saveQQSettings(facade, { scopeId, kind, field, values } = {}) {
-    const expectedScopeId = asText(scopeId);
-    const settings = qqSettingsPatch(kind, values, asText(field));
-    if (!expectedScopeId || !settings) return Object.freeze({ ok: false, status: 'invalid', reason: 'settings-invalid' });
-    const current = await facade?.query?.currentContext?.();
-    if (!current?.ok || asText(current.context?.scopeId) !== expectedScopeId) {
-        return Object.freeze({ ok: false, status: 'stale', reason: 'scope-changed' });
-    }
-    return facade.intent.updateGlobalSettings({ scopeId: expectedScopeId, settings });
-}
-
-function initial(value) {
-    return Array.from(asText(value))[0] || '?';
-}
-
-function createElement(tagName, className = '') {
-    const element = document.createElement(tagName);
-    if (className) element.className = className;
-    return element;
-}
-
-function createButton(label, className = '', attributes = {}) {
-    const button = createElement('button', className);
-    button.type = 'button';
-    button.textContent = label;
-    Object.entries(attributes).forEach(([name, value]) => button.setAttribute(name, value));
-    return button;
-}
-
-function normalizeName(value) {
-    return asText(value).normalize('NFKC').replace(/\s+/g, ' ');
-}
-
-function graphemeSegments(value) {
-    const text = String(value ?? '');
-    if (typeof Intl?.Segmenter === 'function') {
-        return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)]
-            .map((item) => item.segment);
-    }
-    return Array.from(text);
-}
-
-function countGraphemes(value) {
-    return graphemeSegments(value).length;
-}
-
-function normalizeContactName(value) {
-    const normalized = String(value ?? '')
-        .normalize('NFKC')
-        .replace(/\s+/gu, ' ')
-        .trim();
-    return graphemeSegments(normalized).slice(0, 32).join('');
-}
-
-function messagePreview(message) {
-    if (!message) return '';
-    const labels = {
-        voice: t("[语音]"),
-        image: t("[图片]"),
-        video: t("[视频]"),
-        transfer: t("[转账]"),
-        sticker: t("[表情]"),
-    };
-    return labels[message.type] || parseQQVoiceText(message.content).displayText;
-}
-
-function messageContent(message) {
-    if (message.type === 'transfer') {
-        const transfer = message.transfer || {};
-        return `${asText(transfer.amount)} ${asText(transfer.currency)}`.trim();
-    }
-    return String(message.content ?? '');
-}
-
-function parseStoryTime(value) {
-    const text = asText(value);
-    if (!text) return null;
-    const match = text.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/);
-    if (!match) return null;
-    const [, year, month, day, hour, minute] = match;
-    const timestamp = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
-    return Number.isFinite(timestamp) ? timestamp : null;
-}
-
-function storyDayStart(timestamp) {
-    if (!timestamp) return null;
-    const date = new Date(timestamp);
-    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
-function formatListTimestamp(timestamp, currentDay) {
-    if (!timestamp) return '';
-    const date = new Date(timestamp);
-    const time = `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
-    if (currentDay === null) return time;
-    const dayDistance = Math.floor((currentDay
-        - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())) / (24 * 60 * 60 * 1000));
-    if (dayDistance <= 0) return time;
-    if (dayDistance === 1) return t("昨天");
-    if (dayDistance < 7) return t`${dayDistance}天前`;
-    if (dayDistance < 28) return t`${Math.floor(dayDistance / 7)}周前`;
-    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
-}
-
-function formatMessageTime(value, currentStoryTime) {
-    const timestamp = parseStoryTime(value);
-    const current = parseStoryTime(currentStoryTime);
-    if (!timestamp) return '';
-    const date = new Date(timestamp);
-    const time = `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
-    if (!current) return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')} ${time}`;
-    const dayDistance = Math.floor((Date.UTC(
-        new Date(current).getUTCFullYear(),
-        new Date(current).getUTCMonth(),
-        new Date(current).getUTCDate(),
-    ) - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())) / (24 * 60 * 60 * 1000));
-    if (dayDistance === 0) return t`今天 ${time}`;
-    if (dayDistance === 1) return t`昨天 ${time}`;
-    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')} ${time}`;
-}
-
-function needsTimeDivider(previous, message) {
-    if (!previous) return Boolean(asText(message?.storyTime));
-    const previousTime = parseStoryTime(previous.storyTime);
-    const currentTime = parseStoryTime(message.storyTime);
-    if (!previousTime || !currentTime) return false;
-    return new Date(previousTime).toDateString() !== new Date(currentTime).toDateString()
-        || currentTime - previousTime >= 30 * 60 * 1000;
-}
-
-function chatTitle(conversation) {
-    return asText(conversation?.remark)
-        || asText(conversation?.title)
-        || asText(conversation?.person?.formalName)
-        || '?';
-}
-
-function groupRoleLabel(group, personId) {
-    const id = asText(personId);
-    if (!id) return '';
-    if (asText(group?.ownerId) === id) return t("群主");
-    return asArray(group?.adminIds).includes(id) ? t("管理员") : '';
-}
-
-function chatStatusText(conversation) {
-    if (conversation?.kind !== 'group') return t("在线");
-    const group = asObject(conversation.group);
-    const memberCount = asArray(group.memberIds).length + (group.selfExited === true ? 0 : 1);
-    return t`${group.selfExited === true ? t("已退出 · ") : ''}${memberCount}名成员`;
-}
-
-function groupTransferRecipients(conversation) {
-    if (conversation?.kind !== 'group') return [];
-    return asArray(conversation?.group?.members).filter((member) => (
-        asText(member?.personId) && member.personId !== '__self__'
-    ));
-}
-
-function transferRecipientName(conversation, message) {
-    const recipientId = asText(message?.transfer?.recipientId);
-    if (!recipientId) return '';
-    if (recipientId === '__self__') return t("你");
-    const person = groupTransferRecipients(conversation)
-        .find((member) => member.personId === recipientId);
-    return asText(person?.formalName) || recipientId;
-}
-
-function canCurrentUserHandleTransfer(conversation, message) {
-    if (message?.senderType === 'self' || message?.transfer?.status !== 'pending') return false;
-    if (conversation?.kind !== 'group') return true;
-    return asText(message?.transfer?.recipientId) === '__self__';
-}
-
-function groupMemberManagementActions(group, personId) {
-    const source = asObject(group);
-    const targetId = asText(personId);
-    if (!targetId || source.status !== 'active' || source.selfExited === true) return [];
-    const targetRole = asText(source.ownerId) === targetId ? 'owner'
-        : asArray(source.adminIds).includes(targetId) ? 'admin' : 'member';
-    if (targetRole === 'owner') return [];
-    const muted = Boolean(asObject(source.mutes)[targetId]);
-    if (source.selfRole === 'owner') {
-        return [
-            targetRole === 'admin' ? 'revoke-admin' : 'appoint-admin',
-            muted ? 'unmute' : 'mute',
-            'kick',
-            'transfer-owner',
-        ];
-    }
-    if (source.selfRole === 'admin' && targetRole === 'member') {
-        return [muted ? 'unmute' : 'mute', 'kick'];
-    }
-    return [];
-}
-
-function groupLifecycleAction(group) {
-    const source = asObject(group);
-    if (source.status !== 'active' || source.selfExited === true) return '';
-    if (source.selfRole === 'owner') return 'dissolve';
-    return source.selfRole === 'admin' || source.selfRole === 'member' ? 'leave' : '';
-}
-
-function isQQPlatformConversation(conversation) {
-    return normalizeMessagingPlatform(conversation?.platform) === QQ_PLATFORM_ID;
-}
-
-function groupFriendCandidates(conversations, excludedPersonIds = []) {
-    const excluded = new Set(asArray(excludedPersonIds).map(asText).filter(Boolean));
-    return asArray(conversations).filter((conversation) => (
-        conversation?.kind === 'private'
-        && ['active', 'contact'].includes(conversation.status)
-        && isQQPlatformConversation(conversation)
-        && asText(conversation.personId)
-        && !excluded.has(conversation.personId)
-    ));
-}
-
-function canCreateUserGroup(name, memberIds) {
-    return Boolean(asText(name) && new Set(asArray(memberIds).map(asText).filter(Boolean)).size >= 2);
-}
-
-function shouldRenameGroup(group, nextName) {
-    const source = asObject(group);
-    const name = asText(nextName);
-    return Boolean(
-        name
-        && source.status === 'active'
-        && source.selfExited !== true
-        && ['owner', 'admin'].includes(source.selfRole)
-        && name !== asText(source.name),
-    );
-}
-
-function conversationDeletionCopy(conversation) {
-    const activeGroup = conversation?.kind === 'group'
-        && conversation.status === 'active'
-        && conversation.group?.status === 'active'
-        && conversation.group?.selfExited !== true;
-    if (activeGroup) {
-        return Object.freeze({
-            title: t("清空聊天记录"),
-            message: t("只会清空当前群聊历史并从消息页隐藏，群联系人仍会保留。"),
-            confirmLabel: t("清空"),
-        });
-    }
-    if (conversation?.kind === 'group') {
-        return Object.freeze({
-            title: t("删除群聊"),
-            message: t("将永久删除该群聊及本地历史，删除后不可恢复。"),
-            confirmLabel: t("删除"),
-        });
-    }
-    return Object.freeze({
-        title: t("删除会话"),
-        message: t("确定删除该会话吗？删除后不可恢复"),
-        confirmLabel: t("删除"),
-    });
-}
-
-function replaceMessageInPage(page = EMPTY_PAGE, replacement = {}) {
-    const messageId = asText(replacement?.messageId);
-    if (!messageId) return page;
-    let replaced = false;
-    const items = asArray(page?.items).map((message) => {
-        if (asText(message?.messageId) !== messageId) return message;
-        replaced = true;
-        return replacement;
-    });
-    if (!replaced) return page;
-    return Object.freeze({
-        ...page,
-        items: Object.freeze(items),
-    });
-}
-
-const GENERATED_IMAGE_EXTENSIONS = new Set(['bmp', 'gif', 'jfif', 'jpeg', 'jpg', 'png', 'webp']);
-
-function normalizeGeneratedImagePath(value) {
-    const imagePath = asText(value);
-    if (!imagePath
-        || imagePath.length > 2048
-        || imagePath.startsWith('/')
-        || imagePath.includes('\\')
-        || /[%:?#\u0000-\u001f\u007f]/u.test(imagePath)) {
-        return '';
-    }
-    const segments = imagePath.split('/');
-    if (segments.length < 3
-        || segments[0] !== 'user'
-        || segments[1] !== 'images'
-        || segments.some((segment) => !segment || segment === '.' || segment === '..')) {
-        return '';
-    }
-    const extension = segments.at(-1).split('.').at(-1).toLowerCase();
-    return GENERATED_IMAGE_EXTENSIONS.has(extension) ? imagePath : '';
-}
-
-function createImageGenerationTaskController({
-    tasks = new Map(),
-    request,
-    readPage = () => EMPTY_PAGE,
-    writePage = () => {},
-    render = async () => {},
-    notifyFailure = () => {},
-    isConversationVisible = () => true,
-    reportError = () => {},
-} = {}) {
-    if (typeof request !== 'function') {
-        throw new TypeError('Image generation task controller needs a request function');
-    }
-
-    const renderCurrentMessages = async () => {
-        try {
-            await render({ refreshMessages: false });
-        } catch (error) {
-            reportError(error);
-        }
-    };
-
-    const generate = async ({ conversationId, messageId } = {}) => {
-        const normalizedConversationId = asText(conversationId);
-        const normalizedMessageId = asText(messageId);
-        if (!normalizedConversationId || !normalizedMessageId) {
-            return Object.freeze({ ok: false, status: 'invalid' });
-        }
-        if (tasks.has(normalizedMessageId)) {
-            return Object.freeze({ ok: false, status: 'busy' });
-        }
-
-        tasks.set(normalizedMessageId, Object.freeze({ conversationId: normalizedConversationId }));
-        let result = Object.freeze({ ok: false, status: 'failed' });
-        let failed = false;
-        try {
-            await renderCurrentMessages();
-            result = await request({
-                conversationId: normalizedConversationId,
-                messageId: normalizedMessageId,
-            });
-            const replacement = asObject(result?.result).message;
-            if (result?.ok !== true || asText(replacement?.messageId) !== normalizedMessageId) {
-                failed = true;
-            } else {
-                writePage(
-                    normalizedConversationId,
-                    replaceMessageInPage(readPage(normalizedConversationId), replacement),
-                );
-            }
-        } catch (error) {
-            failed = true;
-            result = Object.freeze({ ok: false, status: 'failed', error });
-        } finally {
-            tasks.delete(normalizedMessageId);
-            if (failed) {
-                try {
-                    notifyFailure();
-                } catch {
-                    // A notification cannot block per-message loading cleanup.
-                }
-            }
-            if (isConversationVisible(normalizedConversationId)) {
-                await renderCurrentMessages();
-            }
-        }
-        return result;
-    };
-
-    return Object.freeze({
-        generate,
-        isLoading: (messageId) => tasks.has(asText(messageId)),
-        clear: () => tasks.clear(),
-    });
-}
-
-/**
- * 单条语音的合成任务控制器：同一个 messageId 只跑一次，成功后就地替换消息，
- * 失败时保留原气泡并让调用方提示错误。
- */
-function createVoiceSynthesisTaskController({
-    tasks = new Map(),
-    request,
-    readPage = () => EMPTY_PAGE,
-    writePage = () => {},
-    render = async () => {},
-    notifyFailure = () => {},
-    isConversationVisible = () => true,
-    reportError = () => {},
-} = {}) {
-    if (typeof request !== 'function') {
-        throw new TypeError('Voice synthesis task controller needs a request function');
-    }
-
-    const renderCurrentMessages = async () => {
-        try {
-            await render({ refreshMessages: false });
-        } catch (error) {
-            reportError(error);
-        }
-    };
-
-    const synthesize = async ({ conversationId, messageId } = {}) => {
-        const normalizedConversationId = asText(conversationId);
-        const normalizedMessageId = asText(messageId);
-        if (!normalizedConversationId || !normalizedMessageId) {
-            return Object.freeze({ ok: false, status: 'invalid' });
-        }
-        if (tasks.has(normalizedMessageId)) {
-            return Object.freeze({ ok: false, status: 'busy' });
-        }
-
-        tasks.set(normalizedMessageId, Object.freeze({ conversationId: normalizedConversationId }));
-        let result = Object.freeze({ ok: false, status: 'failed' });
-        let failed = false;
-        try {
-            await renderCurrentMessages();
-            result = await request({
-                conversationId: normalizedConversationId,
-                messageId: normalizedMessageId,
-            });
-            const replacement = asObject(result?.result).message;
-            if (result?.ok !== true || asText(replacement?.messageId) !== normalizedMessageId) {
-                failed = true;
-            } else {
-                writePage(
-                    normalizedConversationId,
-                    replaceMessageInPage(readPage(normalizedConversationId), replacement),
-                );
-            }
-        } catch (error) {
-            failed = true;
-            result = Object.freeze({ ok: false, status: 'failed', error });
-        } finally {
-            tasks.delete(normalizedMessageId);
-            if (failed && isConversationVisible(normalizedConversationId)
-                && !['scope_inactive', 'request_cancelled', 'voice_aborted'].includes(result?.error?.code)) {
-                try {
-                    notifyFailure();
-                } catch {
-                    // 通知失败不能阻断加载态清理。
-                }
-            }
-            if (isConversationVisible(normalizedConversationId)) {
-                await renderCurrentMessages();
-            }
-        }
-        return result;
-    };
-
-    return Object.freeze({
-        synthesize,
-        isLoading: (messageId) => tasks.has(asText(messageId)),
-        clear: () => tasks.clear(),
-    });
-}
-
-function isNearMessageBottom({ scrollTop = 0, clientHeight = 0, scrollHeight = 0, threshold = 32 } = {}) {
-    return Number(scrollHeight) - (Number(scrollTop) + Number(clientHeight)) <= Number(threshold);
-}
-function isVisibleConversation(conversation) {
-    if (!isQQPlatformConversation(conversation)) return false;
-    if (conversation?.kind === 'group') return conversation.hiddenFromMessages !== true;
-    return conversation?.kind === 'private' && conversation.status !== 'contact';
-}
-
-
-export function formatUnreadBadge(count) {
-    const safeCount = Number.isFinite(Number(count)) ? Math.max(0, Math.trunc(Number(count))) : 0;
-    if (safeCount <= 0) return '';
-    return safeCount > 99 ? '99+' : String(safeCount);
-}
-
-export function countIncomingJumpMessages(messages, knownMessageIds = new Set(), { atBottom = false } = {}) {
-    if (atBottom) return 0;
-    const known = knownMessageIds instanceof Set ? knownMessageIds : new Set(asArray(knownMessageIds));
-    return asArray(messages).filter((message) => (
-        message?.senderType === 'person' && !known.has(asText(message.messageId))
-    )).length;
-}
-
-function hasRealMessage(conversation) {
-    return Boolean(asText(conversation?.lastMessage?.messageId));
-}
-
-function createMessageRootRow(conversation, index, currentDay) {
-    const preview = messagePreview(conversation?.lastMessage);
-    const senderName = conversation?.lastMessage?.senderType === 'self'
-        ? t("我")
-        : asText(conversation?.lastMessage?.senderName);
-    const timestamp = parseStoryTime(conversation?.lastMessage?.storyTime);
-    return Object.freeze({
-        conversation,
-        index,
-        hasMessage: hasRealMessage(conversation),
-        activityTimestamp: timestamp ?? Number.NEGATIVE_INFINITY,
-        preview: conversation?.kind === 'group' && senderName && preview
-            ? `${senderName}：${preview}`
-            : preview,
-        time: formatListTimestamp(timestamp, currentDay),
-        unreadLabel: formatUnreadBadge(conversation?.unreadCount),
-    });
-}
-
-function compareMessageRootRows(left, right) {
-    if (left.hasMessage !== right.hasMessage) return left.hasMessage ? -1 : 1;
-    if (!left.hasMessage) return left.index - right.index;
-    if (left.activityTimestamp !== right.activityTimestamp) return right.activityTimestamp - left.activityTimestamp;
-    return left.index - right.index;
-}
-
-async function loadMessageRootModel(facade, assistant = false) {
-    const query = facade?.query || {};
-    const [conversationResult, contextResult] = await Promise.all([
-        assistant ? query.assistantConversations() : typeof query.conversations === 'function' ? query.conversations() : undefined,
-        typeof query.currentContext === 'function' ? query.currentContext() : undefined,
-    ]);
-    const currentStoryTime = contextResult?.ok ? asText(contextResult.context?.storyTime) : '';
-    const currentDay = storyDayStart(parseStoryTime(currentStoryTime));
-    const rows = (conversationResult?.ok ? asArray(conversationResult.conversations) : [])
-        .filter(isVisibleConversation)
-        .map((conversation, index) => createMessageRootRow(conversation, index, currentDay))
-        .sort(compareMessageRootRows);
-    return Object.freeze({
-        chrome: Object.freeze({ hasSearch: true, hasPresence: true, hasAddMount: true }),
-        currentStoryTime,
-        rows: Object.freeze(rows),
-    });
-}
-
-function planConversationListAnchor({
-    previousConversationIds = [],
-    nextConversationIds = [],
-    anchorConversationId = '',
-    previousScrollTop = 0,
-    previousAnchorOffset = 0,
-    nextAnchorOffset = 0,
-} = {}) {
-    const conversationId = asText(anchorConversationId);
-    if (!conversationId || !previousConversationIds.includes(conversationId) || !nextConversationIds.includes(conversationId)) {
-        return null;
-    }
-    return Object.freeze({
-        conversationId,
-        scrollTop: Number(previousScrollTop) + Number(nextAnchorOffset) - Number(previousAnchorOffset),
-    });
-}
-
-function messageScrollKeys(root) {
-    return Array.from(root.querySelectorAll('[data-qq-scroll-key]'), node => node.dataset.qqScrollKey);
-}
-
-function conversationListRows(root) {
-    if (typeof root?.querySelectorAll !== 'function') return [];
-    return [...root.querySelectorAll('[data-qq-conversation-id]')];
-}
-
-function captureConversationListAnchor(root) {
-    if (!root || typeof root.getBoundingClientRect !== 'function') return null;
-    const rows = conversationListRows(root);
-    const rootRect = root.getBoundingClientRect();
-    const anchor = rows.find((row) => {
-        const rect = row.getBoundingClientRect?.();
-        return rect && rect.bottom > rootRect.top && rect.top < rootRect.bottom;
-    });
-    const anchorConversationId = asText(anchor?.dataset?.qqConversationId);
-    if (!anchorConversationId) return null;
-    return Object.freeze({
-        previousConversationIds: Object.freeze(rows.map((row) => row.dataset?.qqConversationId).map(asText).filter(Boolean)),
-        anchorConversationId,
-        previousScrollTop: Number(root.scrollTop) || 0,
-        previousAnchorOffset: anchor.getBoundingClientRect().top - rootRect.top,
-    });
-}
-
-function restoreConversationListAnchor(root, anchor) {
-    if (!root || !anchor || typeof root.getBoundingClientRect !== 'function') return false;
-    const rows = conversationListRows(root);
-    const target = rows.find((row) => row.dataset?.qqConversationId === anchor.anchorConversationId);
-    if (!target) return false;
-    const plan = planConversationListAnchor({
-        ...anchor,
-        nextConversationIds: rows.map((row) => row.dataset?.qqConversationId).map(asText).filter(Boolean),
-        nextAnchorOffset: target.getBoundingClientRect().top - root.getBoundingClientRect().top,
-    });
-    if (!plan) return false;
-    root.scrollTop = plan.scrollTop;
-    return true;
-}
-
-function scheduleConversationListAnchorRestore({
-    anchor,
-    token,
-    isActive,
-    getRoot,
-    enqueue = queueMicrotask,
-} = {}) {
-    if (!anchor || typeof isActive !== 'function' || typeof getRoot !== 'function' || typeof enqueue !== 'function') return;
-    enqueue(() => {
-        if (!isActive(token)) return;
-        restoreConversationListAnchor(getRoot(), anchor);
-    });
-}
-
-function isContact(conversation) {
-    if (conversation?.kind === 'group') {
-        return conversation.status !== 'dissolved' && conversation.group?.status !== 'dissolved';
-    }
-    return conversation?.kind === 'private' && (conversation.status === 'active' || conversation.status === 'contact');
-}
-
-function contactFormalName(conversation) {
-    return asText(conversation?.formalName)
-        || asText(conversation?.person?.formalName)
-        || asText(conversation?.title)
-        || '?';
-}
-
-
-const CONTACT_SECTION_KEYS = Object.freeze([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']);
-const CONTACT_PINYIN_BOUNDARIES = Object.freeze([
-    ['A', '\u963f'], ['B', '\u516b'], ['C', '\u64e6'], ['D', '\u642d'], ['E', '\u86fe'], ['F', '\u53d1'],
-    ['G', '\u5676'], ['H', '\u54c8'], ['J', '\u51fb'], ['K', '\u5496'], ['L', '\u62c9'], ['M', '\u5988'],
-    ['N', '\u62ff'], ['O', '\u54e6'], ['P', '\u556a'], ['Q', '\u671f'], ['R', '\u7136'], ['S', '\u6492'],
-    ['T', '\u584c'], ['W', '\u6316'], ['X', '\u6614'], ['Y', '\u538b'], ['Z', '\u531d'],
-]);
-const CONTACT_COLLATOR = new Intl.Collator('zh-Hans-CN', { sensitivity: 'base' });
-
-function contactDirectoryBucket(value) {
-    const first = Array.from(asText(value))[0] || '';
-    const latin = first.normalize('NFKD').replace(/\p{Diacritic}/gu, '').toUpperCase();
-    if (/^[A-Z]$/.test(latin)) return latin;
-    if (!/[\u3400-\u9fff]/.test(first)) return '#';
-    let bucket = '#';
-    for (const [letter, boundary] of CONTACT_PINYIN_BOUNDARIES) {
-        if (CONTACT_COLLATOR.compare(first, boundary) < 0) break;
-        bucket = letter;
-    }
-    return bucket;
-}
-
-function groupContactsForDirectory(contacts) {
-    const grouped = new Map();
-    asArray(contacts).forEach((contact) => {
-        const letter = contactDirectoryBucket(contact.formalName);
-        if (!grouped.has(letter)) grouped.set(letter, []);
-        grouped.get(letter).push(contact);
-    });
-    return Object.freeze(CONTACT_SECTION_KEYS
-        .filter((letter) => grouped.has(letter))
-        .map((letter) => Object.freeze({
-            letter,
-            contacts: Object.freeze(grouped.get(letter).sort((left, right) => CONTACT_COLLATOR.compare(left.formalName, right.formalName))),
-        })));
-}
-
-function profileViewModel(conversation) {
-    const status = asText(conversation?.status);
-    const isFriend = status === 'active' || status === 'contact';
-    const isReadonly = status === 'readonly';
-    return Object.freeze({
-        conversationId: asText(conversation?.conversationId),
-        formalName: contactFormalName(conversation),
-        status,
-        isFriend,
-        messageLabel: isReadonly ? t("查看消息") : t("发消息"),
-        actions: Object.freeze(isFriend
-            ? ['remove-friend', 'edit-profile', 'message']
-            : isReadonly
-                ? ['restore-friend', 'edit-profile', 'message']
-                : []),
-    });
-}
-
-async function loadContactsRootModel(facade) {
-    const result = await facade?.query?.conversations?.();
-    const conversations = result?.ok ? asArray(result.conversations) : [];
-    const contacts = Object.freeze(conversations
-        .filter((conversation) => isQQPlatformConversation(conversation) && isContact(conversation))
-        .map((conversation) => Object.freeze({
-            ...profileViewModel(conversation),
-            conversation,
-        })));
-    return Object.freeze({ contacts, sections: groupContactsForDirectory(contacts) });
-}
-
-
-export function shouldCloseConversationSwipe(openedConversationId, targetConversationId, actionConversationId) {
-    const opened = asText(openedConversationId);
-    return Boolean(opened && opened !== asText(targetConversationId) && opened !== asText(actionConversationId));
-}
-
+export { formatUnreadBadge, countIncomingJumpMessages, shouldCloseConversationSwipe } from './conversation-model.js';
 function createMediaRenderLeaseCoordinator(facade, { cacheLimit = 0, decodeImage = false } = {}) {
     return createRenderLeaseCoordinator({
         acquire: async (assetId) => {
@@ -1017,40 +92,6 @@ function createMediaRenderLeaseCoordinator(facade, { cacheLimit = 0, decodeImage
         },
         release: (render) => facade.intent.releaseMediaRender?.({ leaseId: render.leaseId }),
         cacheLimit,
-    });
-}
-
-function createBoundedTaskQueue(limit = 4) {
-    const concurrency = Math.max(1, Math.trunc(Number(limit) || 1));
-    const pending = [];
-    let active = 0;
-    let disposed = false;
-
-    const drain = () => {
-        while (!disposed && active < concurrency && pending.length > 0) {
-            const task = pending.shift();
-            active += 1;
-            Promise.resolve()
-                .then(task)
-                .catch(() => {})
-                .finally(() => {
-                    active -= 1;
-                    drain();
-                });
-        }
-    };
-
-    return Object.freeze({
-        add(task) {
-            if (disposed || typeof task !== 'function') return false;
-            pending.push(task);
-            drain();
-            return true;
-        },
-        dispose() {
-            disposed = true;
-            pending.length = 0;
-        },
     });
 }
 
@@ -1084,7 +125,6 @@ export const __test__ = Object.freeze({
     replaceMessageInPage,
     normalizeGeneratedImagePath,
     createImageGenerationTaskController,
-    createBoundedTaskQueue,
     needsTimeDivider,
     isNearMessageBottom,
     resolveConversationSwipe,
@@ -1116,20 +156,27 @@ export function createQQApp({
     let resolveReady;
     const ready = new Promise(resolve => { resolveReady = resolve; });
     const settleReady = (result) => { resolveReady?.(result); resolveReady = null; };
-    let overlay = null;
-    let overlayCleanup = null;
     let proactiveTriggerPending = false;
-    let restoreOverlayFocus = null;
     let tab = 'messages';
     let page = null;
-    let openedChatId = '';
+    const syncOpenedChat = createOpenedConversationSync({
+        facade, getScopeId: () => scopeId,
+        getOpenedConversationId: () => page?.type === 'chat' ? page.conversationId : '',
+        isVisible, isDisposed: () => disposed || !isCurrent(),
+        onOpenError: error => {
+            report(new Error(error?.message || t("无法打开会话")));
+            void back().catch(report);
+        },
+    });
     let openSwipeConversationId = '';
     let emojiOpen = false;
     let displayedViewKey = '';
     const drafts = new Map();
     const quoteDrafts = createQuoteDrafts();
     const mentionDrafts = new Map();
-    const composerAutoHeight = createComposerAutoHeightController();
+    const composerAutoHeight = createComposerAutoHeightController({
+        getMessageStream: () => viewport?.querySelector('[data-qq-message-stream]'),
+    });
     const messageSelection = createMessageSelection();
     let messageSelectionConversationId = '';
     const pages = createMessageWindow({
@@ -1140,17 +187,7 @@ export function createQQApp({
     const conversationSnapshots = new Map();
     const jumpCounts = new Map();
     const renderLeaseSessions = new Map();
-    let profileLibraryPickerSession = null;
-    let profileLibraryPickerRequest = 0;
-    const selectedImageAssetIds = new Set();
-    const selectedStickerIds = new Set();
-    const imageGenerationTasks = new Map();
-    const voiceSynthesisTasks = new Map();
     let voiceBindings = new Map();
-    let imageLibrarySelectionMode = false;
-    let imageLibraryLazyLoading = null;
-    let imageLibraryView = null;
-    const enqueueSettingsSave = createSettingsSaveQueue();
     const localChanges = new Set();
 
     const requestRefresh = () => {
@@ -1182,17 +219,6 @@ export function createQQApp({
             }
         }
         return consumed;
-    };
-
-    const clearImageLibrarySelection = () => {
-        selectedImageAssetIds.clear();
-        selectedStickerIds.clear();
-        imageLibrarySelectionMode = false;
-    };
-    const disposeImageLibraryLazyLoading = () => {
-        imageLibraryLazyLoading?.dispose();
-        imageLibraryLazyLoading = null;
-        imageLibraryView = null;
     };
 
     const mediaRenderLeases = createMediaRenderLeaseCoordinator(facade);
@@ -1276,29 +302,6 @@ export function createQQApp({
 
     const leaseSessionFor = (token = renderEpoch) => renderLeaseSessions.get(token);
 
-    const abortProfileLibraryPickerSession = () => {
-        const session = profileLibraryPickerSession;
-        profileLibraryPickerSession = null;
-        if (session) void session.abort();
-    };
-
-    const clearOverlay = () => {
-        profileLibraryPickerRequest += 1;
-        abortProfileLibraryPickerSession();
-        try {
-            overlayCleanup?.();
-        } catch {}
-        overlayCleanup = null;
-        overlay?.remove();
-        overlay = null;
-        const focusTarget = restoreOverlayFocus;
-        restoreOverlayFocus = null;
-        if (focusTarget?.getAttribute?.('aria-haspopup') === 'menu') {
-            focusTarget.setAttribute('aria-expanded', 'false');
-        }
-        if (focusTarget instanceof HTMLElement && focusTarget.isConnected) queueMicrotask(() => focusTarget.focus());
-    };
-
     const closeEmojiPanel = ({ preserveScroll = true } = {}) => {
         const scrollSnapshot = preserveScroll ? viewScrollState.capture() : null;
         const panel = viewport?.querySelector('.yuzi-qq-emoji-panel');
@@ -1319,202 +322,33 @@ export function createQQApp({
         isToggleTarget: (target) => Boolean(target?.closest?.('[data-qq-tool="emoji"]')),
     });
 
+    const overlays = createQQOverlays({
+        getRoot: () => root, getViewport: () => viewport, closeEmojiPanel,
+        cancelPicker: () => profileImages.cancelPicker(),
+    });
+    const { clearOverlay, showDialog, showAnchoredMenu, getOverlay, sheetRuntime } = overlays;
+
     const closeTransientUi = () => {
         clearOverlay();
         closeEmojiPanel();
     };
 
+    let resizingChat = null;
     const handlePhoneResizeStart = () => {
         if (disposed) return;
         const scrollSnapshot = viewScrollState.capture();
+        resizingChat = page?.type === 'chat' ? scrollSnapshot : null;
         clearOverlay();
         closeEmojiPanel({ preserveScroll: false });
         viewScrollState.restore(scrollSnapshot, { token: renderEpoch, isCurrent: isActive });
     };
 
-    const applyPersonalFrame = (element, assetId, token = renderEpoch) => {
-        if (!assetId || element.classList.contains('yuzi-qq-group-avatar-member')) return;
-        const session = leaseSessionFor(token)?.avatars;
-        const apply = (render) => {
-            if (render?.url && isActive(token)) {
-                decorateQQAvatar(element, render.url, render.media?.avatarFrameTransform);
-            }
-        };
-        const cached = session?.peek(assetId);
-        if (cached) {
-            void Promise.resolve(cached).then(apply).catch(() => {});
-        } else {
-            void session?.load(assetId).then(apply).catch(() => {});
-        }
-    };
-    const applyPersonalBubble = (element, assetId, messageTextColor, token = renderEpoch) => {
-        if (messageTextColor) element.style.color = messageTextColorCssValue(messageTextColor);
-        if (!assetId) return;
-        const session = leaseSessionFor(token)?.bubbles;
-        if (!session) return;
-        const cached = session.peek(assetId);
-        if (cached?.url) {
-            decorateQQBubble(element, cached.url, {
-                ...asObject(cached.media?.bubble),
-                ...(messageTextColor ? { textColor: messageTextColorCssValue(messageTextColor) } : {}),
-            });
-        }
-        void session.load(assetId).then((render) => {
-            if (render?.url && isActive(token)) {
-                decorateQQBubble(element, render.url, {
-                    ...asObject(render.media?.bubble),
-                    ...(messageTextColor ? { textColor: messageTextColorCssValue(messageTextColor) } : {}),
-                });
-            }
-        }).catch(() => {});
-    };
-
-    const avatar = (person, className = 'yuzi-qq-avatar', {
-        interactive = false,
-        attributes = {},
-        showFrame = false,
-        renderSession = null,
-        isAvatarCurrent = null,
-    } = {}) => {
-        const element = interactive
-            ? createButton('', className, attributes)
-            : createElement('span', className);
-        if (!interactive) element.setAttribute('aria-hidden', 'true');
-        element.textContent = initial(person?.formalName || person?.title);
-        if (showFrame) applyPersonalFrame(element, person?.avatarFrameAssetId);
-        const avatarUrl = asText(person?.avatarUrl);
-        if (avatarUrl) {
-            const image = createElement('img');
-            image.alt = '';
-            image.src = avatarUrl;
-            element.classList.add('has-image');
-            element.replaceChildren(image);
-        }
-        const assetId = asText(person?.avatarAssetId);
-        const token = renderEpoch;
-        const avatarSession = renderSession || leaseSessionFor(token)?.avatars;
-        if (assetId && avatarSession) {
-            const cached = avatarSession.peek(assetId);
-            if (cached?.url) {
-                const image = createElement('img');
-                image.alt = '';
-                image.src = cached.url;
-                element.classList.add('has-image');
-                element.replaceChildren(image);
-            } else {
-                void avatarSession.load(assetId).then((render) => {
-                    if (!render?.url || !(isAvatarCurrent ? isAvatarCurrent() : isActive(token))) return;
-                    const image = createElement('img');
-                    image.alt = '';
-                    image.src = render.url;
-                    element.classList.add('has-image');
-                    element.replaceChildren(image);
-                }).catch(() => {});
-            }
-        }
-        return element;
-    };
-
-    const createDialogAvatars = () => {
-        const token = renderEpoch;
-        const session = avatarRenderLeases.begin();
-        let active = true;
-        return {
-            render: (person) => avatar(person, 'yuzi-qq-avatar yuzi-qq-picker-avatar', {
-                renderSession: session,
-                isAvatarCurrent: () => active && isActive(token),
-            }),
-            dispose() {
-                active = false;
-                void session.abort();
-            },
-        };
-    };
-
-    const groupAvatar = (conversation, className = 'yuzi-qq-avatar', {
-        interactive = false,
-        attributes = {},
-    } = {}) => {
-        const element = interactive
-            ? createButton('', `${className} yuzi-qq-group-avatar`, attributes)
-            : createElement('span', `${className} yuzi-qq-group-avatar`);
-        if (!interactive) element.setAttribute('aria-hidden', 'true');
-        const members = asArray(conversation?.group?.members).filter(Boolean).slice(0, 9);
-        element.dataset.qqGroupAvatarCount = String(members.length);
-        if (members.length === 0) {
-            element.textContent = initial(chatTitle(conversation));
-            return element;
-        }
-        element.replaceChildren(...members.map((member) => (
-            avatar(member, 'yuzi-qq-avatar yuzi-qq-group-avatar-member')
-        )));
-        return element;
-    };
-
-    const conversationAvatar = (conversation, className = 'yuzi-qq-avatar', options = {}) => (
-        conversation?.kind === 'group'
-            ? groupAvatar(conversation, className, options)
-            : avatar(conversation, className, options)
-    );
-
-    const renderQuoteCard = (quote, { className = '', onClose = null } = {}) => {
-        const card = createElement('div', `yuzi-qq-quote-card${className ? ` ${className}` : ''}`);
-        const copy = createElement('div', 'yuzi-qq-quote-card-copy');
-        const meta = createElement('div', 'yuzi-qq-quote-card-meta');
-        const sender = createElement('strong', 'yuzi-qq-quote-card-sender');
-        sender.textContent = asText(quote?.senderName) || t("群成员");
-        meta.append(sender);
-        const storyTime = asText(quote?.storyTime);
-        if (storyTime) {
-            const time = createElement('time', 'yuzi-qq-quote-card-time');
-            time.dateTime = storyTime;
-            time.textContent = storyTime;
-            meta.append(time);
-        }
-        const content = createElement('span', 'yuzi-qq-quote-card-content');
-        content.textContent = parseQQVoiceText(quotePreviewText(quote)).displayText;
-        copy.append(meta, content);
-        card.append(copy);
-        if (typeof onClose === 'function') {
-            const close = createButton('', 'yuzi-qq-quote-card-close', {
-                'aria-label': t("取消引用"),
-                title: t("取消引用"),
-            });
-            close.append(createIcon('xmark'));
-            close.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onClose();
-            });
-            card.append(close);
-        }
-        return card;
-    };
-
-    const stickerImage = (stickerId, fallback, className = 'yuzi-qq-sticker-image') => {
-        const element = createElement('span', className);
-        element.textContent = fallback || t("[表情]");
-        const token = renderEpoch;
-        const stickerSession = leaseSessionFor(token)?.stickers;
-        if (!stickerId || !stickerSession) return element;
-        const cached = stickerSession.peek(stickerId);
-        if (cached?.url) {
-            const image = createElement('img');
-            image.alt = fallback || '';
-            image.src = cached.url;
-            element.classList.add('has-image');
-            element.replaceChildren(image);
-        } else {
-            void stickerSession.load(stickerId).then((render) => {
-                if (!render?.url || !isActive(token) || !element.isConnected) return;
-                const image = createElement('img');
-                image.alt = fallback || '';
-                image.src = render.url;
-                element.classList.add('has-image');
-                element.replaceChildren(image);
-            }).catch(() => {});
-        }
-        return element;
+    const handlePhoneResizeEnd = () => {
+        const snapshot = resizingChat;
+        resizingChat = null;
+        if (!snapshot || !isActive(renderEpoch) || snapshot.viewKey !== currentViewKey()) return;
+        composerAutoHeight.schedule(viewport.querySelector('.yuzi-qq-composer-input'));
+        viewScrollState.restore(snapshot, { token: renderEpoch, isCurrent: isActive });
     };
 
     const createIcon = (name, className = '') => createQQFigmaIconElement(
@@ -1526,45 +360,10 @@ export function createQQApp({
         return result?.ok ? asObject(result.context) : {};
     };
 
-    const identityAvatar = (context, profile, title, token, {
-        showFrame = false,
-    } = {}) => {
-        const identity = asObject(context?.user);
-        const element = createButton('', 'yuzi-qq-identity-avatar yuzi-qq-current-profile-trigger', {
-            'aria-label': t("当前用户资料"), 'data-qq-current-profile': '1', title: t("当前用户资料"),
-        });
-        element.textContent = initial(identity.name || title);
-        if (showFrame) applyPersonalFrame(element, profile?.avatarFrameAssetId, token);
-        const hostAvatar = asText(identity.avatar);
-        if (hostAvatar) {
-            const image = createElement('img');
-            image.alt = '';
-            image.src = hostAvatar;
-            element.classList.add('has-image');
-            element.replaceChildren(image);
-        }
-        const assetId = asText(profile.avatarAssetId);
-        const avatarSession = leaseSessionFor(token)?.avatars;
-        if (!assetId || !avatarSession) return element;
-        const cached = avatarSession.peek(assetId);
-        if (cached?.url) {
-            const image = createElement('img');
-            image.alt = '';
-            image.src = cached.url;
-            element.classList.add('has-image');
-            element.replaceChildren(image);
-        } else {
-            void avatarSession.load(assetId).then((render) => {
-                if (!render?.url || !isActive(token)) return;
-                const image = createElement('img');
-                image.alt = '';
-                image.src = render.url;
-                element.classList.add('has-image');
-                element.replaceChildren(image);
-            }).catch(() => {});
-        }
-        return element;
-    };
+    const {
+        avatar, identityAvatar, groupAvatar, conversationAvatar, createDialogAvatars,
+        renderQuoteCard, stickerImage, applyPersonalBubble,
+    } = createChatVisuals({ getRenderEpoch: () => renderEpoch, avatarRenderLeases, isActive, leaseSessionFor, createIcon });
 
     const getConversation = async (conversationId) => {
         const result = await facade.query.conversation({ conversationId });
@@ -1603,34 +402,22 @@ export function createQQApp({
         }
     };
 
+    const messageTasks = {
+        readPage: getMessageState,
+        writePage: (id, next) => pages.set(id, next),
+        render: options => render(options),
+        isConversationVisible: id => !disposed && page?.type === 'chat' && asText(page.conversationId) === id,
+        reportError: report,
+    };
     const imageGenerationController = createImageGenerationTaskController({
-        tasks: imageGenerationTasks,
-        request: ({ conversationId, messageId }) => facade.intent.generateMessageImage({ conversationId, messageId }),
-        readPage: (conversationId) => getMessageState(conversationId),
-        writePage: (conversationId, messagePage) => pages.set(conversationId, messagePage),
-        render: (options) => render(options),
+        ...messageTasks,
+        request: input => facade.intent.generateMessageImage(input),
         notifyFailure: () => shell.showToast?.(t("图片生成失败"), true),
-        isConversationVisible: (conversationId) => (
-            !disposed
-            && page?.type === 'chat'
-            && asText(page.conversationId) === conversationId
-        ),
-        reportError: report,
     });
-
     const voiceSynthesisController = createVoiceSynthesisTaskController({
-        tasks: voiceSynthesisTasks,
-        request: ({ conversationId, messageId }) => facade.intent.synthesizeVoice({ conversationId, messageId }),
-        readPage: (conversationId) => getMessageState(conversationId),
-        writePage: (conversationId, messagePage) => pages.set(conversationId, messagePage),
-        render: (options) => render(options),
+        ...messageTasks,
+        request: input => facade.intent.synthesizeVoice(input),
         notifyFailure: () => shell.showToast?.(t("语音合成失败"), true),
-        isConversationVisible: (conversationId) => (
-            !disposed
-            && page?.type === 'chat'
-            && asText(page.conversationId) === conversationId
-        ),
-        reportError: report,
     });
 
     const voicePlayback = createVoicePlaybackController({ report });
@@ -1725,13 +512,12 @@ export function createQQApp({
     };
 
     const closeOpenedChat = () => {
-        const conversationId = openedChatId;
-        openedChatId = '';
+        const conversationId = page?.type === 'chat' ? page.conversationId : '';
+        syncOpenedChat(false);
         if (conversationId) {
             exitMessageSelection(conversationId);
             pages.reset(conversationId);
             viewSnapshotCache.take(`page:chat:${conversationId}`)?.holder?.replaceChildren();
-            void facade.intent.closeConversation?.({ conversationId });
         }
     };
 
@@ -1767,9 +553,7 @@ export function createQQApp({
             leading.append(createElement('span', 'yuzi-qq-header-spacer'));
         }
         const center = createElement('div', 'phone-nav-center');
-        const heading = createElement('h1', `phone-nav-title yuzi-qq-title${titleClassName ? ` ${titleClassName}` : ''}`);
-        heading.textContent = title;
-        center.append(heading);
+        center.append(createElement('h1', `phone-nav-title yuzi-qq-title${titleClassName ? ` ${titleClassName}` : ''}`, title));
         const actionArea = createElement('div', 'phone-nav-trailing yuzi-qq-header-actions');
         actions.forEach((action) => actionArea.append(action));
         header.append(leading, center, actionArea);
@@ -1827,8 +611,7 @@ export function createQQApp({
         const status = createElement('span', `yuzi-qq-identity-status${statusClassName ? ` ${statusClassName}` : ''}`);
         const statusDot = createElement('span', 'yuzi-qq-identity-status-dot');
         statusDot.setAttribute('aria-hidden', 'true');
-        const statusText = createElement('span');
-        statusText.textContent = t("在线 - WIFI");
+        const statusText = createElement('span', '', t("在线 - WIFI"));
         status.append(statusDot, statusText);
         copy.append(heading);
         if (showPresence) copy.append(status);
@@ -1852,8 +635,7 @@ export function createQQApp({
         const heading = createElement('h1', `phone-nav-title yuzi-qq-chat-title yuzi-qq-${chatKind}-chat-title`);
         heading.textContent = chatTitle(conversation);
         const status = createElement('span', `yuzi-qq-chat-status yuzi-qq-${chatKind}-chat-status`);
-        const label = createElement('span');
-        label.textContent = chatStatusText(conversation);
+        const label = createElement('span', '', chatStatusText(conversation));
         if (chatKind === 'private') {
             const dot = createElement('span', 'yuzi-qq-chat-status-dot');
             dot.setAttribute('aria-hidden', 'true');
@@ -1863,17 +645,20 @@ export function createQQApp({
         copy.append(heading, status);
         center.append(copy);
         const actions = createElement('div', `phone-nav-trailing yuzi-qq-chat-header-actions yuzi-qq-${chatKind}-chat-header-actions`);
-        const proactive = createButton('', 'phone-nav-icon-button yuzi-qq-icon-button yuzi-qq-chat-proactive-button', {
-            'aria-label': t("触发主动消息"), title: t("触发主动消息"),
-            'data-qq-proactive': conversation.assistantCharacterId ? '' : conversation.conversationId,
-        });
         actions.classList.add('phone-nav-inline-actions');
-        proactive.append(createQQFigmaIconElement('hand'));
+        if (!conversation.assistantCharacterId) {
+            const proactive = createButton('', 'phone-nav-icon-button yuzi-qq-icon-button yuzi-qq-chat-proactive-button', {
+                'aria-label': t("触发主动消息"), title: t("触发主动消息"),
+                'data-qq-proactive': conversation.conversationId,
+            });
+            proactive.append(createQQFigmaIconElement('hand'));
+            actions.append(proactive);
+        }
         const detail = createButton('', 'phone-nav-icon-button yuzi-qq-icon-button yuzi-qq-chat-overflow-button', {
             'aria-label': t("会话详情"), title: t("会话详情"), 'data-qq-conversation-detail': conversation.conversationId,
         });
         detail.append(createIcon('bars'));
-        actions.append(proactive, detail);
+        actions.append(detail);
         header.append(leading, center, actions);
         return header;
     };
@@ -1888,130 +673,11 @@ export function createQQApp({
                 'data-qq-tab': id,
             });
             const icon = createQQFigmaIconElement(TAB_META[id]?.icon || 'message', document, 'yuzi-qq-nav-icon');
-            const labelNode = createElement('span', 'yuzi-qq-nav-label');
-            labelNode.textContent = label;
+            const labelNode = createElement('span', 'yuzi-qq-nav-label', label);
             item.replaceChildren(icon, labelNode);
             navigation.append(item);
         });
         return navigation;
-    };
-
-    const showDialog = ({ title, content, actions = [], dismissible = true, className = '', presentation = 'dialog', onClose = null }) => {
-        clearOverlay();
-        closeEmojiPanel();
-        restoreOverlayFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        const isSheet = presentation === 'sheet';
-        const isViewer = presentation === 'viewer';
-        const layer = createElement('div', `yuzi-qq-overlay yuzi-qq-settings-layer${isSheet ? ' phone-ios-layer is-visible yuzi-qq-sheet-layer' : ''}`);
-        const dialog = createElement('section', `yuzi-qq-dialog ${isViewer ? '' : isSheet ? 'phone-ios-sheet' : 'phone-confirm-dialog'} ${className}`.trim());
-        dialog.setAttribute('role', 'dialog');
-        dialog.setAttribute('aria-modal', 'true');
-        dialog.setAttribute('aria-label', title || t("QQ 对话框"));
-        dialog.tabIndex = -1;
-        if (isSheet) dialog.append(createElement('div', 'phone-ios-sheet-grabber'));
-        if (title) {
-            const heading = createElement('h2', `yuzi-qq-dialog-title ${isSheet ? 'phone-ios-sheet-title' : 'phone-confirm-dialog-title'}`);
-            heading.textContent = title;
-            dialog.append(heading);
-        }
-        if (content) {
-            content.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea, select')
-                .forEach((field) => field.classList.add('phone-ios-field'));
-            const body = createElement('div', `yuzi-qq-dialog-body${isViewer ? '' : isSheet ? ' phone-ios-sheet-body' : ' phone-confirm-dialog-message'}`);
-            body.append(content);
-            dialog.append(body);
-        }
-        if (actions.length) {
-            const controls = createElement('div', 'yuzi-qq-dialog-actions phone-confirm-dialog-buttons');
-            actions.forEach((action) => {
-                action.classList.add('phone-confirm-dialog-btn');
-                controls.append(action);
-            });
-            dialog.append(controls);
-        }
-        if (dismissible) {
-            layer.addEventListener('click', (event) => {
-                if (event.target === layer) clearOverlay();
-            });
-            layer.addEventListener('keydown', (event) => {
-                if (event.key === 'Escape') {
-                    event.preventDefault();
-                    clearOverlay();
-                }
-            });
-        }
-        layer.addEventListener('keydown', (event) => {
-            if (event.key !== 'Tab') return;
-            const focusable = [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-            if (focusable.length === 0) {
-                event.preventDefault();
-                dialog.focus();
-                return;
-            }
-            const first = focusable[0];
-            const last = focusable.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        });
-        layer.append(dialog);
-        getPhoneOverlayMountRoot(root)?.append(layer);
-        overlay = layer;
-        overlayCleanup = onClose;
-        queueMicrotask(() => {
-            if (overlay !== layer) return;
-            (dialog.querySelector('input:not([disabled]), textarea:not([disabled]), button:not([disabled]), select:not([disabled])') || dialog).focus({ preventScroll: true });
-        });
-        return { layer, dialog };
-    };
-
-    const showAnchoredMenu = (anchor, menu) => {
-        if (!(anchor instanceof HTMLElement) || !(menu instanceof HTMLElement) || !viewport) return null;
-        clearOverlay();
-        closeEmojiPanel();
-        restoreOverlayFocus = anchor;
-        anchor.setAttribute('aria-expanded', 'true');
-
-        const layer = createElement('div', 'yuzi-qq-anchored-menu-layer');
-        const viewportRect = viewport.getBoundingClientRect();
-        const anchorRect = anchor.getBoundingClientRect();
-        const scaleX = viewport.offsetWidth > 0 ? viewportRect.width / viewport.offsetWidth : 1;
-        const scaleY = viewport.offsetHeight > 0 ? viewportRect.height / viewport.offsetHeight : 1;
-        const anchorTop = Math.max(0, (anchorRect.bottom - viewportRect.top) / scaleY);
-        const anchorRight = Math.max(0, (viewportRect.right - anchorRect.right) / scaleX);
-        layer.setAttribute('style', `--yuzi-qq-anchored-menu-top:${anchorTop}px;--yuzi-qq-anchored-menu-right:${anchorRight}px`);
-        menu.setAttribute('role', 'menu');
-        menu.setAttribute('aria-label', t("新建"));
-        menu.tabIndex = -1;
-        const items = [...menu.querySelectorAll('button:not([disabled])')];
-        items.forEach((item) => item.setAttribute('role', 'menuitem'));
-
-        layer.addEventListener('click', (event) => {
-            if (event.target === layer) clearOverlay();
-        });
-        layer.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            clearOverlay();
-        });
-        layer.append(menu);
-        viewport.append(layer);
-        overlay = layer;
-        menu.addEventListener('keydown', (event) => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !items.length) return;
-            event.preventDefault();
-            const current = items.indexOf(document.activeElement);
-            const index = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-                : event.key === 'ArrowDown' ? (current + 1) % items.length
-                    : (current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length);
-            items[index].focus({ preventScroll: true });
-        });
-        queueMicrotask(() => { if (overlay === layer) menu.focus({ preventScroll: true }); });
-        return { layer, menu };
     };
 
     const go = (next) => {
@@ -2057,20 +723,6 @@ export function createQQApp({
         conversationSnapshots.set(conversationId, target);
         jumpCounts.delete(conversationId);
         go({ type: 'chat', conversationId });
-        const opened = await facade.intent.openConversation({ conversationId: target.conversationId });
-        if (!opened?.ok) {
-            report(new Error(opened?.error?.message || t("无法打开会话")));
-            if (page?.type === 'chat' && page.conversationId === conversationId) {
-                page = page.returnTo || null;
-                void render().catch(report);
-            }
-            return;
-        }
-        if (!pageStackContainsChat(conversationId)) {
-            void facade.intent.closeConversation?.({ conversationId });
-            return;
-        }
-        openedChatId = conversationId;
     };
 
     const renderConversationRow = (model) => {
@@ -2080,20 +732,14 @@ export function createQQApp({
         const row = createButton('', 'yuzi-qq-conversation-row yuzi-qq-message-conversation-row', { 'data-qq-chat': conversation.conversationId });
         row.append(conversationAvatar(conversation, 'yuzi-qq-avatar yuzi-qq-conversation-avatar'));
         const main = createElement('span', 'yuzi-qq-row-main');
-        const name = createElement('span', 'yuzi-qq-row-title');
-        name.textContent = conversation.title;
-        const preview = createElement('span', 'yuzi-qq-row-preview');
-        preview.textContent = previewText;
+        const name = createElement('span', 'yuzi-qq-row-title', conversation.title);
+        const preview = createElement('span', 'yuzi-qq-row-preview', previewText);
         main.append(name, preview);
         row.append(main);
         const metadata = createElement('span', 'yuzi-qq-row-meta yuzi-qq-conversation-meta');
-        const time = createElement('span');
-        time.textContent = timeText;
-        metadata.append(time);
+        metadata.append(createElement('span', '', timeText));
         if (unreadLabel) {
-            const badge = createElement('span', 'yuzi-qq-badge yuzi-qq-unread-chip');
-            badge.textContent = unreadLabel;
-            metadata.append(badge);
+            metadata.append(createElement('span', 'yuzi-qq-badge yuzi-qq-unread-chip', unreadLabel));
         }
         row.append(metadata);
         const remove = createButton(t("删除"), 'yuzi-qq-swipe-delete yuzi-qq-message-conversation-delete', {
@@ -2137,9 +783,7 @@ export function createQQApp({
         const sheet = createElement('section', 'yuzi-qq-list-sheet yuzi-qq-message-list-sheet yuzi-qq-message-root-sheet');
         const search = createElement('div', 'yuzi-qq-search yuzi-qq-message-root-search');
         search.append(createIcon('magnifying-glass', 'yuzi-qq-search-icon'));
-        const searchLabel = createElement('span');
-        searchLabel.textContent = t("搜索");
-        search.append(searchLabel);
+        search.append(createElement('span', '', t("搜索")));
         search.setAttribute('aria-hidden', 'true');
         const list = createElement('div', 'yuzi-qq-conversation-list yuzi-qq-message-root-list yuzi-qq-root-scroll-list');
         sheet.append(search, list);
@@ -2177,15 +821,12 @@ export function createQQApp({
         const sheet = createElement('section', 'yuzi-qq-list-sheet yuzi-qq-contact-list-sheet yuzi-qq-contact-root-sheet');
         const search = createElement('div', 'yuzi-qq-search yuzi-qq-contact-root-search');
         search.append(createIcon('magnifying-glass', 'yuzi-qq-search-icon'));
-        const searchLabel = createElement('span');
-        searchLabel.textContent = t("搜索");
-        search.append(searchLabel);
+        search.append(createElement('span', '', t("搜索")));
         search.setAttribute('aria-hidden', 'true');
         const decorativeItems = createElement('div', 'yuzi-qq-contact-utilities');
         [t("新朋友"), t("群通知")].forEach((label) => {
             const item = createElement('div', 'yuzi-qq-contact-utility');
-            const labelNode = createElement('span', 'yuzi-qq-contact-utility-label');
-            labelNode.textContent = label;
+            const labelNode = createElement('span', 'yuzi-qq-contact-utility-label', label);
             const arrow = createIcon('chevron-right', 'yuzi-qq-contact-utility-arrow');
             item.append(labelNode, arrow);
             item.setAttribute('aria-hidden', 'true');
@@ -2196,8 +837,7 @@ export function createQQApp({
         main.append(sheet);
         model.sections.forEach(({ letter, contacts }) => {
             const section = createElement('section', 'yuzi-qq-contact-section');
-            const label = createElement('span', 'yuzi-qq-contact-section-label');
-            label.textContent = letter;
+            const label = createElement('span', 'yuzi-qq-contact-section-label', letter);
             const rows = createElement('div', 'yuzi-qq-contact-section-list');
             contacts.forEach(({ conversation, formalName }) => {
                 conversationSnapshots.set(conversation.conversationId, conversation);
@@ -2207,8 +847,7 @@ export function createQQApp({
                 const row = createButton('', 'yuzi-qq-contact-row yuzi-qq-contact-root-row', rowAttributes);
                 row.append(conversationAvatar(conversation, 'yuzi-qq-avatar yuzi-qq-contact-avatar'));
                 const copy = createElement('span', 'yuzi-qq-contact-copy');
-                const name = createElement('span', 'yuzi-qq-contact-name');
-                name.textContent = formalName;
+                const name = createElement('span', 'yuzi-qq-contact-name', formalName);
                 const presence = createElement('span', 'yuzi-qq-contact-presence');
                 presence.textContent = conversation.kind === 'group' ? chatStatusText(conversation) : t("Wi-Fi 在线");
                 copy.append(name, presence);
@@ -2219,435 +858,6 @@ export function createQQApp({
             list.append(section);
         });
         return main;
-    };
-
-    const currentProfileName = (context) => asText(context?.user?.name) || t("我");
-
-    const profileSummaryRow = (person) => {
-        const text = [asText(person.gender), asText(person.birthday)].filter(Boolean).join(' | ');
-        if (!text) return null;
-        const row = createElement('div', 'yuzi-qq-profile-row yuzi-qq-profile-detail-row yuzi-qq-profile-summary-row yuzi-qq-current-profile-summary-row');
-        const summary = createElement('p', 'yuzi-qq-profile-summary');
-        summary.textContent = text;
-        row.append(summary, createIcon('chevron-right', 'yuzi-qq-profile-summary-arrow'));
-        return row;
-    };
-
-    const profileSignatureRow = (value) => {
-        const text = asText(value);
-        if (!text) return null;
-        const row = createElement('div', 'yuzi-qq-profile-row yuzi-qq-profile-detail-row yuzi-qq-profile-signature-row yuzi-qq-current-profile-signature-row');
-        const signature = createElement('p', 'yuzi-qq-profile-signature');
-        signature.textContent = text;
-        row.append(signature, createIcon('pencil', 'yuzi-qq-profile-signature-pencil'));
-        return row;
-    };
-
-    const renderProfileSurface = async ({ token, person, statusText = '', backgroundAssetId = '', actions, className = '' }) => {
-        const main = createElement('main', `yuzi-qq-view yuzi-qq-profile-view yuzi-qq-profile-page${className ? ` ${className}` : ''}`);
-        const backgroundLayer = makeProfileTop();
-        backgroundLayer.classList.add('yuzi-qq-profile-background-layer');
-        main.append(backgroundLayer);
-        if (backgroundAssetId) {
-            const mediaSession = leaseSessionFor(token)?.background;
-            const applyBackground = (media) => {
-                if (!media?.url || !isActive(token)) return;
-                backgroundLayer.classList.add('has-profile-background');
-                backgroundLayer.style.backgroundImage = `url("${media.url}")`;
-            };
-            const cached = mediaSession?.peek(backgroundAssetId);
-            if (cached) applyBackground(cached);
-            else {
-                void mediaSession?.load(backgroundAssetId).then(applyBackground).catch(() => {
-                    // The default profile surface remains available when its background cannot render.
-                });
-            }
-        }
-        if (!isActive(token)) return main;
-        const sheet = createElement('section', 'yuzi-qq-profile-sheet yuzi-qq-profile-content-sheet');
-        const hero = createElement('div', 'yuzi-qq-profile-row yuzi-qq-profile-hero');
-        const portrait = avatar(person, 'yuzi-qq-avatar yuzi-qq-avatar-large yuzi-qq-profile-portrait');
-        const copy = createElement('div', 'yuzi-qq-profile-copy yuzi-qq-profile-hero-copy');
-        const name = createElement('h2', 'yuzi-qq-profile-name yuzi-qq-profile-hero-name');
-        name.textContent = asText(person.formalName) || t("未命名");
-        const status = createElement('p', 'yuzi-qq-profile-status yuzi-qq-profile-hero-status');
-        status.textContent = statusText;
-        copy.append(name);
-        if (statusText) copy.append(status);
-        hero.append(portrait, copy);
-        const details = createElement('div', 'yuzi-qq-profile-details');
-        const detailRows = [
-            profileSummaryRow(person),
-            profileSignatureRow(person.signature),
-        ].filter(Boolean);
-        details.append(...detailRows);
-        sheet.append(hero);
-        if (detailRows.length) sheet.append(details);
-        main.append(sheet, actions);
-        return main;
-    };
-
-    const renderProfile = async (token) => {
-        const conversation = await getConversation(page.conversationId);
-        if (!conversation || !isActive(token)) {
-            const main = createElement('main', 'yuzi-qq-view yuzi-qq-profile-view yuzi-qq-profile-page');
-            main.append(makeProfileTop());
-            return main;
-        }
-        const actions = createElement('div', 'yuzi-qq-profile-actions yuzi-qq-profile-action-bar yuzi-qq-profile-footer-actions');
-        actions.setAttribute('data-phone-bottom-bar', '');
-        if (conversation.status === 'readonly') {
-            actions.append(createButton(t("添加好友"), 'yuzi-qq-primary-button yuzi-qq-profile-action yuzi-qq-profile-restore-action', {
-                'data-qq-restore-friend': conversation.conversationId,
-            }));
-        } else if (conversation.status === 'active' || conversation.status === 'contact') {
-            actions.append(createButton(t("删除好友"), 'yuzi-qq-danger-button yuzi-qq-profile-action yuzi-qq-profile-remove-action', {
-                'data-qq-remove-friend': conversation.conversationId,
-            }));
-        }
-        actions.append(createButton(t("编辑资料"), 'yuzi-qq-secondary-button yuzi-qq-profile-action', {
-            'data-qq-edit-profile': conversation.conversationId,
-        }));
-        actions.append(createButton(conversation.status === 'readonly' ? t("查看消息") : t("发消息"), 'yuzi-qq-secondary-button yuzi-qq-profile-action', {
-            'data-qq-profile-message': conversation.conversationId,
-        }));
-        return renderProfileSurface({
-            token,
-            person: { ...conversation, formalName: contactFormalName(conversation) },
-            statusText: conversation.status === 'readonly' ? t("已不是好友") : '',
-            backgroundAssetId: asText(conversation.profileBackgroundAssetId),
-            actions,
-        });
-    };
-
-    const renderGroupMemberProfile = async (token) => {
-        const conversation = await getConversation(page.conversationId);
-        const person = asArray(conversation?.group?.members)
-            .find((member) => member?.personId === page.personId);
-        if (!conversation || conversation.kind !== 'group' || !person || !isActive(token)) {
-            return makeSecondaryPage(t("群成员资料")).main;
-        }
-        const actions = createElement('div', 'yuzi-qq-profile-actions yuzi-qq-profile-action-bar yuzi-qq-profile-footer-actions');
-        actions.setAttribute('data-phone-bottom-bar', '');
-        // 编辑页同时承担群成员音色绑定，所以不再只对有管理动作的成员开放。
-        actions.append(createButton(t("编辑资料"), 'yuzi-qq-primary-button yuzi-qq-profile-action', {
-            'data-qq-group-member-edit': person.personId,
-            'data-qq-group-conversation': conversation.conversationId,
-        }));
-        const role = groupRoleLabel(conversation.group, person.personId);
-        return renderProfileSurface({
-            token,
-            person,
-            statusText: role,
-            backgroundAssetId: asText(person.profileBackgroundAssetId),
-            actions,
-            className: 'yuzi-qq-group-member-profile-view',
-        });
-    };
-
-    const renderGroupMemberEditor = async (token) => {
-        const conversation = await getConversation(page.conversationId);
-        const person = asArray(conversation?.group?.members)
-            .find((member) => member?.personId === page.personId);
-        const { main, content } = makeSecondaryPage(t("编辑资料"), {
-            className: 'phone-ios-grouped-page yuzi-qq-profile-editor-view yuzi-qq-group-member-editor-view',
-        });
-        if (!conversation || conversation.kind !== 'group' || !person || !isActive(token)) return main;
-        const actions = groupMemberManagementActions(conversation.group, person.personId);
-        const groups = createElement('div', 'yuzi-qq-profile-editor-list');
-        const identity = createElement('div', 'yuzi-qq-group-member-editor-identity');
-        identity.append(avatar(person, 'yuzi-qq-avatar yuzi-qq-avatar-large'));
-        const copy = createElement('div', 'yuzi-qq-group-member-editor-copy');
-        const name = createElement('strong', 'yuzi-qq-group-member-editor-name');
-        name.textContent = asText(person.formalName) || t("未命名");
-        const role = createElement('span', 'yuzi-qq-group-member-editor-role');
-        role.textContent = groupRoleLabel(conversation.group, person.personId) || t("普通成员");
-        copy.append(name, role);
-        identity.append(copy);
-        const identityCard = appendProfileEditorGroup(groups, '', [identity]);
-        identityCard.classList.add('yuzi-qq-group-member-editor-card');
-        const labels = {
-            'appoint-admin': t("任命管理员"),
-            'revoke-admin': t("取消管理员"),
-            mute: t("禁言"),
-            unmute: t("解除禁言"),
-            kick: t("移出群聊"),
-            'transfer-owner': t("转让群主"),
-        };
-        if (actions.length > 0) {
-            const buttons = actions.map((action) => createButton(labels[action] || action, [
-                'phone-ios-row is-action yuzi-qq-group-member-editor-action',
-                action === 'kick' || action === 'transfer-owner' ? 'is-danger' : '',
-            ].filter(Boolean).join(' '), {
-                'data-qq-group-member-action': action,
-                'data-qq-group-conversation': conversation.conversationId,
-                'data-qq-group-person': person.personId,
-            }));
-            appendProfileEditorGroup(groups, '', buttons).classList.add('yuzi-qq-group-member-editor-actions');
-        }
-        content.append(groups);
-        return main;
-    };
-
-    const renderCurrentProfile = async (token) => {
-        const [profileResult, context] = await Promise.all([
-            facade.query.currentProfile(),
-            getCurrentContext(),
-        ]);
-        if (!isActive(token)) return createElement('main', 'yuzi-qq-view yuzi-qq-profile-view yuzi-qq-profile-page yuzi-qq-current-profile-view');
-        if (!profileResult?.ok) {
-            const main = createElement('main', 'yuzi-qq-view yuzi-qq-profile-view yuzi-qq-profile-page yuzi-qq-current-profile-view');
-            main.append(makeProfileTop());
-            const status = createElement('p', 'yuzi-qq-settings-status');
-            status.textContent = profileResult?.error?.message || t("读取资料失败");
-            main.append(status);
-            return main;
-        }
-        const profile = asObject(profileResult.profile);
-        const displayName = currentProfileName(context);
-        const actions = createElement('div', 'yuzi-qq-profile-actions yuzi-qq-profile-action-bar yuzi-qq-current-profile-actions');
-        actions.setAttribute('data-phone-bottom-bar', '');
-        actions.append(createButton(t("编辑资料"), 'yuzi-qq-primary-button yuzi-qq-profile-action yuzi-qq-current-profile-edit-action', {
-            'data-qq-current-profile-edit': '1',
-        }));
-        return renderProfileSurface({
-            token,
-            person: {
-                formalName: displayName,
-                avatarAssetId: profile.avatarAssetId,
-                avatarFrameAssetId: profile.avatarFrameAssetId,
-                bubbleAssetId: profile.bubbleAssetId,
-                messageTextColor: profile.messageTextColor,
-                avatarUrl: context.user?.avatar,
-                signature: profile.signature,
-                gender: profile.gender,
-                birthday: profile.birthday,
-                voiceId: profile.voiceId,
-            },
-            backgroundAssetId: asText(profile.profileBackgroundAssetId),
-            actions,
-            className: 'yuzi-qq-current-profile-view',
-        });
-    };
-
-    const PROFILE_FIELD_META = Object.freeze({
-        formalName: Object.freeze({ label: t("名字"), maxLength: 120 }),
-        signature: Object.freeze({ label: t("签名"), maxLength: 1000 }),
-        gender: Object.freeze({ label: t("性别"), maxLength: 120 }),
-        birthday: Object.freeze({ label: t("生日"), maxLength: 120 }),
-        voiceId: Object.freeze({ label: t("音色 ID"), maxLength: 256 }),
-    });
-
-    const PROFILE_ASSET_META = Object.freeze({
-        avatarAssetId: { label: t("头像"), library: 'avatar' },
-        avatarFrameAssetId: { label: t("头像框"), library: 'avatar-frame' },
-        bubbleAssetId: { label: t("气泡"), library: 'bubble' },
-        profileBackgroundAssetId: { label: t("资料背景"), library: 'profile-background' },
-        backgroundAssetId: { label: t("聊天背景"), library: 'chat-background' },
-    });
-
-    const profileEditRow = ({ field, value, owner, conversationId = '', characterId = '', label, readonly = false }) => {
-        const meta = PROFILE_FIELD_META[field];
-        const row = createElement('label', `phone-ios-row yuzi-qq-profile-edit-row yuzi-qq-profile-editor-row${readonly ? ' is-readonly' : ''}`);
-        const labelNode = createElement('span', 'phone-ios-row-label yuzi-qq-field-label');
-        labelNode.textContent = label || meta.label;
-        if (readonly) {
-            const control = createElement('span', 'phone-ios-row-value yuzi-qq-profile-edit-value yuzi-qq-profile-editor-row-value');
-            control.textContent = asText(value);
-            row.append(labelNode, control);
-            return row;
-        }
-        const input = createElement('input', 'phone-ios-inline-input yuzi-qq-profile-editor-input');
-        input.type = 'text';
-        input.name = field;
-        input.value = asText(value);
-        input.maxLength = meta.maxLength;
-        input.autocomplete = 'off';
-        input.dataset.qqProfileFieldInput = field;
-        input.dataset.qqProfileFieldOwner = owner;
-        if (conversationId) input.dataset.qqProfileFieldConversation = conversationId;
-        if (characterId) input.dataset.qqProfileFieldCharacter = characterId;
-        row.append(labelNode, input);
-        return row;
-    };
-
-    const profileAssetRow = ({ field, value, owner, conversationId = '', characterId = '', avatarUrl = '', token }) => {
-        const { label, library } = PROFILE_ASSET_META[field];
-        const row = createButton('', 'phone-ios-row is-tappable yuzi-qq-profile-asset-row yuzi-qq-profile-editor-row', {
-            'data-qq-profile-asset-menu': field,
-            'data-qq-profile-field-owner': owner,
-            'data-qq-profile-field-conversation': conversationId,
-            'data-qq-profile-field-character': characterId,
-            'data-qq-profile-asset-id': asText(value),
-            'aria-label': label,
-        });
-        const labelNode = createElement('span', 'phone-ios-row-label yuzi-qq-field-label');
-        labelNode.textContent = label;
-        const control = createElement('span', 'phone-ios-row-value yuzi-qq-profile-editor-row-value');
-        const decoration = library === 'avatar-frame' || library === 'bubble';
-        const background = library === 'profile-background' || library === 'chat-background';
-        if (value || !decoration) {
-            const thumb = createElement('span', `phone-ios-thumb yuzi-qq-profile-asset-thumb${library === 'avatar' ? ' is-round' : background ? ' is-tall' : ''}`);
-            thumb.setAttribute('aria-hidden', 'true');
-            thumb.textContent = t("无");
-            control.append(thumb);
-            const apply = (media) => {
-                if (!media?.url || !isActive(token)) return;
-                const image = createElement('img');
-                image.alt = '';
-                image.src = media.url;
-                thumb.replaceChildren(image);
-            };
-            if (value) {
-                const session = leaseSessionFor(token)?.[background ? 'background' : library === 'bubble' ? 'bubbles' : 'avatars'];
-                const cached = session?.peek(value);
-                if (cached) apply(cached);
-                else void session?.load(value).then(apply).catch(() => {});
-            } else if (library === 'avatar' && avatarUrl) apply({ url: avatarUrl });
-        }
-        if (decoration && !value) control.append(document.createTextNode(t("未设置")));
-        control.append(createIcon('chevron-right', 'phone-ios-row-chevron'));
-        row.append(labelNode, control);
-        return row;
-    };
-
-    const profileVoiceRow = ({ value = '', voice = null, owner, conversationId = '', characterId = '', token }) => {
-        voice = normalizeQQContactVoice(voice);
-        const row = createButton('', 'phone-ios-row is-tappable yuzi-qq-profile-editor-row yuzi-qq-profile-voice-row');
-        const label = createElement('span', 'phone-ios-row-label');
-        label.textContent = t("角色音色");
-        const selected = createElement('span', 'phone-ios-row-value');
-        selected.textContent = voice?.name || t("未配置");
-        const describe = async () => {
-            if (voice) {
-                if (isActive(token)) selected.textContent = voice.name;
-                return;
-            }
-            const library = await facade.query.voiceLibrary();
-            if (isActive(token)) selected.textContent = library.entries?.find(entry => entry.voiceId === value)?.name || t("未配置");
-        };
-        void describe().catch(report);
-        row.append(label, selected, createIcon('chevron-right', 'phone-ios-row-chevron'));
-        row.addEventListener('click', () => {
-            void pickQQVoice({
-                facade, value, voice, runtime: layerRuntime, isCurrent: () => isActive(token),
-                onSelect: async (voiceId) => {
-                    if (!isActive(token)) return;
-                    row.disabled = true;
-                    try {
-                        const result = owner === 'assistant'
-                            ? await facade.intent.saveAssistantCharacter({ characterId, patch: { voiceId } })
-                            : owner === 'current'
-                                ? await facade.intent.updateCurrentProfile({ profile: { voiceId } })
-                                : await facade.intent.updatePrivateProfile({ conversationId, profile: { voiceId } });
-                        if (!result.ok) throw new Error(t("保存失败"));
-                        value = voiceId;
-                        voice = null;
-                        await describe();
-                    } catch (error) {
-                        shell.showToast?.(t("保存失败"), true);
-                        report(error);
-                    } finally {
-                        row.disabled = false;
-                    }
-                },
-            }).catch(report);
-        });
-        return row;
-    };
-
-    const profileMessageTextColorRow = ({ value, owner, conversationId = '', characterId = '' }) => {
-        const row = createElement('div', 'phone-ios-row yuzi-qq-profile-editor-row');
-        const labelNode = createElement('span', 'phone-ios-row-label yuzi-qq-field-label');
-        labelNode.textContent = t("消息字色");
-        const select = createElement('select', 'yuzi-qq-profile-message-text-color');
-        select.id = `qq-profile-message-color-${owner}`;
-        select.name = 'messageTextColor';
-        select.hidden = true;
-        select.dataset.qqProfileMessageTextColor = '1';
-        select.dataset.qqProfileFieldOwner = owner;
-        select.dataset.qqProfileSavedValue = value;
-        if (conversationId) select.dataset.qqProfileFieldConversation = conversationId;
-        if (characterId) select.dataset.qqProfileFieldCharacter = characterId;
-        const segment = createElement('div', 'phone-ios-seg');
-        segment.dataset.settingsSeg = select.id;
-        segment.setAttribute('role', 'group');
-        segment.setAttribute('aria-label', t("消息字色"));
-        [['white', t("白字")], ['black', t("黑字")]].forEach(([optionValue, optionLabel]) => {
-            const option = createElement('option');
-            option.value = optionValue;
-            option.textContent = optionLabel;
-            option.selected = optionValue === value;
-            select.append(option);
-            segment.append(createButton(optionLabel, 'phone-ios-seg-item', {
-                'data-value': optionValue,
-                'aria-pressed': String(optionValue === value),
-            }));
-        });
-        row.append(labelNode, select, segment);
-        return row;
-    };
-
-    const appendProfileEditorGroup = (container, title, rows) => {
-        if (title) {
-            const heading = createElement('h2', 'phone-ios-group-header yuzi-qq-profile-editor-group-header');
-            heading.textContent = title;
-            container.append(heading);
-        }
-        const group = createElement('section', 'phone-ios-group yuzi-qq-profile-editor-group');
-        if (title) group.setAttribute('aria-label', title);
-        group.append(...rows);
-        container.append(group);
-        return group;
-    };
-
-    const renderProfileEditorSurface = ({ token, profile, displayName, conversationId = '', current = false }) => {
-        const { main, content } = makeSecondaryPage(t("编辑资料"), {
-            className: `phone-ios-grouped-page yuzi-qq-profile-view yuzi-qq-profile-page yuzi-qq-profile-editor-view yuzi-qq-profile-edit-view${current ? ' yuzi-qq-current-profile-editor-view' : ''}`,
-            headerClassName: `yuzi-qq-profile-editor-header${current ? ' yuzi-qq-current-profile-editor-header' : ''}`,
-            titleClassName: 'yuzi-qq-profile-editor-title',
-        });
-        if (!isActive(token)) return main;
-        const owner = current ? 'current' : 'private';
-        const groups = createElement('div', 'yuzi-qq-profile-editor-groups yuzi-qq-profile-editor-list');
-        const addGroup = (title, rows) => appendProfileEditorGroup(groups, title, rows);
-        const assetRow = (field) => profileAssetRow({ field, value: asText(profile[field]), owner, conversationId, token });
-        addGroup(t("形象"), [
-            assetRow('avatarAssetId'),
-            assetRow('avatarFrameAssetId'),
-            assetRow('bubbleAssetId'),
-            profileMessageTextColorRow({
-                value: asText(profile.messageTextColor) || (current ? 'white' : 'black'),
-                owner,
-                conversationId,
-            }),
-            profileVoiceRow({ value: profile.voiceId, voice: profile.voice, owner, conversationId, token }),
-        ]);
-        addGroup(t("资料"), [
-            profileEditRow({ field: 'formalName', value: displayName, owner, conversationId, readonly: current }),
-            profileEditRow({ field: 'signature', value: profile.signature, owner, conversationId }),
-            profileEditRow({ field: 'gender', value: profile.gender, owner, conversationId }),
-            profileEditRow({ field: 'birthday', value: profile.birthday, owner, conversationId }),
-        ]);
-        addGroup(t("背景"), [assetRow('profileBackgroundAssetId')]);
-        const status = createElement('p', 'yuzi-qq-form-error yuzi-qq-profile-editor-status');
-        status.dataset.qqProfileEditorStatus = owner;
-        status.setAttribute('role', 'status');
-        status.setAttribute('aria-live', 'polite');
-        content.append(groups, status);
-        bindSettingsGroupedControls(groups, null, () => isActive(token));
-        return main;
-    };
-
-    const renderProfileEditor = async (token) => {
-        const conversation = await getConversation(page.conversationId);
-        if (!conversation || !isActive(token)) return makeSecondaryPage(t("编辑资料")).main;
-        return renderProfileEditorSurface({
-            token,
-            profile: conversation,
-            displayName: contactFormalName(conversation),
-            conversationId: conversation.conversationId,
-        });
     };
 
     const getMentionDraft = (conversationId) => {
@@ -2770,548 +980,6 @@ export function createQQApp({
         return item;
     };
 
-    const openMessageMediaViewer = ({ type, imagePath = '', description = '' } = {}) => {
-        if (!viewport) return;
-        const mediaType = type === 'video' ? 'video' : 'image';
-        const normalizedImagePath = mediaType === 'image' ? normalizeGeneratedImagePath(imagePath) : '';
-        const viewer = createMediaViewerContent({imagePath:normalizedImagePath, description:asText(description), type:mediaType}, document);
-        showDialog({
-            title: '',
-            content: viewer,
-            className: 'yuzi-qq-image-view-dialog',
-            presentation: 'viewer',
-        });
-    };
-
-    const messageNode = (message, conversation, messageMarkers, currentIdentity) => {
-        const conversationId = conversation.conversationId;
-        if (message.senderType === 'system' || message.type === 'system') {
-            const item = createElement('article', 'yuzi-qq-message yuzi-qq-system-message-row');
-            const system = createElement('p', 'yuzi-qq-system-message');
-            system.textContent = message.content;
-            item.append(system);
-            return bindSelectableMessage(item, message, conversationId, conversation);
-        }
-        const own = message.senderType === 'self';
-        const groupChat = conversation.kind === 'group';
-        const groupMember = groupChat
-            ? asArray(conversation.group?.members).find((person) => person?.personId === message.senderId)
-            : null;
-        const item = createElement(
-            'article',
-            `yuzi-qq-message yuzi-qq-${groupChat ? 'group' : 'private'}-message${own ? ' is-self' : ''}`,
-        );
-        const sender = own
-            ? {
-                formalName: asText(message.senderName) || currentIdentity.formalName,
-                avatarAssetId: asText(message.senderAvatarAssetId) || currentIdentity.avatarAssetId,
-                avatarUrl: currentIdentity.avatarUrl,
-                avatarFrameAssetId: currentIdentity.avatarFrameAssetId,
-                bubbleAssetId: currentIdentity.bubbleAssetId,
-                messageTextColor: currentIdentity.messageTextColor,
-            }
-            : {
-                formalName: asText(message.senderName) || contactFormalName(conversation),
-                avatarAssetId: asText(message.senderAvatarAssetId)
-                    || asText(groupMember?.avatarAssetId)
-                    || conversation.avatarAssetId,
-                avatarUrl: conversation.avatarUrl,
-                avatarFrameAssetId: groupChat ? groupMember?.avatarFrameAssetId : conversation.avatarFrameAssetId,
-                bubbleAssetId: groupChat ? groupMember?.bubbleAssetId : conversation.bubbleAssetId,
-                messageTextColor: groupChat ? groupMember?.messageTextColor : conversation.messageTextColor,
-            };
-        const senderAvatar = avatar(
-            sender,
-            `yuzi-qq-avatar yuzi-qq-message-avatar yuzi-qq-${groupChat ? 'group' : 'private'}-message-avatar${own ? '' : ' yuzi-qq-avatar-button'}`,
-            {
-                interactive: !own,
-                showFrame: true,
-                attributes: own
-                    ? {}
-                    : groupChat
-                        ? {
-                            'aria-label': t`打开${asText(sender.formalName) || t("群成员")}的用户资料`,
-                            title: t("打开群成员资料"),
-                            'data-qq-group-member-profile': asText(message.senderId),
-                            'data-qq-group-member-mention': asText(message.senderId),
-                            'data-qq-group-conversation': conversationId,
-                        }
-                        : {
-                            'aria-label': t`打开${asText(sender.formalName) || t("对方")}的用户资料`,
-                            title: t("打开用户资料"),
-                            'data-qq-profile': conversationId,
-                        },
-            },
-        );
-        if (groupChat && !own && groupMember) {
-            bindGroupMemberMention(senderAvatar, conversationId, groupMember);
-        }
-        const stack = createElement('div', `yuzi-qq-message-stack yuzi-qq-${groupChat ? 'group' : 'private'}-message-stack`);
-        if (groupChat && !own) {
-            const identity = createElement('span', 'yuzi-qq-group-message-identity');
-            const name = createElement('span', 'yuzi-qq-group-message-name');
-            name.textContent = asText(sender.formalName) || t("群成员");
-            identity.append(name);
-            const role = groupRoleLabel(conversation.group, message.senderId);
-            if (role) {
-                const badge = createElement('span', 'yuzi-qq-group-role-badge');
-                badge.textContent = role;
-                identity.append(badge);
-            }
-            stack.append(identity);
-        }
-        let body;
-        if (message.type === 'voice') {
-            const summarized = summarizeQQVoiceMessage(message.content, message.voice);
-            const loading = voiceSynthesisController.isLoading(message.messageId);
-            const playing = voicePlayback.isPlaying(`voice:${asText(message.messageId)}`);
-            body = createElement('div', [
-                'yuzi-qq-voice-message',
-                summarized.hasAudio ? 'has-audio' : 'is-placeholder',
-                loading ? 'is-loading' : '',
-                playing ? 'is-playing' : '',
-            ].filter(Boolean).join(' '));
-            const playButton = createElement('button', 'yuzi-qq-voice-play');
-            playButton.type = 'button';
-            playButton.dataset.qqVoice = message.messageId;
-            playButton.disabled = loading;
-            playButton.setAttribute(
-                'aria-label',
-                summarized.hasAudio ? t("播放语音") : t("生成语音"),
-            );
-            const summary = createElement('span', 'yuzi-qq-voice-summary');
-            summary.append(loading
-                ? createElement('span', 'yuzi-qq-voice-spinner')
-                : createIcon(playing ? 'pause' : 'volume-high', 'yuzi-qq-voice-icon'));
-            const duration = createElement('strong', 'yuzi-qq-voice-duration');
-            duration.textContent = summarized.durationSeconds > 0
-                ? `${summarized.durationSeconds}″`
-                : `${voiceDurationSeconds(summarized.displayText)}″`;
-            summary.append(duration);
-            playButton.append(summary);
-            const transcriptToggle = createElement('button', 'yuzi-qq-voice-transcript-toggle');
-            transcriptToggle.type = 'button';
-            transcriptToggle.dataset.qqVoiceTranscript = message.messageId;
-            transcriptToggle.setAttribute('aria-expanded', 'false');
-            transcriptToggle.setAttribute('aria-label', t("查看语音原文"));
-            transcriptToggle.append(createIcon('chevron-down', 'yuzi-qq-voice-transcript-icon'));
-            const original = createElement('span', 'yuzi-qq-voice-original');
-            original.textContent = summarized.displayText;
-            body.append(playButton, transcriptToggle, original);
-        } else if (message.type === 'image') {
-            const imagePath = normalizeGeneratedImagePath(message.generatedImagePath);
-            const loading = imageGenerationController.isLoading(message.messageId);
-            const descriptionText = asText(message.content) || t("图片消息");
-            body = createElement(
-                'div',
-                `yuzi-qq-generated-image-card${imagePath ? ' has-image' : ' is-placeholder'}${loading ? ' is-loading' : ''}`,
-            );
-            const media = createElement('div', 'yuzi-qq-generated-image-media');
-            const viewerButton = createButton(
-                '',
-                `yuzi-qq-generated-image-viewer-button${imagePath ? ' has-image' : ' is-placeholder'}`,
-                {
-                    'aria-label': imagePath ? t("点击放大查看图片") : t("点击查看图片详情"),
-                    title: imagePath ? t("点击放大查看") : t("点击查看图片详情"),
-                    'data-qq-view-media': 'image',
-                    'data-qq-view-media-image': imagePath,
-                    'data-qq-view-media-description': descriptionText,
-                    'data-qq-media-conversation-id': conversationId,
-                },
-            );
-            if (imagePath) {
-                const image = createElement('img', 'yuzi-qq-generated-image');
-                image.src = imagePath;
-                image.alt = descriptionText;
-                image.loading = 'lazy';
-                viewerButton.append(image);
-            } else {
-                const visual = createElement('span', 'yuzi-qq-generated-image-placeholder');
-                visual.append(createIcon('image'));
-                const description = createElement('span', 'yuzi-qq-generated-image-description');
-                description.textContent = descriptionText;
-                visual.append(description);
-                viewerButton.append(visual);
-            }
-            media.append(viewerButton);
-            if (isImageGenerationEnabled() && !isMessageSelectionMode(conversationId)) {
-                const action = createButton(
-                    '',
-                    `yuzi-qq-image-generate-button${imagePath ? ' yuzi-qq-image-regenerate-button' : ''}${loading ? ' is-loading' : ''}`,
-                    {
-                        'aria-label': imagePath ? t("重新生成图片") : t("生成图片"),
-                        'aria-busy': String(loading),
-                        title: imagePath ? t("重新生成") : t("生成图片"),
-                        'data-qq-generate-image': message.messageId,
-                        'data-qq-image-conversation-id': conversationId,
-                    },
-                );
-                action.disabled = loading;
-                action.append(createIcon(imagePath ? 'rotate' : 'wand-magic-sparkles'));
-                ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'contextmenu'].forEach((eventName) => {
-                    action.addEventListener(eventName, (event) => event.stopPropagation());
-                });
-                media.append(action);
-            }
-            body.append(media);
-        } else if (message.type === 'video') {
-            const descriptionText = asText(message.content) || t("视频消息");
-            body = createButton('', 'yuzi-qq-narrative-card is-video yuzi-qq-media-viewer-button', {
-                'aria-label': t("点击查看视频详情"),
-                title: t("点击查看视频详情"),
-                'data-qq-view-media': 'video',
-                'data-qq-view-media-description': descriptionText,
-                'data-qq-media-conversation-id': conversationId,
-            });
-            const visual = createElement('span', 'yuzi-qq-narrative-visual');
-            visual.append(createIcon('video'));
-            const copy = createElement('span', 'yuzi-qq-narrative-copy');
-            const label = createElement('strong', 'yuzi-qq-narrative-label');
-            label.textContent = t("视频");
-            const description = createElement('span', 'yuzi-qq-narrative-description');
-            description.textContent = descriptionText;
-            copy.append(label, description);
-            body.append(visual, copy);
-        } else if (message.type === 'transfer') {
-            body = createElement('button', 'yuzi-qq-transfer-card');
-            body.type = 'button';
-            if (canCurrentUserHandleTransfer(conversation, message)) {
-                body.dataset.qqTransfer = message.messageId;
-            }
-            const transferIcon = createElement('span', 'yuzi-qq-transfer-icon');
-            transferIcon.append(createIcon('wallet'));
-            const copy = createElement('span', 'yuzi-qq-transfer-copy');
-            const amount = createElement('strong', 'yuzi-qq-transfer-amount');
-            amount.textContent = messageContent(message);
-            const note = createElement('span', 'yuzi-qq-transfer-note');
-            note.textContent = asText(message.transfer?.note) || t("转账");
-            const state = createElement('small', 'yuzi-qq-transfer-status');
-            state.textContent = transferStatusLabel(message);
-            copy.append(amount, note);
-            const recipientName = transferRecipientName(conversation, message);
-            if (conversation.kind === 'group' && recipientName) {
-                const recipient = createElement('span', 'yuzi-qq-transfer-recipient');
-                recipient.textContent = t`转给：${recipientName}`;
-                copy.append(recipient);
-            }
-            copy.append(state);
-            body.append(transferIcon, copy);
-        } else if (message.type === 'sticker') {
-            body = stickerImage(message.stickerId, message.content || t("[表情]"), 'yuzi-qq-sticker-message yuzi-qq-sticker-image');
-        } else {
-            body = createElement('span', 'yuzi-qq-message-bubble yuzi-qq-private-message-bubble');
-            body.textContent = parseQQVoiceText(message.content).displayText;
-        }
-        if (groupChat && message.quote) {
-            const bubble = createElement('div', 'yuzi-qq-message-bubble yuzi-qq-quoted-message');
-            body.classList.add('yuzi-qq-quoted-message-content');
-            bubble.append(renderQuoteCard(message.quote, { className: 'yuzi-qq-message-quote' }), body);
-            body = bubble;
-        }
-        if (message.type === 'text' || message.type === 'voice') {
-            applyPersonalBubble(body, sender.bubbleAssetId, sender.messageTextColor);
-        }
-        body.setAttribute('data-qq-message-body', '');
-        stack.append(body);
-        if (conversation.request?.phase === 'failed' && own && messageMarkers.lastSelf?.messageId === message.messageId) {
-            const retry = createButton('', 'yuzi-qq-retry-button', {
-                'aria-label': t("重试本批消息"), title: t("重试"), 'data-qq-retry': conversation.conversationId,
-            });
-            retry.append(createIcon('rotate'));
-            stack.append(retry);
-        }
-        if (messageMarkers.unanswered === message) {
-            const unanswered = createElement('span', 'yuzi-qq-unanswered-indicator');
-            unanswered.textContent = t("已读不回");
-            stack.append(unanswered);
-        }
-        item.append(senderAvatar, stack);
-        return bindSelectableMessage(item, message, conversationId, conversation);
-    };
-
-    const renderMessageStream = (conversation, currentStoryTime, currentIdentity) => {
-        const chatKind = conversation?.kind === 'group' ? 'group' : 'private';
-        const stream = createElement('section', `yuzi-qq-message-stream yuzi-qq-${chatKind}-message-stream`);
-        stream.dataset.qqMessageStream = conversation.conversationId;
-        const data = getMessageState(conversation.conversationId);
-        let lastSelf = null;
-        for (let index = data.items.length - 1; index >= 0; index -= 1) {
-            if (data.items[index].senderType !== 'self') continue;
-            lastSelf = data.items[index];
-            break;
-        }
-        const messageMarkers = {
-            lastSelf,
-            unanswered: (conversation.request?.phase || 'idle') === 'idle'
-                && shouldShowUnansweredIndicator(data.items, data.items.indexOf(lastSelf), conversation.readMessageId)
-                ? lastSelf
-                : null,
-        };
-        let previous = null;
-        data.items.forEach((message) => {
-            if (needsTimeDivider(previous, message)) {
-                const divider = createElement('p', 'yuzi-qq-time-divider');
-                divider.textContent = formatMessageTime(message.storyTime, currentStoryTime);
-                divider.dataset.qqScrollKey = `divider:${message.messageId}`;
-                stream.append(divider);
-            }
-            const node = messageNode(message, conversation, messageMarkers, currentIdentity);
-            node.dataset.qqScrollKey = `message:${message.messageId}`;
-            stream.append(node);
-            previous = message;
-        });
-        if (conversation.request?.phase === 'failed') {
-            const error = createElement('p', 'yuzi-qq-request-error');
-            error.textContent = t("错误");
-            stream.append(error);
-        }
-        stream.addEventListener('scroll', () => {
-            if (isScrollContainerNearBottom(stream) && jumpCounts.has(conversation.conversationId)) {
-                jumpCounts.delete(conversation.conversationId);
-                viewport?.querySelector('[data-qq-jump-latest]')?.remove();
-            }
-            if (stream.scrollTop > 28) return;
-            const state = getMessageState(conversation.conversationId);
-            if (!state.hasMore || stream.dataset.loading === 'true') return;
-            stream.dataset.loading = 'true';
-            const token = renderEpoch;
-            void loadMessages(conversation.conversationId, {
-                prepend: true,
-            }).then(result => result && isActive(token) ? render({ refreshMessages: false }) : undefined)
-                .catch(report)
-                .finally(() => { stream.dataset.loading = 'false'; });
-        });
-        return stream;
-    };
-
-    const renderComposer = (conversation, sendButtonEnabled = false) => {
-        const chatKind = conversation?.kind === 'group' ? 'group' : 'private';
-        const form = createElement('form', `yuzi-qq-composer yuzi-qq-${chatKind}-composer yuzi-qq-${chatKind}-chat-composer`);
-        form.dataset.qqComposer = conversation.conversationId;
-        form.setAttribute('data-phone-bottom-bar', '');
-        const toolBar = createElement('div', `yuzi-qq-tool-bar yuzi-qq-${chatKind}-composer-tools yuzi-qq-${chatKind}-chat-tools`);
-        ['voice', 'image', 'video', 'transfer', 'emoji', 'plus'].forEach((type) => {
-            const meta = TOOL_META[type];
-            const button = createButton('', `yuzi-qq-tool-button yuzi-qq-${chatKind}-composer-tool yuzi-qq-${chatKind}-chat-tool`, {
-                'aria-label': meta.label,
-                title: meta.label,
-                'data-qq-tool': type,
-            });
-            button.append(createQQFigmaIconElement(meta.figmaIcon || meta.icon, document, 'yuzi-qq-tool-icon'));
-            if (!conversation.canSend || type === 'plus') button.disabled = !conversation.canSend || type === 'plus';
-            toolBar.append(button);
-        });
-        const input = createElement('textarea', `yuzi-qq-composer-input yuzi-qq-${chatKind}-composer-input yuzi-qq-${chatKind}-chat-composer-input`);
-        input.name = 'message';
-        input.rows = 1;
-        input.value = drafts.get(conversation.conversationId) || '';
-        input.placeholder = conversation.canSend ? t("发消息") : t("该会话已只读");
-        input.disabled = !conversation.canSend;
-        input.setAttribute('aria-label', t("消息输入框"));
-        const mentionPanel = chatKind === 'group'
-            ? createElement('div', 'yuzi-qq-mention-panel')
-            : null;
-        if (mentionPanel) mentionPanel.hidden = true;
-        const syncMentionPanel = () => {
-            if (!mentionPanel) return;
-            const cursor = Number.isInteger(input.selectionStart) ? input.selectionStart : input.value.length;
-            const match = input.value.slice(0, cursor).match(/@([^\s@]*)$/u);
-            if (!match) {
-                mentionPanel.hidden = true;
-                mentionPanel.replaceChildren();
-                return;
-            }
-            const query = match[1].toLocaleLowerCase();
-            const options = asArray(conversation.group?.members)
-                .filter((member) => asText(member?.formalName).toLocaleLowerCase().includes(query))
-                .map((member) => ({
-                    id: member.personId,
-                    label: member.formalName,
-                    member,
-                    all: false,
-                }));
-            if (['owner', 'admin'].includes(asText(conversation.group?.selfRole))
-                && '全体成员'.includes(match[1])) {
-                options.push({ id: '', label: t("全体成员"), member: null, all: true });
-            }
-            mentionPanel.replaceChildren(...options.map((option) => {
-                const button = createButton('', 'yuzi-qq-mention-option');
-                const label = createElement('span', 'yuzi-qq-mention-option-name');
-                label.textContent = `@${option.label}`;
-                button.append(label);
-                button.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    insertGroupMention(
-                        conversation.conversationId,
-                        option.id,
-                        option.label,
-                        { all: option.all },
-                    );
-                });
-                return button;
-            }));
-            mentionPanel.hidden = options.length === 0;
-        };
-        input.addEventListener('input', () => {
-            drafts.set(conversation.conversationId, input.value);
-            composerAutoHeight.schedule(input);
-            syncMentionPanel();
-        });
-        input.addEventListener('focus', () => closeEmojiPanel());
-        input.addEventListener('keydown', (event) => {
-            if (!shouldSubmitComposerKey(event)) return;
-            event.preventDefault();
-            void submitComposer(conversation.conversationId, input.value).catch(report);
-        });
-        const inputRow = createElement('div', `yuzi-qq-composer-input-row yuzi-qq-${chatKind}-composer-input-row`);
-        inputRow.append(input);
-        const action = composerAction({ enabled: sendButtonEnabled, phase: conversation.request?.phase });
-        if (action === 'stop') {
-            const stop = createButton('', 'yuzi-qq-stop-generation-button', {
-                'aria-label': t("终止 AI 生成"),
-                title: t("终止 AI 生成"),
-                'data-qq-stop-generation': conversation.conversationId,
-            });
-            stop.append(createIcon('stop'));
-            inputRow.append(stop);
-        } else if (action === 'send') {
-            const send = createButton('', 'yuzi-qq-send-batch-button', {
-                'aria-label': t("发送并请求 AI 回复"), title: t("发送并请求 AI 回复"),
-            });
-            send.disabled = !conversation.canSend;
-            send.append(createIcon('paper-plane'));
-            send.addEventListener('click', async () => {
-                send.disabled = true;
-                try {
-                    const result = await submitBatch(conversation.conversationId, input.value);
-                    if (!result?.ok && !['draft-failed', 'stale'].includes(result?.status)) {
-                        report(new Error(result?.error?.message || t("请求回复失败")));
-                    }
-                } catch (error) { report(error); }
-                finally { send.disabled = !conversation.canSend; }
-            });
-            inputRow.append(send);
-        }
-        if (chatKind === 'group') {
-            const quote = quoteDrafts.get(conversation.conversationId);
-            if (quote) {
-                form.append(renderQuoteCard(quote, {
-                    className: 'yuzi-qq-quote-preview',
-                    onClose: () => {
-                        quoteDrafts.clear(conversation.conversationId);
-                        void render().catch(report);
-                    },
-                }));
-            }
-            form.append(mentionPanel);
-        }
-        form.append(inputRow, toolBar);
-        return form;
-    };
-
-    const renderMessageSelectionBar = (conversation, { globalWorldbookEnabled = false } = {}) => {
-        const conversationId = conversation.conversationId;
-        const selectedCount = messageSelection.get(conversationId).length;
-        const injectionAction = selectedMessagesInjectionAction({
-            conversationId,
-            selection: messageSelection,
-            messages: selectableMessages(conversationId),
-            globalEnabled: globalWorldbookEnabled,
-            conversationEnabled: conversation.injection?.enabled === true,
-        });
-        const bar = createElement('section', 'yuzi-qq-composer yuzi-qq-message-selection-bar');
-        bar.dataset.qqMessageSelectionBar = conversationId;
-        bar.setAttribute('data-phone-bottom-bar', '');
-        const primaryRow = createElement('div', 'yuzi-qq-message-selection-primary-row');
-        const status = createElement('strong', 'yuzi-qq-message-selection-status');
-        status.textContent = t`已选择 ${selectedCount} 条`;
-        const injection = createButton(
-            injectionAction.label,
-            'yuzi-qq-message-selection-injection-action',
-            { 'data-qq-update-selected-injection': conversationId },
-        );
-        injection.disabled = !injectionAction.enabled;
-        if (!globalWorldbookEnabled || conversation.injection?.enabled !== true) {
-            injection.title = t("请先开启世界书总闸和会话开关");
-        }
-        injection.addEventListener('click', async () => {
-            injection.disabled = true;
-            const result = await updateSelectedMessagesInjection({
-                facade,
-                conversationId,
-                selection: messageSelection,
-                messages: selectableMessages(conversationId),
-                globalEnabled: globalWorldbookEnabled,
-                conversationEnabled: conversation.injection?.enabled === true,
-            });
-            if (!result?.ok) {
-                injection.disabled = !injectionAction.enabled;
-                report(new Error(result?.error?.message || t("更新注入条目失败")));
-                return;
-            }
-            if (await loadMessages(conversationId)) await render({ refreshMessages: false });
-        });
-        primaryRow.append(status);
-        if (!conversation.assistantCharacterId) primaryRow.append(injection);
-        const actions = createElement('div', 'yuzi-qq-message-selection-actions');
-        const actionButton = (label, iconName, className = '') => {
-            const button = createButton('', `yuzi-qq-message-selection-action${className ? ` ${className}` : ''}`, {
-                'aria-label': label,
-                title: label,
-            });
-            button.append(createIcon(iconName));
-            return button;
-        };
-        const exit = actionButton(t("退出"), 'xmark');
-        exit.dataset.qqExitMessageSelection = conversationId;
-        exit.addEventListener('click', () => {
-            exitMessageSelection(conversationId);
-            void render().catch(report);
-        });
-        const selectAll = actionButton(t("全选"), 'check-double');
-        selectAll.dataset.qqSelectAllMessages = conversationId;
-        selectAll.addEventListener('click', () => {
-            messageSelection.selectAll(conversationId, selectableMessages(conversationId));
-            void render().catch(report);
-        });
-        const remove = actionButton(t("删除"), 'trash', 'is-danger');
-        remove.dataset.qqDeleteSelected = conversationId;
-        remove.disabled = selectedCount === 0;
-        remove.addEventListener('click', () => openSelectedMessageDeletion(conversationId));
-        actions.append(exit, selectAll, remove);
-        bar.append(primaryRow, actions);
-        return bar;
-    };
-
-    const renderEmojiPanel = async (token, chatKind) => {
-        if (!emojiOpen) return null;
-        const panel = createElement('section', `yuzi-qq-emoji-panel yuzi-qq-${chatKind}-emoji-panel`);
-        panel.setAttribute('aria-label', t("表情面板"));
-        const resources = await facade.query.stickers();
-        if (!isActive(token)) return panel;
-        const upload = createButton('', 'yuzi-qq-emoji-item yuzi-qq-emoji-upload-item', {
-            'aria-label': t("上传表情"),
-            title: t("上传表情"),
-            'data-qq-sticker-upload': '1',
-        });
-        upload.append(createIcon('plus'));
-        panel.append(upload);
-        asArray(resources?.stickers).forEach((sticker) => {
-            const stickerId = asText(sticker.stickerId);
-            if (!stickerId) return;
-            const description = asText(sticker.description) || t("[表情]");
-            const item = createButton('', 'yuzi-qq-emoji-item', {
-                'aria-label': description,
-                title: description,
-                'data-qq-sticker': stickerId,
-                'data-qq-sticker-text': description,
-            });
-            item.append(stickerImage(stickerId, description, 'yuzi-qq-emoji-image'));
-            panel.append(item);
-        });
-        return panel;
-    };
-
     const renderChat = async (token, { refreshMessages = true } = {}) => {
         const conversationId = page.conversationId;
         const selectionMode = isMessageSelectionMode(conversationId);
@@ -3369,7 +1037,7 @@ export function createQQApp({
             : renderComposer(conversation, chat.settings?.sendButtonEnabled === true);
         const composerLayer = createElement('div', `yuzi-qq-composer-layer yuzi-qq-${chatKind}-composer-layer`);
         composerLayer.append(composer);
-        const panel = selectionMode ? null : await renderEmojiPanel(token, chatKind);
+        const panel = selectionMode || !emojiOpen ? null : await renderEmojiPanel(token, chatKind);
         if (panel) {
             main.classList.add('has-emoji-panel');
             composerLayer.append(panel);
@@ -3384,1193 +1052,8 @@ export function createQQApp({
             const jumpLabel = createElement('span', 'yuzi-qq-jump-label yuzi-qq-private-chat-jump-label');
             jumpLabel.textContent = formatUnreadBadge(jumpCount);
             jump.append(jumpLabel);
-            main.append(jump);
+            composerLayer.append(jump);
         }
-        return main;
-    };
-
-    const renderCurrentProfileEditor = async (token) => {
-        const [profileResult, context] = await Promise.all([
-            facade.query.currentProfile(),
-            getCurrentContext(),
-        ]);
-        if (!isActive(token) || !profileResult?.ok) return makeSecondaryPage(t("编辑资料")).main;
-        const profile = asObject(profileResult.profile);
-        return renderProfileEditorSurface({
-            token,
-            profile,
-            displayName: currentProfileName(context),
-            current: true,
-        });
-    };
-
-    const saveProfilePatch = ({ owner, conversationId = '', characterId = '' }, profile) => {
-        if (owner === 'assistant') return facade.intent.saveAssistantCharacter({ characterId, patch: profile });
-        if (owner === 'group') return facade.intent.updateGroupProfile({ conversationId, profile });
-        if (owner === 'current') return facade.intent.updateCurrentProfile({ profile });
-        return facade.intent.updatePrivateProfile({ conversationId, profile });
-    };
-    const profileChangeReason = (owner) => ({
-        assistant: 'assistant-character-changed', group: 'group-profile-changed',
-        current: 'current-profile-changed',
-    })[owner] || 'private-profile-changed';
-
-    const persistProfileEditorField = async (input) => {
-        const field = input.dataset.qqProfileFieldInput;
-        if (!PROFILE_FIELD_META[field]) return;
-        const owner = input.dataset.qqProfileFieldOwner;
-        const value = field === 'formalName' ? normalizeName(input.value) : asText(input.value);
-        const result = await saveProfilePatch({
-            owner,
-            conversationId: input.dataset.qqProfileFieldConversation,
-            characterId: input.dataset.qqProfileFieldCharacter,
-        }, { [field]: value });
-        const status = input.closest('.yuzi-qq-profile-editor-view')?.querySelector('[data-qq-profile-editor-status]');
-        if (!result?.ok) {
-            if (status) status.textContent = result?.error?.message || t("保存失败");
-            return;
-        }
-        input.value = value;
-        if (status) status.textContent = '';
-    };
-
-    const persistProfileMessageTextColor = async (input) => {
-        const owner = input.dataset.qqProfileFieldOwner;
-        const value = input.value === 'white' ? 'white' : 'black';
-        const previous = input.dataset.qqProfileSavedValue;
-        const buttons = [...input.parentElement.querySelectorAll('.phone-ios-seg-item')];
-        const status = input.closest('.yuzi-qq-profile-editor-view')?.querySelector('[data-qq-profile-editor-status]');
-        buttons.forEach((button) => { button.disabled = true; });
-        try {
-            const result = await saveProfilePatch({
-                owner,
-                conversationId: input.dataset.qqProfileFieldConversation,
-                characterId: input.dataset.qqProfileFieldCharacter,
-            }, { messageTextColor: value });
-            if (!result?.ok) throw new Error(result?.error?.message || t("保存失败"));
-            input.dataset.qqProfileSavedValue = value;
-            if (status) status.textContent = '';
-        } catch (error) {
-            input.value = previous;
-            if (status) status.textContent = error.message || t("保存失败");
-        } finally {
-            buttons.forEach((button) => {
-                button.disabled = false;
-                button.setAttribute('aria-pressed', String(button.dataset.value === input.value));
-            });
-        }
-    };
-
-    const renderConversationSettings = async (token) => {
-        const [conversation, globalSettingsResult] = await Promise.all([
-            getConversation(page.conversationId),
-            facade.query.globalSettings(),
-        ]);
-        if (conversation?.assistantCharacterId) return assistantUI.settings(conversation, token);
-        const isGroup = conversation?.kind === 'group';
-        const { main, content } = makeSecondaryPage(isGroup ? t("群聊设置") : t("聊天设置"), {
-            className: 'phone-ios-grouped-page yuzi-qq-profile-editor-view yuzi-qq-conversation-settings-view',
-            headerClassName: 'yuzi-qq-conversation-settings-header',
-            titleClassName: 'yuzi-qq-conversation-settings-title',
-        });
-        if (!conversation || !isActive(token)) return main;
-        content.classList.add('yuzi-qq-profile-editor-list');
-        const globalWorldbook = asObject(globalSettingsResult?.settings?.worldbook);
-        const injection = asObject(conversation.injection);
-        const form = createElement('form', 'yuzi-qq-form yuzi-qq-conversation-settings-form yuzi-qq-profile-editor-list');
-        form.dataset.qqConversationSettingsForm = conversation.conversationId;
-        const setDisabled = (row, disabled) => {
-            row.classList.toggle('is-disabled', disabled);
-            row.setAttribute('aria-disabled', String(disabled));
-            row.querySelectorAll('input, select, button').forEach((control) => { control.disabled = disabled; });
-        };
-        if (isGroup) {
-            const group = asObject(conversation.group);
-            const [profileResult, context] = await Promise.all([
-                facade.query.currentProfile(),
-                getCurrentContext(),
-            ]);
-            if (!isActive(token)) return main;
-            const membersCard = createElement('section', 'phone-ios-group yuzi-qq-profile-editor-group yuzi-qq-group-details');
-            membersCard.setAttribute('aria-label', t("群资料"));
-            const identity = createElement('div', 'yuzi-qq-group-details-identity');
-            identity.append(groupAvatar(conversation, 'yuzi-qq-avatar yuzi-qq-avatar-large yuzi-qq-group-details-avatar'));
-            const identityCopy = createElement('div', 'yuzi-qq-group-details-copy');
-            const groupName = createElement('strong', 'yuzi-qq-group-details-name');
-            groupName.textContent = chatTitle(conversation);
-            const groupStatus = createElement('span', 'yuzi-qq-group-details-status');
-            groupStatus.textContent = chatStatusText(conversation);
-            identityCopy.append(groupName, groupStatus);
-            identity.append(identityCopy);
-            const members = createElement('div', 'phone-ios-icon-grid yuzi-qq-group-members');
-            members.setAttribute('data-qq-group-members', conversation.conversationId);
-            if (group.selfExited !== true) {
-                const self = {
-                    formalName: currentProfileName(context),
-                    avatarAssetId: profileResult?.profile?.avatarAssetId,
-                    avatarUrl: context?.user?.avatar,
-                };
-                const item = createElement('div', 'phone-ios-icon-cell yuzi-qq-group-member-tile is-self');
-                item.append(identityAvatar(context, self, t("当前用户资料"), token));
-                const name = createElement('span', 'phone-ios-icon-cell-label yuzi-qq-group-member-name');
-                name.textContent = self.formalName;
-                const role = createElement('small', `phone-ios-badge yuzi-qq-group-member-role${group.selfRole === 'owner' ? ' is-owner' : ''}`);
-                role.textContent = group.selfRole === 'owner' ? t("群主") : group.selfRole === 'admin' ? t("管理员") : '';
-                item.append(name);
-                if (role.textContent) item.append(role);
-                members.append(item);
-            }
-            asArray(group.members).forEach((person) => {
-                const item = createButton('', 'phone-ios-icon-cell yuzi-qq-group-member-tile', {
-                    'data-qq-group-member-profile': person.personId,
-                    'data-qq-group-conversation': conversation.conversationId,
-                });
-                item.append(avatar(person, 'yuzi-qq-avatar yuzi-qq-group-member-avatar'));
-                const name = createElement('span', 'phone-ios-icon-cell-label yuzi-qq-group-member-name');
-                name.textContent = asText(person.formalName) || t("未命名");
-                const role = createElement('small', `phone-ios-badge yuzi-qq-group-member-role${group.ownerId === person.personId ? ' is-owner' : ''}`);
-                role.textContent = groupRoleLabel(group, person.personId);
-                item.append(name);
-                if (role.textContent) item.append(role);
-                members.append(item);
-            });
-            if (
-                group.status === 'active'
-                && group.selfExited !== true
-                && (group.selfRole === 'owner' || group.selfRole === 'admin')
-            ) {
-                const add = createButton('', 'phone-ios-icon-cell yuzi-qq-group-member-tile yuzi-qq-group-member-add', {
-                    'data-qq-add-group-member': conversation.conversationId,
-                });
-                const art = createElement('span', 'phone-ios-icon-cell-art');
-                art.append(createIcon('plus'));
-                add.append(art);
-                const label = createElement('span', 'phone-ios-icon-cell-label yuzi-qq-group-member-name');
-                label.textContent = t("添加成员");
-                add.append(label);
-                members.append(add);
-            }
-            membersCard.append(identity, members);
-            content.append(membersCard);
-        }
-        const identityField = qqSettingsInlineText(
-            isGroup ? t("群名称") : t("备注"),
-            isGroup ? 'groupName' : 'remark',
-            isGroup ? conversation.group?.name : conversation.remark || '',
-        );
-        if (
-            isGroup
-            && (
-                conversation.group?.status !== 'active'
-                || conversation.group?.selfExited === true
-                || !['owner', 'admin'].includes(conversation.group?.selfRole)
-            )
-        ) {
-            setDisabled(identityField, true);
-        }
-        const backgroundRow = profileAssetRow({
-            field: 'backgroundAssetId', value: asText(conversation.backgroundAssetId),
-            owner: isGroup ? 'group' : 'private', conversationId: conversation.conversationId, token,
-        });
-        appendProfileEditorGroup(form, t("资料"), [identityField, backgroundRow]);
-        const injectionEnabled = qqSettingsSwitch(t("启用会话世界书注入"), 'enabled', injection.enabled);
-        const enabledInput = injectionEnabled.querySelector('input');
-        setDisabled(injectionEnabled, globalWorldbook.enabled !== true);
-
-        const useConversationLight = qqSettingsSwitch(t("使用本会话设置（灯色）"), 'useConversationLight', injection.useConversationLight === true);
-        const light = qqSettingsSegment(t("灯色"), 'light', injection.light === 'green' ? 'green' : 'blue', [
-            ['blue', t("蓝灯")],
-            ['green', t("绿灯")],
-        ], { inline: true });
-        const useConversationDepth = qqSettingsSwitch(t("使用本会话设置（深度）"), 'useConversationDepth', injection.useConversationDepth === true);
-        const depth = qqSettingsNumber(t("深度"), 'depth', injection.depth);
-        const keywords = qqSettingsInlineText(t("关键词"), 'keywords', asArray(injection.keywords).join('\u3001'));
-        keywords.setAttribute('data-qq-conversation-worldbook-keywords', '1');
-        const status = createElement('p', 'yuzi-qq-settings-status');
-        status.dataset.qqConversationSettingsStatus = conversation.conversationId;
-        status.setAttribute('role', 'status');
-        status.setAttribute('aria-live', 'polite');
-        const syncInjectionFields = () => {
-            const localLight = useConversationLight.querySelector('input')?.checked === true;
-            const localDepth = useConversationDepth.querySelector('input')?.checked === true;
-            const currentLight = asText(light.querySelector('select')?.value);
-            setDisabled(light, !localLight);
-            setDisabled(depth, !localDepth);
-            depth.querySelector('input').dispatchEvent(new Event('input', { bubbles: true }));
-            const keywordsVisible = localLight && currentLight === 'green';
-            keywords.hidden = !keywordsVisible;
-            keywords.querySelector('input').disabled = !keywordsVisible;
-        };
-        const persist = async () => {
-            const nextDepth = Number(depth.querySelector('input')?.value);
-            if (!Number.isInteger(nextDepth) || nextDepth < 0) {
-                status.textContent = t("深度必须是 0 或更大的整数");
-                return;
-            }
-            let profileResult = { ok: true };
-            if (isGroup) {
-                const nameInput = identityField.querySelector('input');
-                const nextName = asText(nameInput?.value);
-                if (!nameInput?.disabled && !nextName) {
-                    status.textContent = t("群名称不能为空");
-                    return;
-                }
-                if (shouldRenameGroup(conversation.group, nextName)) {
-                    profileResult = await facade.intent.manageGroup({
-                        groupId: conversation.group.groupId,
-                        action: 'rename',
-                        value: nextName,
-                    });
-                }
-            } else {
-                profileResult = await facade.intent.updatePrivateProfile({
-                    conversationId: conversation.conversationId,
-                    profile: { remark: asText(identityField.querySelector('input')?.value) },
-                });
-            }
-            if (!profileResult?.ok) {
-                status.textContent = profileResult?.error?.message || t("保存失败");
-                return;
-            }
-            const injectionResult = await facade.intent.setConversationInjection({
-                conversationId: conversation.conversationId,
-                injection: {
-                    enabled: enabledInput.checked === true,
-                    useConversationLight: useConversationLight.querySelector('input')?.checked === true,
-                    useConversationDepth: useConversationDepth.querySelector('input')?.checked === true,
-                    light: asText(light.querySelector('select')?.value) || 'blue',
-                    depth: nextDepth,
-                    keywords: settingKeywords(keywords.querySelector('input')?.value),
-                },
-            });
-            status.textContent = injectionResult?.ok ? '' : (injectionResult?.error?.message || t("保存失败"));
-        };
-        [useConversationLight, useConversationDepth, light].forEach((field) => {
-            field.querySelector('input, select')?.addEventListener('change', syncInjectionFields);
-        });
-        form.addEventListener('change', () => { void persist().catch(report); });
-        syncInjectionFields();
-        appendProfileEditorGroup(form, t("世界书"), [
-            injectionEnabled, useConversationLight, light, useConversationDepth, depth, keywords,
-        ]).classList.add('yuzi-qq-settings-group');
-        const worldbookNote = createElement('p', 'phone-ios-group-footer');
-        worldbookNote.textContent = t("全局世界书注入未开启，在 QQ 设置 › 世界书注入中开启。");
-        worldbookNote.hidden = globalWorldbook.enabled === true;
-        form.append(worldbookNote, status);
-        if (!isGroup) {
-            const deletionNote = createElement('p', 'phone-ios-group-footer');
-            deletionNote.textContent = t("删除会话：在消息列表中左滑该会话。");
-            form.append(deletionNote);
-        }
-        content.append(form);
-        bindSettingsGroupedControls(form, null, () => isActive(token));
-        bindQQSettingsNumberEditors(form);
-        const lifecycleAction = isGroup ? groupLifecycleAction(conversation.group) : '';
-        if (lifecycleAction) {
-            const lifecycle = createButton(
-                lifecycleAction === 'dissolve' ? t("解散群聊") : t("退出群聊"),
-                'phone-ios-row is-action is-danger yuzi-qq-group-lifecycle',
-                {
-                    'data-qq-group-lifecycle': lifecycleAction,
-                    'data-qq-group-conversation': conversation.conversationId,
-                },
-            );
-            appendProfileEditorGroup(content, '', [lifecycle]).classList.add('yuzi-qq-group-lifecycle-group');
-        }
-        return main;
-    };
-
-    const renderSettingsRoot = (model = null) => {
-        const main = createElement('main', 'yuzi-qq-view yuzi-qq-settings-view yuzi-qq-settings-root-view');
-        main.append(makeHeader(t("设置"), {
-            back: false,
-            className: 'yuzi-qq-settings-root-header',
-            titleClassName: 'yuzi-qq-settings-root-title',
-        }));
-        const groups = createElement('div', 'yuzi-qq-settings-root-groups');
-        [QQ_SETTINGS_GROUPS.slice(0, 2), QQ_SETTINGS_GROUPS.slice(2)].forEach((items) => {
-            const sheet = createElement('section', 'yuzi-qq-settings-sheet yuzi-qq-settings-root-sheet');
-            const list = createElement('div', 'yuzi-qq-settings-list yuzi-qq-settings-root-list');
-            items.forEach(({ title, kind }) => {
-                const row = createButton('', 'yuzi-qq-setting-row yuzi-qq-settings-root-row', { 'data-qq-settings': kind });
-                const label = createElement('span', 'yuzi-qq-settings-root-label');
-                label.textContent = title;
-                const arrow = createElement('span', 'yuzi-qq-setting-arrow yuzi-qq-settings-root-arrow');
-                arrow.append(createIcon('chevron-right'));
-                row.append(label, arrow);
-                list.append(row);
-            });
-            sheet.append(list);
-            groups.append(sheet);
-        });
-        const sendSetting = createElement('section', 'yuzi-qq-settings-sheet yuzi-qq-settings-root-sheet');
-        const row = createElement('div', 'yuzi-qq-setting-row yuzi-qq-settings-root-row');
-        const label = createElement('span', 'yuzi-qq-settings-root-label');
-        label.textContent = t("发送键");
-        const toggle = createButton('', 'yuzi-qq-send-button-switch', {
-            role: 'switch', 'aria-label': t("发送键"),
-            'aria-checked': String(model?.settings?.sendButtonEnabled === true),
-        });
-        toggle.disabled = !model?.ok;
-        toggle.addEventListener('click', async () => {
-            const enabled = toggle.getAttribute('aria-checked') !== 'true';
-            toggle.disabled = true;
-            toggle.setAttribute('aria-checked', String(enabled));
-            try {
-                const result = await enqueueSettingsSave(() => facade.intent.updateGlobalSettings({
-                    scopeId: model.scopeId, settings: { sendButtonEnabled: enabled },
-                }));
-                if (!result?.ok) throw new Error(result?.error?.message || t("保存发送键设置失败"));
-            } catch (error) {
-                toggle.setAttribute('aria-checked', String(!enabled));
-                report(error);
-            } finally { toggle.disabled = false; }
-        });
-        row.append(label, toggle);
-        sendSetting.append(row);
-        groups.append(sendSetting);
-        main.append(groups);
-        return main;
-    };
-
-    const qqSettingsControlId = (name) => `yuzi-qq-settings-${String(name).replace(/[^a-zA-Z0-9_-]/gu, '-')}`;
-
-    const qqSettingsGroupHeader = (label) => {
-        const heading = createElement('h2', 'phone-ios-group-header yuzi-qq-settings-group-header');
-        heading.textContent = label;
-        return heading;
-    };
-
-    const qqSettingsCard = (...children) => {
-        const group = createElement('section', 'phone-ios-group yuzi-qq-settings-group');
-        group.append(...children.filter(Boolean));
-        return group;
-    };
-
-    const qqSettingsNativeControl = (tagName, name, type = '', value = '') => {
-        const control = createElement(tagName, 'yuzi-qq-settings-native-control');
-        control.id = qqSettingsControlId(name);
-        control.name = name;
-        if (type) control.type = type;
-        if (value !== undefined && value !== null) control.value = value;
-        control.tabIndex = -1;
-        control.setAttribute('aria-hidden', 'true');
-        return control;
-    };
-
-    const bindQQSettingsRowKeyboard = (row) => {
-        row.addEventListener('keydown', (event) => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            row.click();
-        });
-    };
-
-    const qqSettingsSelect = (label, name, value, options, {
-        footer = '',
-        onChange = null,
-    } = {}) => {
-        const id = qqSettingsControlId(name);
-        const row = createElement('div', 'phone-ios-row is-tappable yuzi-qq-settings-row yuzi-qq-settings-select-row');
-        row.setAttribute('role', 'button');
-        row.setAttribute('tabindex', '0');
-        row.setAttribute('aria-haspopup', 'dialog');
-        row.dataset.settingsSelect = id;
-        row.dataset.sheetTitle = label;
-        row.dataset.settingsLayerClass = 'yuzi-qq-settings-layer';
-        if (footer) row.dataset.sheetFooter = footer;
-
-        const labelEl = createElement('span', 'phone-ios-row-label');
-        labelEl.textContent = label;
-        const valueEl = createElement('span', 'phone-ios-row-value');
-        const valueText = createElement('span', 'phone-ios-row-value-text');
-        const chevron = createElement('span', 'phone-ios-row-chevron');
-        chevron.textContent = '›';
-        valueEl.append(valueText, chevron);
-
-        const select = qqSettingsNativeControl('select', name);
-        asArray(options).forEach(([optionValue, optionLabel]) => {
-            const option = createElement('option');
-            option.value = optionValue;
-            option.textContent = optionLabel;
-            option.selected = optionValue === value;
-            select.append(option);
-        });
-
-        row.append(labelEl, valueEl, select);
-        bindQQSettingsRowKeyboard(row);
-        const syncValue = () => {
-            const selected = select.selectedOptions?.[0];
-            valueText.textContent = selected?.textContent?.trim() || '';
-        };
-        select.addEventListener('change', () => {
-            syncValue();
-            onChange?.(select);
-        });
-        syncValue();
-        return row;
-    };
-
-    const qqSettingsSwitch = (label, name, checked) => {
-        const row = createElement('label', 'phone-ios-row yuzi-qq-settings-row yuzi-qq-settings-switch-row');
-        const labelEl = createElement('span', 'phone-ios-row-label');
-        labelEl.textContent = label;
-        const switchEl = createElement('span', 'phone-ios-switch yuzi-qq-settings-switch');
-        const input = qqSettingsNativeControl('input', name, 'checkbox');
-        input.tabIndex = 0;
-        input.removeAttribute('aria-hidden');
-        input.checked = checked === true;
-        input.setAttribute('aria-label', label);
-        const track = createElement('span', 'phone-ios-switch-track');
-        track.setAttribute('aria-hidden', 'true');
-        switchEl.append(input, track);
-        row.append(labelEl, switchEl);
-        return row;
-    };
-
-    const qqSettingsNumber = (label, name, value, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) => {
-        const id = qqSettingsControlId(name);
-        const row = createElement('div', 'phone-ios-row yuzi-qq-settings-row yuzi-qq-settings-number-row');
-        const labelEl = createElement('span', 'phone-ios-row-label');
-        labelEl.textContent = label;
-        const stepper = createElement('div', 'phone-ios-stepper yuzi-qq-settings-stepper');
-        stepper.dataset.settingsStepper = id;
-        stepper.dataset.step = '1';
-        stepper.dataset.label = label;
-        const minus = createButton('−', 'phone-ios-stepper-btn', {
-            'aria-label': t`减少${label}`,
-            'data-direction': '-1',
-        });
-        const output = createButton('', 'phone-ios-stepper-value is-editable', {
-            type: 'button',
-            'data-qq-number-editor': id,
-            'aria-label': t`编辑${label}`,
-        });
-        const plus = createButton('+', 'phone-ios-stepper-btn', {
-            'aria-label': t`增加${label}`,
-            'data-direction': '1',
-        });
-        const input = qqSettingsNativeControl('input', name, 'number', value);
-        input.min = String(min);
-        input.max = String(max);
-        stepper.append(minus, output, plus);
-        row.append(labelEl, stepper, input);
-        return row;
-    };
-
-    const qqSettingsInlineText = (label, name, value) => {
-        const row = createElement('label', 'phone-ios-row yuzi-qq-profile-editor-row');
-        const labelEl = createElement('span', 'phone-ios-row-label');
-        labelEl.textContent = label;
-        const input = createElement('input', 'phone-ios-inline-input yuzi-qq-profile-editor-input');
-        input.id = qqSettingsControlId(name);
-        input.name = name;
-        input.type = 'text';
-        input.value = value ?? '';
-        input.autocomplete = 'off';
-        row.append(labelEl, input);
-        return row;
-    };
-
-    const qqSettingsText = (label, name, value, {
-        placeholder = '',
-        description = '',
-    } = {}) => {
-        const row = createElement('div', 'phone-ios-row is-block yuzi-qq-settings-row yuzi-qq-settings-text-row');
-        const labelEl = createElement('label', 'phone-ios-field-label');
-        labelEl.textContent = label;
-        const input = createElement('input', 'phone-ios-field yuzi-qq-settings-text-input');
-        input.id = qqSettingsControlId(name);
-        labelEl.htmlFor = input.id;
-        input.name = name;
-        input.type = 'text';
-        input.value = value ?? '';
-        input.autocomplete = 'off';
-        input.spellcheck = false;
-        if (placeholder) input.placeholder = placeholder;
-        if (description) {
-            const descriptionEl = createElement('p', 'phone-ios-row-sub yuzi-qq-settings-field-description');
-            descriptionEl.id = `${qqSettingsControlId(name)}-description`;
-            descriptionEl.textContent = description;
-            input.setAttribute('aria-describedby', descriptionEl.id);
-            row.append(labelEl, input, descriptionEl);
-        } else {
-            row.append(labelEl, input);
-        }
-        return row;
-    };
-
-    const qqSettingsRange = (label, name, value, { min = 0, max = 100, onInput = null } = {}) => {
-        const row = createElement('div', 'phone-ios-row is-block yuzi-qq-settings-row yuzi-qq-settings-range-row');
-        const labelEl = createElement('label', 'phone-ios-field-label');
-        labelEl.id = `${qqSettingsControlId(name)}-label`;
-        labelEl.textContent = label;
-        const sliderRow = createElement('div', 'phone-ios-slider-row');
-        const low = createElement('span', 'phone-ios-slider-glyph');
-        low.textContent = '私聊';
-        const input = qqSettingsNativeControl('input', name, 'range', value);
-        input.tabIndex = 0;
-        input.removeAttribute('aria-hidden');
-        input.min = String(min);
-        input.max = String(max);
-        input.step = '1';
-        input.setAttribute('aria-labelledby', labelEl.id);
-        const high = createElement('span', 'phone-ios-slider-glyph');
-        high.textContent = '群聊';
-        sliderRow.append(low, input, high);
-        row.append(labelEl, sliderRow);
-        input.addEventListener('input', () => onInput?.(input, labelEl));
-        return row;
-    };
-
-    const qqSettingsSegment = (label, name, value, options, {
-        onChange = null,
-        inline = false,
-    } = {}) => {
-        const row = createElement(
-            'div',
-            [
-                'phone-ios-row',
-                inline ? 'is-inline' : 'is-block',
-                'yuzi-qq-settings-row',
-                'yuzi-qq-settings-segment-row',
-            ].join(' '),
-        );
-        const labelEl = createElement('span', inline ? 'phone-ios-row-label' : 'phone-ios-field-label');
-        labelEl.textContent = label;
-        const select = qqSettingsNativeControl('select', name);
-        asArray(options).forEach(([optionValue, optionLabel]) => {
-            const option = createElement('option');
-            option.value = optionValue;
-            option.textContent = optionLabel;
-            option.selected = optionValue === value;
-            select.append(option);
-        });
-        const segment = createElement('div', 'phone-ios-seg');
-        segment.dataset.settingsSeg = select.id;
-        segment.setAttribute('role', 'group');
-        segment.setAttribute('aria-label', label);
-        asArray(options).forEach(([optionValue, optionLabel]) => {
-            const button = createButton(optionLabel, 'phone-ios-seg-item', {
-                'data-value': optionValue,
-                'aria-pressed': String(optionValue === value),
-            });
-            segment.append(button);
-        });
-        row.append(labelEl, segment, select);
-        select.addEventListener('change', () => onChange?.(select));
-        return row;
-    };
-
-    const qqSettingsTimeWindow = (timeWindow = {}) => {
-        const source = asObject(timeWindow);
-        const mode = source.mode === 'all' ? 'all' : 'relative';
-        const value = Number.isInteger(Number(source.value)) ? Number(source.value) : 1;
-        const unit = ['hour', 'day', 'month', 'year'].includes(source.unit) ? source.unit : 'month';
-        const modeRow = qqSettingsSegment(t("时间范围"), 'timeWindowMode', mode, [
-            ['relative', t("最近一段时间")],
-            ['all', t("全部消息")],
-        ], { inline: true });
-        const valueRow = qqSettingsNumber(t("时间范围"), 'timeWindowValue', value, { min: 1 });
-        const unitRow = qqSettingsSegment(t("单位"), 'timeWindowUnit', unit, [
-            ['hour', t("小时")],
-            ['day', t("天")],
-            ['month', t("月")],
-            ['year', t("年")],
-        ]);
-        const valueStepper = valueRow.querySelector('.phone-ios-stepper');
-        const valueInput = valueRow.querySelector('.yuzi-qq-settings-native-control');
-        const unitSegment = unitRow.querySelector('.phone-ios-seg');
-        const unitSelect = unitRow.querySelector('.yuzi-qq-settings-native-control');
-        const subRow = createElement(
-            'div',
-            'phone-ios-row yuzi-qq-settings-row yuzi-qq-settings-time-window-subrow yuzi-qq-settings-number-row yuzi-qq-settings-segment-row',
-        );
-        subRow.append(valueStepper, unitSegment, valueInput, unitSelect);
-        const syncDisabled = () => {
-            const disabled = modeRow.querySelector('select')?.value === 'all';
-            if (valueInput) valueInput.disabled = disabled;
-            valueStepper?.querySelectorAll('.phone-ios-stepper-btn').forEach((button) => {
-                button.disabled = disabled;
-            });
-            if (unitSelect) unitSelect.disabled = disabled;
-            unitSegment?.querySelectorAll('.phone-ios-seg-item').forEach((button) => {
-                button.disabled = disabled;
-            });
-            subRow.classList.toggle('is-disabled', disabled);
-            subRow.setAttribute('aria-disabled', String(disabled));
-        };
-        modeRow.querySelector('select')?.addEventListener('change', syncDisabled);
-        syncDisabled();
-        const field = createElement('div', 'yuzi-qq-settings-time-window');
-        field.append(modeRow, subRow);
-        return field;
-    };
-
-    const settingTimeWindow = qqSettingsTimeWindow;
-
-    const bindQQSettingsNumberEditors = (form) => {
-        const onClick = (event) => {
-            const button = event.target?.closest?.('[data-qq-number-editor]');
-            if (!button || !form.contains(button)) return;
-            const input = form.querySelector(`#${CSS.escape(button.dataset.qqNumberEditor || '')}`);
-            if (!input || input.disabled) return;
-            const label = button.getAttribute('aria-label') || t("编辑数值");
-            const sheet = showSettingsSheet({
-                title: label,
-                doneText: t("确定"),
-                bodyHtml: `
-                    <div class="yuzi-qq-number-editor-form phone-settings-page">
-                        <section class="phone-ios-group">
-                            <label class="phone-ios-row is-block">
-                                <span class="phone-ios-field-label">${escapeHtml(label)}</span>
-                                <input class="phone-ios-field" type="number"
-                                    inputmode="numeric"
-                                    min="${escapeHtmlAttr(input.min)}"
-                                    max="${escapeHtmlAttr(input.max)}"
-                                    step="${escapeHtmlAttr(input.step || '1')}"
-                                    value="${escapeHtmlAttr(input.value)}"
-                                    aria-label="${escapeHtmlAttr(label)}">
-                            </label>
-                        </section>
-                        <p class="yuzi-qq-form-error" role="alert"></p>
-                    </div>
-                `,
-                className: 'yuzi-qq-settings-layer yuzi-qq-number-editor-sheet',
-                onDone: (overlay) => {
-                    const editor = overlay.querySelector('input');
-                    const status = overlay.querySelector('.yuzi-qq-form-error');
-                    const next = Number(editor?.value);
-                    const min = Number(input.min);
-                    const max = Number(input.max);
-                    if (!Number.isInteger(next) || next < min || next > max) {
-                        if (status) status.textContent = t("请输入有效的整数");
-                        editor?.focus();
-                        return false;
-                    }
-                    input.value = String(next);
-                    input.dispatchEvent(new Event('input', { bubbles: true }));
-                    input.dispatchEvent(new Event('change', { bubbles: true }));
-                    return true;
-                },
-            });
-            if (!sheet) return;
-            const editor = sheet.overlay.querySelector('input');
-            if (editor) {
-                editor.value = input.value;
-                editor.min = input.min;
-                editor.max = input.max;
-                editor.step = '1';
-                editor.setAttribute('aria-label', button.getAttribute('aria-label') || '');
-                requestAnimationFrame(() => editor.focus({ preventScroll: true }));
-            }
-            event.preventDefault();
-        };
-        form.addEventListener('click', onClick);
-        return () => form.removeEventListener('click', onClick);
-    };
-
-    const renderImageLibrary = async (token) => {
-        const packAction = createButton('', 'yuzi-qq-icon-button yuzi-qq-image-library-pack-action', {
-            'aria-label': t("导入或导出图片资料"), title: t("导入或导出"), 'aria-haspopup': 'menu',
-            'aria-expanded': 'false', 'data-qq-image-library-pack-menu': '1',
-        });
-        packAction.append(createIcon('arrow-right-arrow-left'));
-        const deleteAction = createButton('', 'yuzi-qq-icon-button yuzi-qq-image-library-delete-action', {
-            'aria-label': t("删除已选资源"), title: t("删除"), 'data-qq-image-library-delete': '1',
-        });
-        deleteAction.append(createIcon('trash'));
-        const { main, scroll, content } = makeSecondaryPage(t("图片资料"), {
-            actions: [packAction, deleteAction],
-            className: 'yuzi-qq-settings-view yuzi-qq-image-library-view',
-            headerClassName: 'yuzi-qq-image-library-header',
-            titleClassName: 'yuzi-qq-image-library-title',
-        });
-        const stores = [
-            { library: 'avatar', title: t("头像") },
-            { library: 'profile-background', title: t("资料背景") },
-            { library: 'chat-background', title: t("聊天背景") },
-            { library: 'avatar-frame', title: t('头像框') },
-            { library: 'bubble', title: t('气泡') },
-            { library: 'sticker', title: t("表情仓库"), sticker: true },
-        ];
-        const results = await Promise.all(stores.map(({ library, sticker }) => (
-            sticker ? facade.query.stickers() : facade.query.imageLibrary({ library })
-        )));
-        if (!isActive(token)) return main;
-        const cards = stores.map((store, index) => ({
-            ...store,
-            assets: results[index]?.ok
-                ? asArray(store.sticker ? results[index].stickers : results[index].assets)
-                : [],
-        }));
-        const mediaSession = leaseSessionFor(token)?.media;
-        const stickerSession = leaseSessionFor(token)?.stickers;
-        const lazyTasks = new WeakMap();
-        const loadQueue = createBoundedTaskQueue(4);
-        const lazyLoader = createLazyLoader((element) => {
-            const task = lazyTasks.get(element);
-            lazyTasks.delete(element);
-            if (task) loadQueue.add(task);
-        }, {
-            root: scroll,
-            rootMargin: '180px 0px',
-            threshold: 0.01,
-        });
-        imageLibraryLazyLoading = {
-            dispose() {
-                lazyLoader.disconnect();
-                loadQueue.dispose();
-            },
-        };
-        const loadWhenVisible = (element, task) => {
-            lazyTasks.set(element, task);
-            lazyLoader.observe(element);
-        };
-        const availableAssetIds = new Set(cards
-            .filter((store) => !store.sticker)
-            .flatMap(({ assets }) => assets.map((asset) => asText(asset.assetId)).filter(Boolean)));
-        const availableStickerIds = new Set(cards
-            .filter((store) => store.sticker)
-            .flatMap(({ assets }) => assets.map((asset) => asText(asset.stickerId)).filter(Boolean)));
-        [...selectedImageAssetIds].forEach((assetId) => {
-            if (!availableAssetIds.has(assetId)) selectedImageAssetIds.delete(assetId);
-        });
-        [...selectedStickerIds].forEach((stickerId) => {
-            if (!availableStickerIds.has(stickerId)) selectedStickerIds.delete(stickerId);
-        });
-        const selectionBar = createElement('div', 'yuzi-qq-image-library-selection-bar');
-        const selectionCount = createElement('span', 'yuzi-qq-image-library-selection-count');
-        selectionCount.setAttribute('aria-live', 'polite');
-        const selectionDone = createButton(t("完成"), 'yuzi-qq-image-library-selection-done');
-        selectionBar.append(selectionCount, selectionDone);
-        content.prepend(selectionBar);
-        const selectionGroups = [];
-        const syncSelection = () => {
-            const deleting = imageLibraryView?.deleting === true;
-            main.classList.toggle('is-selection-mode', imageLibrarySelectionMode);
-            const selectedCount = selectedImageAssetIds.size + selectedStickerIds.size;
-            selectionBar.hidden = !imageLibrarySelectionMode;
-            selectionCount.textContent = t`已选择 ${selectedCount} 项`;
-            selectionDone.disabled = deleting;
-            deleteAction.disabled = deleting || (imageLibrarySelectionMode && selectedCount === 0);
-            deleteAction.setAttribute('aria-label', imageLibrarySelectionMode ? t("删除已选资源") : t("进入删除模式"));
-            selectionGroups.forEach(({ items, selectedIds, selectAll, clearAll }) => {
-                let count = 0;
-                items.forEach((item, resourceId) => {
-                    const selected = selectedIds.has(resourceId);
-                    if (selected) count += 1;
-                    item.classList.toggle('is-selected', selected);
-                    item.setAttribute('aria-pressed', String(selected));
-                    item.querySelector('.yuzi-qq-image-library-tick')?.setAttribute('aria-hidden', String(!selected));
-                });
-                selectAll.disabled = deleting || count === items.size;
-                clearAll.disabled = deleting || count === 0;
-            });
-        };
-        selectionDone.addEventListener('click', () => {
-            clearImageLibrarySelection();
-            syncSelection();
-        });
-        deleteAction.addEventListener('click', (event) => {
-            event.stopPropagation();
-            if (imageLibrarySelectionMode) {
-                confirmImageLibraryDeletion();
-                return;
-            }
-            imageLibrarySelectionMode = true;
-            syncSelection();
-        });
-        cards.forEach(({ library, title, sticker, assets }) => {
-            const card = createElement('section', 'yuzi-qq-image-library-card');
-            card.setAttribute('aria-label', title);
-            const heading = createElement('h2', 'yuzi-qq-image-library-heading');
-            const label = createElement('span');
-            label.textContent = title;
-            const items = new Map();
-            const selectedIds = sticker ? selectedStickerIds : selectedImageAssetIds;
-            const sectionAction = (text, icon, select) => {
-                const button = createButton('', 'yuzi-qq-icon-button yuzi-qq-image-library-section-action', {
-                    'aria-label': `${title} · ${text}`,
-                    title: text,
-                });
-                button.append(createIcon(icon));
-                button.addEventListener('click', () => {
-                    if (!imageLibrarySelectionMode || imageLibraryView?.deleting) return;
-                    items.forEach((_item, resourceId) => {
-                        if (select) selectedIds.add(resourceId);
-                        else selectedIds.delete(resourceId);
-                    });
-                    syncSelection();
-                });
-                return button;
-            };
-            const selectAll = sectionAction(t("全选"), 'check-double', true);
-            const clearAll = sectionAction(t("取消全选"), 'square-minus', false);
-            const actions = createElement('span', 'yuzi-qq-image-library-section-actions');
-            actions.append(selectAll, clearAll);
-            heading.append(label, actions);
-            selectionGroups.push({ sticker, items, selectedIds, selectAll, clearAll });
-            const grid = createElement('div', 'yuzi-qq-image-library-grid');
-            assets.forEach((asset) => {
-                const resourceId = asText(sticker ? asset.stickerId : asset.assetId);
-                if (!resourceId) return;
-                const item = createButton('', 'yuzi-qq-image-library-item', {
-                    'aria-label': sticker ? t("选择表情") : t("选择图片"),
-                    [sticker ? 'data-qq-sticker-library-item' : 'data-qq-image-library-item']: resourceId,
-                });
-                const tick = createElement('span', 'yuzi-qq-image-library-tick');
-                tick.append(createIcon('check'));
-                tick.setAttribute('aria-hidden', 'true');
-                item.append(tick);
-                let longPressed = false;
-                let longPressTimer = null;
-                const clearLongPress = () => {
-                    if (longPressTimer !== null) clearTimeout(longPressTimer);
-                    longPressTimer = null;
-                };
-                item.addEventListener('pointerdown', (event) => {
-                    if (imageLibraryView?.deleting) return;
-                    if (event.button !== undefined && event.button !== 0) return;
-                    longPressed = false;
-                    clearLongPress();
-                    longPressTimer = setTimeout(() => {
-                        longPressTimer = null;
-                        if (!isActive(token) || !item.isConnected || imageLibraryView?.deleting) return;
-                        longPressed = true;
-                        imageLibrarySelectionMode = true;
-                        selectedIds.add(resourceId);
-                        syncSelection();
-                    }, 480);
-                });
-                ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => item.addEventListener(type, clearLongPress));
-                item.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    if (longPressed) {
-                        longPressed = false;
-                        return;
-                    }
-                    if (!imageLibrarySelectionMode || imageLibraryView?.deleting) return;
-                    if (selectedIds.has(resourceId)) selectedIds.delete(resourceId);
-                    else selectedIds.add(resourceId);
-                    syncSelection();
-                });
-                if (sticker) {
-                    const fallback = asText(asset.description);
-                    const visual = createElement('span', 'yuzi-qq-image-library-sticker');
-                    visual.textContent = fallback || t("[表情]");
-                    const applySticker = (render) => {
-                        if (!render?.url || !isActive(token)) return;
-                        const image = createElement('img');
-                        image.alt = fallback;
-                        image.decoding = 'async';
-                        image.src = render.url;
-                        visual.classList.add('has-image');
-                        visual.replaceChildren(image);
-                    };
-                    const cached = stickerSession?.peek(resourceId);
-                    if (cached?.url) applySticker(cached);
-                    else if (stickerSession) loadWhenVisible(visual, async () => {
-                        if (!isActive(token) || !visual.isConnected) return;
-                        const render = await stickerSession.load(resourceId);
-                        if (!isActive(token) || !visual.isConnected) return;
-                        applySticker(render);
-                    });
-                    item.append(visual);
-                } else {
-                    const image = createElement('img');
-                    image.alt = '';
-                    image.decoding = 'async';
-                    item.append(image);
-                    const cached = mediaSession?.peek(resourceId);
-                    if (cached?.url) image.src = cached.url;
-                    else if (mediaSession) loadWhenVisible(image, async () => {
-                        if (!isActive(token) || !image.isConnected) return;
-                        const render = await mediaSession.load(resourceId);
-                        if (!render?.url || !isActive(token) || !image.isConnected) return;
-                        image.src = render.url;
-                    });
-                }
-                items.set(resourceId, item);
-                grid.append(item);
-            });
-            const upload = createButton('', 'yuzi-qq-image-library-item yuzi-qq-image-library-upload-action', sticker
-                ? { 'aria-label': t("上传表情"), title: t("上传表情"), 'data-qq-sticker-upload': '1' }
-                : { 'aria-label': t("上传图片"), title: t("上传图片"), 'data-qq-image-library-upload': library });
-            const uploadContent = createElement('span', 'yuzi-qq-image-library-upload-content');
-            const uploadMark = createElement('strong', 'yuzi-qq-image-library-upload-mark');
-            uploadMark.textContent = '＋';
-            const uploadLabel = createElement('span', 'yuzi-qq-image-library-upload-label');
-            uploadLabel.textContent = sticker ? t("上传表情") : t("上传图片");
-            uploadContent.append(uploadMark, uploadLabel);
-            upload.append(uploadContent);
-            grid.append(upload);
-            card.append(grid);
-            content.append(heading, card);
-        });
-        const footer = createElement('p', 'phone-ios-group-footer yuzi-qq-image-library-footer');
-        footer.textContent = t("单张图片不超过 8 MB。");
-        content.append(footer);
-        imageLibraryView = {
-            token,
-            deleting: false,
-            importing: false,
-            syncSelection,
-            removeDeleted(assetIds, stickerIds) {
-                selectionGroups.forEach(({ sticker, items, selectedIds }) => {
-                    (sticker ? stickerIds : assetIds).forEach((resourceId) => {
-                        selectedIds.delete(resourceId);
-                        const item = items.get(resourceId);
-                        if (!item) return;
-                        const visual = item.lastElementChild;
-                        lazyLoader.unobserve(visual);
-                        lazyTasks.delete(visual);
-                        item.remove();
-                        items.delete(resourceId);
-                    });
-                });
-            },
-        };
-        syncSelection();
-        return main;
-    };
-
-    const openImageLibraryPicker = async ({ library, selectedAssetId = '', onSelect, useSheet = false, focusField = '', owner, conversationId = '' }) => {
-        clearOverlay();
-        closeEmojiPanel();
-        const token = renderEpoch;
-        const request = profileLibraryPickerRequest;
-        const result = await facade.query.imageLibrary({ library });
-        if (!isActive(token) || request !== profileLibraryPickerRequest) return;
-        if (!result?.ok) {
-            report(new Error(result?.error?.message || t("读取图片资料失败")));
-            return;
-        }
-        const assets = asArray(result.assets).filter((asset) => asText(asset.assetId));
-        const content = createElement('div', 'yuzi-qq-profile-library-picker');
-        const grid = createElement('div', 'yuzi-qq-profile-library-picker-grid');
-        const renderSession = assets.length > 0 ? profileLibraryRenderLeases.begin() : null;
-        const label = Object.values(PROFILE_ASSET_META).find((meta) => meta.library === library)?.label || t("图片");
-        const title = t`选择${label}`;
-        let sheet = null;
-        if (assets.length === 0) {
-            const empty = createElement('p', 'yuzi-qq-settings-status');
-            empty.textContent = t("图片资料中还没有可用素材");
-            content.append(empty);
-        } else {
-            assets.forEach((asset) => {
-                const assetId = asText(asset.assetId);
-                const item = createButton('', `yuzi-qq-profile-library-picker-item${assetId === selectedAssetId ? ' is-selected' : ''}`, {
-                    'aria-label': title,
-                    'aria-pressed': String(assetId === selectedAssetId),
-                    title,
-                });
-                const image = createElement('img');
-                image.alt = '';
-                image.decoding = 'async';
-                item.append(image);
-                const cached = renderSession?.peek(assetId);
-                const apply = (render) => {
-                    if (render?.url && isActive(token) && renderSession?.state === 'open') image.src = render.url;
-                };
-                if (cached) apply(cached);
-                else if (renderSession) void renderSession.load(assetId).then(apply).catch(() => {});
-                item.addEventListener('click', async () => {
-                    grid.querySelectorAll('button').forEach((button) => { button.disabled = true; });
-                    try {
-                        await withLocalRefresh(conversationId, [profileChangeReason(owner)], async () => {
-                            await onSelect(assetId);
-                            if (!isActive(token) || !content.isConnected) return;
-                            clearOverlay();
-                            return true;
-                        });
-                        if (focusField) viewport?.querySelector(`[data-qq-profile-asset-menu="${focusField}"]`)?.focus({ preventScroll: true });
-                    } catch (error) {
-                        grid.querySelectorAll('button').forEach((button) => { button.disabled = false; });
-                        report(error);
-                    }
-                });
-                grid.append(item);
-            });
-            content.append(grid);
-        }
-        if (useSheet) {
-            sheet = showSettingsSheet({
-                title,
-                className: 'yuzi-qq-settings-layer yuzi-qq-profile-library-picker-sheet',
-                runtime: { registerCleanup: (close) => { overlayCleanup = close; } },
-                onClose: () => {
-                    if (profileLibraryPickerSession === renderSession) abortProfileLibraryPickerSession();
-                },
-            });
-            if (!sheet) {
-                void renderSession?.abort();
-                return;
-            }
-            sheet.overlay.querySelector('.phone-ios-sheet-body').append(content);
-        } else {
-            const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-            cancel.addEventListener('click', clearOverlay);
-            showDialog({
-                title,
-                content,
-                actions: [cancel],
-                className: 'yuzi-qq-profile-library-picker-dialog',
-            });
-        }
-        profileLibraryPickerSession = renderSession;
-    };
-
-    const renderSettingsDetail = async (token) => {
-        const kind = page.kind;
-        if (kind === 'image-library') return renderImageLibrary(token);
-        const group = qqSettingsGroup(kind);
-        const { main, content } = makeSecondaryPage(group?.title || t("设置"), {
-            className: 'yuzi-qq-settings-view yuzi-qq-settings-detail-view',
-            headerClassName: 'yuzi-qq-settings-detail-header',
-            titleClassName: 'yuzi-qq-settings-detail-title',
-        });
-        const [model, resourcesResult, worldbooksResult] = await Promise.all([
-            loadQQSettingsModel(facade),
-            kind === 'reply'
-                ? Promise.resolve().then(() => facade.query.sharedResources()).catch((error) => ({ ok: false, error }))
-                : Promise.resolve(null),
-            kind === 'worldbook'
-                ? Promise.resolve().then(() => facade.query.worldbooks()).catch((error) => ({ ok: false, error }))
-                : Promise.resolve(null),
-        ]);
-        if (!isActive(token)) return main;
-        if (!group || !model?.ok) {
-            const status = createElement('p', 'yuzi-qq-settings-status');
-            status.textContent = model?.error?.message || t("读取设置失败");
-            content.append(status);
-            return main;
-        }
-        if (kind === 'reply' && !resourcesResult?.ok) {
-            const status = createElement('p', 'yuzi-qq-settings-status');
-            status.textContent = resourcesResult?.error?.message || t("读取预设资源失败");
-            content.append(status);
-            return main;
-        }
-        if (kind === 'worldbook' && !worldbooksResult?.ok) {
-            const status = createElement('p', 'yuzi-qq-settings-status');
-            status.textContent = worldbooksResult?.error?.message || t("读取世界书资源失败");
-            content.append(status);
-            return main;
-        }
-        const settings = model.settings;
-        const form = createElement('form', 'yuzi-qq-form yuzi-qq-settings-form yuzi-qq-settings-detail-form');
-        form.dataset.qqSettingsForm = kind;
-        form.dataset.qqSettingsScopeId = model.scopeId;
-        if (kind === 'reply') {
-            const resources = resourcesResult;
-            const apiOptions = [['', t("未选择")]].concat(asArray(resources.apiPresets).map((preset) => [
-                asText(preset.presetId), asText(preset.name) || asText(preset.presetId),
-            ]));
-            const promptOptions = asArray(resources.promptPresets).map((preset) => [
-                asText(preset.presetId), asText(preset.name) || asText(preset.presetId),
-            ]);
-            const promptPickerOptions = promptOptions.length ? promptOptions : [['', t("无可用预设")]];
-            const proactiveToggle = qqSettingsSwitch(t("启用主动消息"), 'enabled', settings.proactive.enabled);
-            const proactiveFields = createElement('div', 'yuzi-qq-settings-proactive-fields');
-            proactiveFields.setAttribute('data-qq-settings-proactive-fields', '1');
-            proactiveFields.append(
-                qqSettingsNumber(t("每隔多少轮"), 'everyTurns', settings.proactive.everyTurns, { min: 1 }),
-                qqSettingsSelect(t("私聊主动预设"), 'privateProactivePresetId', settings.privateProactivePresetId, promptPickerOptions),
-                qqSettingsSelect(t("群聊主动预设"), 'groupProactivePresetId', settings.groupProactivePresetId, promptPickerOptions),
-                qqSettingsRange(
-                    t`主动类型占比：私聊 ${settings.proactive.privateWeight}% / 群聊 ${100 - settings.proactive.privateWeight}%`,
-                    'privateWeight',
-                    settings.proactive.privateWeight,
-                    {
-                        onInput: (input, label) => {
-                            const value = Math.max(0, Math.min(100, asInteger(input.value, 50)));
-                            label.textContent = t`主动类型占比：私聊 ${value}% / 群聊 ${100 - value}%`;
-                        },
-                    },
-                ),
-            );
-            const syncProactiveFields = () => {
-                proactiveFields.hidden = proactiveToggle.querySelector('input')?.checked !== true;
-            };
-            proactiveToggle.querySelector('input')?.addEventListener('change', syncProactiveFields);
-            syncProactiveFields();
-            form.append(
-                qqSettingsGroupHeader(t("预设")),
-                qqSettingsCard(
-                    qqSettingsSelect(t("API 预设"), 'activeApiPresetId', settings.activeApiPresetId, apiOptions),
-                    qqSettingsSelect(t("陪聊提示词预设"), 'assistantReplyPresetId', settings.assistantReplyPresetId, promptPickerOptions),
-                    qqSettingsSelect(t("私聊回复预设"), 'privateReplyPresetId', settings.privateReplyPresetId, promptPickerOptions),
-                    qqSettingsSelect(t("群聊回复预设"), 'groupReplyPresetId', settings.groupReplyPresetId, promptPickerOptions),
-                ),
-                qqSettingsGroupHeader(t("主动消息")),
-                qqSettingsCard(proactiveToggle, proactiveFields),
-            );
-        } else if (kind === 'context') {
-            const hostContext = qqSettingsNumber(t("宿主上下文条数"), 'hostContextTurns', settings.hostContextTurns, { min: 0 });
-            const extractTag = qqSettingsText(t("标签提取"), 'hostContextExtractTag', settings.hostContextExtractTag, {
-                placeholder: 'content',
-                description: t("输入标签名、不需要尖括号"),
-            });
-            const excludeTags = qqSettingsText(
-                t("标签排除"),
-                'hostContextExcludeTags',
-                settings.hostContextExcludeTags.join('\u3001'),
-                {
-                    placeholder: t("例如：status、table"),
-                    description: t("多个标签可用顿号、逗号或空格分隔、不需要尖括号"),
-                },
-            );
-            const privateHistory = qqSettingsNumber(t("聊天历史条数"), 'conversationHistoryLimit', settings.conversationHistoryLimit, { min: 0 });
-            form.append(
-                qqSettingsGroupHeader(t("酒馆上下文")),
-                qqSettingsCard(hostContext, extractTag, excludeTags),
-                qqSettingsGroupHeader(t("QQ 聊天")),
-                qqSettingsCard(privateHistory),
-            );
-        } else if (kind === 'worldbook') {
-            const timeWindow = settings.worldbook.timeWindow;
-            const channelField = qqSettingsInlineText(t("通讯方式"), 'channelName', settings.worldbook.channelName);
-            channelField.querySelector('input').maxLength = 64;
-            const worldbookOptions = [['', t("未选择")]].concat(asArray(worldbooksResult?.worldbooks).map((worldbook) => [
-                asText(worldbook.bookName), asText(worldbook.bookName),
-            ]));
-            const lightField = qqSettingsSegment(t("灯色"), 'light', settings.worldbook.light, [
-                ['blue', t("蓝灯")],
-                ['green', t("绿灯")],
-            ], { inline: true });
-            const keywordField = qqSettingsText(t("关键词"), 'keywords', settings.worldbook.keywords.join('\u3001'));
-            keywordField.setAttribute('data-qq-worldbook-keywords', '1');
-            const injectionCount = qqSettingsNumber(t("注入条数"), 'injectionCount', settings.worldbook.injectionCount, { min: 0 });
-            const syncWorldbookKeywords = () => {
-                const light = asText(lightField.querySelector('select')?.value);
-                keywordField.hidden = light !== 'green';
-            };
-            lightField.querySelector('select')?.addEventListener('change', syncWorldbookKeywords);
-            syncWorldbookKeywords();
-            form.append(
-                qqSettingsGroupHeader(t("注入")),
-                qqSettingsCard(
-                    qqSettingsSwitch(t("启用世界书注入"), 'enabled', settings.worldbook.enabled),
-                    qqSettingsSelect(t("注入世界书"), 'bookName', settings.worldbook.bookName, worldbookOptions),
-                    channelField,
-                ),
-                qqSettingsGroupHeader(t("范围")),
-                qqSettingsCard(settingTimeWindow(timeWindow), injectionCount),
-                qqSettingsGroupHeader(t("触发")),
-                qqSettingsCard(
-                    lightField,
-                    qqSettingsNumber(t("深度"), 'depth', settings.worldbook.depth, { min: 0 }),
-                    keywordField,
-                ),
-            );
-        }
-        const status = createElement('p', 'yuzi-qq-settings-status');
-        status.dataset.qqSettingsStatus = kind;
-        form.append(status);
-        content.append(form);
-        bindSettingsGroupedControls(form);
-        bindQQSettingsNumberEditors(form);
         return main;
     };
 
@@ -4583,18 +1066,18 @@ export function createQQApp({
     const renderPage = async (token) => {
         const refreshMessages = leaseSessionFor(token)?.refreshMessages !== false;
         if (page?.type === 'chat') return renderChat(token, { refreshMessages });
-        if (page?.type === 'conversation-settings') return renderConversationSettings(token);
-        if (page?.type === 'profile') return renderProfile(token);
-        if (page?.type === 'group-member-profile') return renderGroupMemberProfile(token);
-        if (page?.type === 'group-member-edit') return renderGroupMemberEditor(token);
-        if (page?.type === 'profile-edit') return renderProfileEditor(token);
-        if (page?.type === 'current-profile') return renderCurrentProfile(token);
-        if (page?.type === 'current-profile-edit') return renderCurrentProfileEditor(token);
-        if (page?.type === 'settings') return renderSettingsDetail(token);
+        if (page?.type === 'conversation-settings') return profiles.renderConversationSettings(token, page);
+        if (page?.type === 'profile') return profiles.renderProfile(token, page);
+        if (page?.type === 'group-member-profile') return profiles.renderGroupMemberProfile(token, page);
+        if (page?.type === 'group-member-edit') return profiles.renderGroupMemberEditor(token, page);
+        if (page?.type === 'profile-edit') return profiles.renderProfileEditor(token, page);
+        if (page?.type === 'current-profile') return profiles.renderCurrentProfile(token, page);
+        if (page?.type === 'current-profile-edit') return profiles.renderCurrentProfileEditor(token, page);
+        if (page?.type === 'settings') return settingsPages.renderDetail(token, page.kind);
         if (tab === 'messages') return renderMessagesRoot(token);
         if (tab === 'contacts') return renderContactsRoot(token);
         if (tab === 'assistant') return renderAssistant(token);
-        return renderSettingsRoot(await loadQQSettingsModel(facade));
+        return settingsPages.renderRoot(await loadQQSettingsModel(facade));
     };
 
     const isSnapshotEligibleView = (viewKey) => (
@@ -4630,7 +1113,7 @@ export function createQQApp({
             const group = page.type === 'settings' ? qqSettingsGroup(page.kind) : null;
             return makeSecondaryPage(group?.title || t("设置")).main;
         }
-        if (tab === 'settings') return renderSettingsRoot();
+        if (tab === 'settings') return settingsPages.renderRoot();
         const title = t(TABS.find(([id]) => id === tab)?.[1]) || t("消息");
         const rootName = tab === 'messages' ? 'message' : tab === 'contacts' ? 'contact' : tab;
         const main = createElement('main', `yuzi-qq-view yuzi-qq-list-view yuzi-qq-${rootName}-root-view`);
@@ -4680,9 +1163,16 @@ export function createQQApp({
         return { scrollSnapshot: cached?.scrollSnapshot || null, deferred: false };
     };
 
+    const releaseRenderSessions = (sessions, action) => Promise.all([
+        sessions.media, sessions.background, sessions.avatars, sessions.bubbles, sessions.stickers,
+    ].map(session => session[action]()));
+
     const render = async ({ preserveEmoji = false, refreshMessages = true } = {}) => {
         if (disposed || !isCurrent()) { settleReady(false); return; }
         if (!isVisible()) { onDeferredRender(); return; }
+        if (syncOpenedChat.getCurrent() && (page?.type !== 'chat' || page.conversationId !== syncOpenedChat.getCurrent())) {
+            syncOpenedChat(false);
+        }
         const scrollSnapshot = viewScrollState.capture();
         composerAutoHeight.cancel();
         disposeImageLibraryLazyLoading();
@@ -4714,13 +1204,7 @@ export function createQQApp({
             const content = await renderPage(token);
             await skin?.ready;
             if (!isActive(token) || !viewport) {
-                await Promise.all([
-                    leaseSessions.media.abort(),
-                    leaseSessions.background.abort(),
-                    leaseSessions.avatars.abort(),
-                    leaseSessions.bubbles.abort(),
-                    leaseSessions.stickers.abort(),
-                ]);
+                await releaseRenderSessions(leaseSessions, 'abort');
                 if (disposed || !isCurrent()) settleReady(false);
                 return;
             }
@@ -4734,6 +1218,7 @@ export function createQQApp({
                 nextScrollSnapshot = reconcileMessageScrollAnchor(nextScrollSnapshot, previousScrollKeys, messageScrollKeys(content));
             }
             viewport.replaceChildren(content);
+            if (page?.type === 'chat' && content.querySelector('[data-qq-message-stream]')) syncOpenedChat();
             if (!page) viewport.append(makeNav());
             composerAutoHeight.schedule(viewport.querySelector('.yuzi-qq-composer-input'));
             displayedViewKey = targetViewKey;
@@ -4742,24 +1227,12 @@ export function createQQApp({
                 // Position the first chat frame after composer sizing, without waiting for lease cleanup.
                 viewScrollState.restore(nextScrollSnapshot, { token, isCurrent: isActive });
             }
-            await Promise.all([
-                leaseSessions.media.commit(),
-                leaseSessions.background.commit(),
-                leaseSessions.avatars.commit(),
-                leaseSessions.bubbles.commit(),
-                leaseSessions.stickers.commit(),
-            ]);
+            await releaseRenderSessions(leaseSessions, 'commit');
             if (!immediateSnapshot.chatEntry) {
                 viewScrollState.restore(nextScrollSnapshot, { token, isCurrent: isActive });
             }
         } catch (error) {
-            await Promise.all([
-                leaseSessions.media.abort(),
-                leaseSessions.background.abort(),
-                leaseSessions.avatars.abort(),
-                leaseSessions.bubbles.abort(),
-                leaseSessions.stickers.abort(),
-            ]);
+            await releaseRenderSessions(leaseSessions, 'abort');
             if (!isActive(token)) {
                 if (disposed || !isCurrent()) settleReady(false);
                 return;
@@ -4806,338 +1279,35 @@ export function createQQApp({
     const submitBatch = (conversationId, value) => withLocalRefresh(conversationId, LOCAL_SEND_REASONS,
         () => submitComposerBatch(conversationId, value));
 
-    const openAddContactForm = () => {
-        const content = createElement('div', 'yuzi-qq-dialog-form yuzi-qq-add-contact-form');
-        const input = createElement('input', 'yuzi-qq-add-contact-name-input');
-        input.placeholder = t("联系人名字");
-        input.maxLength = 128;
-        input.setAttribute('aria-label', t("联系人名字"));
-        const error = createElement('p', 'yuzi-qq-form-error yuzi-qq-add-contact-error');
-        const confirm = createButton(t("创建联系人"), 'yuzi-qq-primary-button');
-        confirm.disabled = true;
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        const syncEnabled = () => {
-            confirm.disabled = input.value.trim().length === 0;
-        };
-        input.addEventListener('input', syncEnabled);
-        input.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                if (!confirm.disabled) confirm.click();
-            }
-        });
-        cancel.addEventListener('click', clearOverlay);
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            error.textContent = '';
-            const result = await addOrMigratePrivateContact({
-                facade,
-                name: input.value,
-                targetPlatform: QQ_PLATFORM_ID,
-                container: root,
-            });
-            if (result?.cancelled) {
-                clearOverlay();
-                return;
-            }
-            if (!result?.ok) {
-                error.textContent = result?.error?.message || t("创建失败，请检查名字");
-                syncEnabled();
-                return;
-            }
-            clearOverlay();
-            if (result.migrated) {
-                tab = 'messages';
-                page = null;
-                await render();
-                return;
-            }
-            if (result.created === false && result.conversation?.conversationId) {
-                return go({ type: 'profile', conversationId: result.conversation.conversationId });
-            }
-            tab = 'messages';
+    const contacts = createContactActions({
+        facade, report, getRoot: () => root, getRenderEpoch: () => renderEpoch, isActive, getConversation,
+        createDialogAvatars, createIcon, overlays, go, render,
+        showRoot: (nextTab, conversation) => {
+            tab = nextTab;
             page = null;
-            await render();
-        });
-        content.append(input, error);
-        showDialog({ title: t("添加联系人"), content, actions: [cancel, confirm], className: 'yuzi-qq-add-contact-dialog' });
-        input.focus();
-    };
-
-    const openCreateGroupDialog = async () => {
-        const token = renderEpoch;
-        const result = await facade.query.conversations();
-        if (!isActive(token)) return;
-        const candidates = groupFriendCandidates(result?.ok ? result.conversations : []);
-        const portraits = createDialogAvatars();
-        const content = createElement('div', 'yuzi-qq-dialog-form yuzi-qq-create-group-form');
-        const name = createElement('input', 'yuzi-qq-create-group-name');
-        name.placeholder = t("群名称");
-        name.maxLength = 120;
-        name.setAttribute('aria-label', t("群名称"));
-        const members = createElement('div', 'phone-ios-group yuzi-qq-group-picker-list');
-        candidates.forEach((conversation) => {
-            const row = createElement('label', 'phone-ios-row yuzi-qq-group-picker-row');
-            const checkbox = createElement('input', 'yuzi-qq-group-picker-checkbox');
-            checkbox.type = 'checkbox';
-            checkbox.value = conversation.personId;
-            checkbox.dataset.qqGroupMemberChoice = conversation.personId;
-            const label = createElement('span', 'yuzi-qq-person-picker-name');
-            label.textContent = contactFormalName(conversation);
-            const check = createElement('span', 'yuzi-qq-picker-check');
-            check.setAttribute('aria-hidden', 'true');
-            check.append(createIcon('check'));
-            row.append(checkbox, portraits.render(conversation), label, check);
-            members.append(row);
-        });
-        const error = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(t("创建群聊"), 'yuzi-qq-primary-button');
-        const selectedIds = () => [...members.querySelectorAll('input:checked')].map((input) => input.value);
-        const toggle = () => {
-            confirm.disabled = !canCreateUserGroup(name.value, selectedIds());
-        };
-        name.addEventListener('input', toggle);
-        members.addEventListener('change', toggle);
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            const created = await facade.intent.createGroupConversation({
-                name: name.value,
-                memberIds: selectedIds(),
-            });
-            if (!created?.ok) {
-                error.textContent = created?.error?.message || t("创建群聊失败");
-                toggle();
-                return;
-            }
-            clearOverlay();
-            tab = 'messages';
-            page = null;
-            await openChat(created.result.conversation);
-        });
-        if (candidates.length < 2) error.textContent = t("至少需要两名已有 QQ 好友");
-        content.append(name, members, error);
-        showDialog({ title: t("创建群聊"), content, actions: [cancel, confirm], className: 'yuzi-qq-create-group-dialog yuzi-qq-person-picker-dialog', onClose: portraits.dispose });
-        toggle();
-        name.focus();
-    };
-
-    const openAddGroupMemberDialog = async (conversationId) => {
-        const token = renderEpoch;
-        const [conversation, result] = await Promise.all([
-            getConversation(conversationId),
-            facade.query.conversations(),
-        ]);
-        if (!conversation || conversation.kind !== 'group' || !isActive(token)) return;
-        if (!result?.ok) throw new Error(result?.error?.message || t("读取联系人失败"));
-        const candidates = groupFriendCandidates(
-            result?.ok ? result.conversations : [],
-            conversation.group?.memberIds,
-        );
-        if (candidates.length === 0) {
-            const content = createElement('p');
-            content.textContent = t("没有可添加的现有 QQ 好友");
-            const close = createButton(t("取消"), 'yuzi-qq-secondary-button');
-            close.addEventListener('click', clearOverlay);
-            showDialog({ title: t("添加成员"), content, actions: [close] });
-            return;
-        }
-        clearOverlay();
-        closeEmojiPanel();
-        showSettingsOptionSheet({
-            title: t("添加成员"),
-            className: 'yuzi-qq-settings-layer',
-            groups: [{
-                options: candidates.map((candidate) => ({
-                    value: candidate.personId, label: contactFormalName(candidate),
-                })),
-            }],
-            footer: t("只能添加已有的 QQ 好友，添加后对方立即出现在成员列表。"),
-            runtime: { registerCleanup: (close) => { overlayCleanup = close; } },
-            onSelect: async (personId) => {
-                if (!isActive(token)) return;
-                try {
-                    const added = await facade.intent.manageGroup({
-                        groupId: conversation.group.groupId,
-                        action: 'add',
-                        targetPersonId: personId,
-                    });
-                    if (!added?.ok) throw new Error(added?.error?.message || t("添加成员失败"));
-                    if (isActive(token)) await render();
-                } catch (error) { report(error); }
-            },
-        });
-    };
-
-    const confirmGroupLifecycle = async (conversationId, action) => {
-        const conversation = await getConversation(conversationId);
-        if (!conversation || conversation.kind !== 'group') return;
-        const label = action === 'dissolve' ? t("解散群聊") : t("退出群聊");
-        const content = createElement('div', 'yuzi-qq-confirm-copy');
-        const text = createElement('p');
-        text.textContent = action === 'dissolve'
-            ? t("解散后所有成员都不能继续发言，历史消息会保留。")
-            : t("退出后你不能继续发言，但仍可旁观群内后续消息。");
-        const error = createElement('p', 'yuzi-qq-form-error');
-        content.append(text, error);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(label, 'yuzi-qq-danger-button');
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            const result = await facade.intent.manageGroup({
-                groupId: conversation.group.groupId,
-                action,
-            });
-            if (!result?.ok) {
-                error.textContent = result?.error?.message || t`${label}失败`;
-                confirm.disabled = false;
-                return;
-            }
-            clearOverlay();
-            conversationSnapshots.delete(conversationId);
-            page = page?.returnTo || null;
-            await render();
-        });
-        showDialog({ title: label, content, actions: [cancel, confirm] });
-    };
-
-    const openGroupMemberActionDialog = async (conversationId, personId, action, duration = '') => {
-        const token = renderEpoch;
-        const conversation = await getConversation(conversationId);
-        const person = asArray(conversation?.group?.members).find((member) => member.personId === personId);
-        if (!conversation || conversation.kind !== 'group' || !person) return;
-        if (action === 'mute' && !isActive(token)) return;
-        if (action === 'mute' && !duration) {
-            clearOverlay();
-            closeEmojiPanel();
-            showSettingsOptionSheet({
-                title: t("禁言时长"),
-                className: 'yuzi-qq-settings-layer',
-                groups: [{
-                    options: ['10 分钟', '1 小时', '1 天', '7 天', '永久'].map((value) => ({ value, label: t(value) })),
-                }],
-                runtime: { registerCleanup: (close) => { overlayCleanup = close; } },
-                onSelect: (value) => {
-                    if (!isActive(token)) return;
-                    void openGroupMemberActionDialog(conversationId, personId, action, value).catch(report);
-                },
-            });
-            return;
-        }
-        const labels = {
-            'appoint-admin': t("任命管理员"),
-            'revoke-admin': t("取消管理员"),
-            mute: t("禁言"),
-            unmute: t("解除禁言"),
-            kick: t("移出群聊"),
-            'transfer-owner': t("转让群主"),
-        };
-        const label = labels[action] || action;
-        const content = createElement('div', 'yuzi-qq-dialog-form');
-        const text = createElement('p');
-        text.textContent = `${label}：${asText(person.formalName) || t("未命名")}${action === 'mute' ? `（${t(duration)}）` : ''}`;
-        const error = createElement('p', 'yuzi-qq-form-error');
-        content.append(text);
-        content.append(error);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(label, action === 'kick' || action === 'transfer-owner'
-            ? 'yuzi-qq-danger-button'
-            : 'yuzi-qq-primary-button');
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            const result = await facade.intent.manageGroup({
-                groupId: conversation.group.groupId,
-                action,
-                targetPersonId: personId,
-                ...(action === 'mute' ? { duration } : {}),
-            });
-            if (!result?.ok) {
-                error.textContent = result?.error?.message || t`${label}失败`;
-                confirm.disabled = false;
-                return;
-            }
-            clearOverlay();
+            return conversation ? openChat(conversation) : render();
+        },
+        onGroupChange: (conversationId, action) => {
             conversationSnapshots.delete(conversationId);
             if (action === 'kick') {
-                page = {
-                    type: 'conversation-settings',
-                    conversationId,
-                    returnTo: page?.returnTo?.returnTo || null,
-                };
+                page = { type: 'conversation-settings', conversationId, returnTo: page?.returnTo?.returnTo || null };
+            } else if (action === 'leave' || action === 'dissolve') {
+                page = page?.returnTo || null;
             }
-            await render();
-        });
-        showDialog({ title: label, content, actions: [cancel, confirm] });
-    };
-
-    const openAddContact = (anchor) => {
-        const menu = createElement('div', 'yuzi-qq-dialog-menu yuzi-qq-message-add-menu');
-        const rows = [
-            [t("创建群聊"), 'message'],
-            [t("创建频道"), 'hashtag'],
-            [t("加好友"), 'user-plus'],
-        ];
-        rows.forEach(([label, iconName], index) => {
-            const isGroupAction = index === 0;
-            const isContactAction = index === rows.length - 1;
-            const isAction = isGroupAction || isContactAction;
-            const item = isAction
-                ? createButton('', 'yuzi-qq-dialog-menu-item yuzi-qq-message-add-menu-item yuzi-qq-message-add-contact-action', {
-                    ...(isGroupAction ? { 'data-qq-create-group': '1' } : { 'data-qq-add-contact-menu': '1' }),
-                })
-                : createElement('div', 'yuzi-qq-dialog-menu-item yuzi-qq-message-add-menu-item yuzi-qq-message-add-visual');
-            const labelNode = createElement('span', 'yuzi-qq-message-add-menu-label');
-            labelNode.textContent = label;
-            item.append(createIcon(iconName, 'yuzi-qq-message-add-menu-icon'), labelNode);
-            if (isGroupAction) item.addEventListener('click', () => { void openCreateGroupDialog(); });
-            else if (isContactAction) item.addEventListener('click', openAddContactForm);
-            else item.setAttribute('aria-hidden', 'true');
-            menu.append(item);
-        });
-        showAnchoredMenu(anchor, menu);
-    };
-
-    const confirmFriendRemoval = (conversationId) => {
-        const content = createElement('div', 'yuzi-qq-confirm-copy yuzi-qq-remove-friend-copy');
-        const illustration = createElement('span', 'yuzi-qq-dialog-illustration');
-        illustration.textContent = '!';
-        const copy = createElement('p');
-        copy.textContent = t("删除后将从联系人中移除，对话记录会保留为只读。");
-        content.append(illustration, copy);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(t("删除好友"), 'yuzi-qq-danger-button');
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            const result = await facade.intent.removePrivateFriend({ conversationId });
-            if (!result?.ok) {
-                confirm.disabled = false;
-                copy.textContent = t("删除失败，请重试");
-                return;
-            }
-            clearOverlay();
-            tab = 'contacts';
-            page = null;
-            await render();
-        });
-        showDialog({ title: t("删除好友"), content, actions: [cancel, confirm], className: 'yuzi-qq-confirm-dialog yuzi-qq-remove-friend-dialog' });
-    };
+            return render();
+        },
+    });
 
     const confirmConversationDeletion = async (conversationId) => {
         const conversation = conversationSnapshots.get(asText(conversationId))
             || await getConversation(conversationId);
         const dialogCopy = conversationDeletionCopy(conversation);
         const content = createElement('div', 'yuzi-qq-confirm-copy yuzi-qq-delete-conversation-copy');
-        const illustration = createElement('span', 'yuzi-qq-dialog-illustration');
-        illustration.textContent = '!';
+        const illustration = createElement('span', 'yuzi-qq-dialog-illustration', '!');
         const copy = createElement('p');
         copy.textContent = dialogCopy.message;
         content.append(illustration, copy);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
+        const cancel = createCancelButton(clearOverlay);
         const confirm = createButton(dialogCopy.confirmLabel, 'yuzi-qq-danger-button');
         let deleting = false;
         confirm.addEventListener('click', async () => {
@@ -5181,8 +1351,7 @@ export function createQQApp({
         input.placeholder = type === 'voice' ? t("输入要说的话") : t`描述${meta.label}内容`;
         input.setAttribute('aria-label', meta.label);
         const error = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
+        const cancel = createCancelButton(clearOverlay);
         const confirm = createButton(t("发送"), 'yuzi-qq-primary-button');
         confirm.disabled = true;
         const toggle = () => { confirm.disabled = !asText(input.value); };
@@ -5246,8 +1415,7 @@ export function createQQApp({
         note.placeholder = t("备注");
         note.setAttribute('aria-label', t("备注"));
         const error = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
+        const cancel = createCancelButton(clearOverlay);
         const confirm = createButton(t("转账"), 'yuzi-qq-primary-button');
         confirm.disabled = true;
         const toggle = () => {
@@ -5291,12 +1459,10 @@ export function createQQApp({
         const selectedIds = messageSelection.get(conversationId);
         if (selectedIds.length === 0) return;
         const content = createElement('div', 'yuzi-qq-confirm-copy yuzi-qq-delete-message-copy');
-        const text = createElement('p');
-        text.textContent = t`确定删除 ${selectedIds.length} 条消息吗？`;
+        const text = createElement('p', '', t`确定删除 ${selectedIds.length} 条消息吗？`);
         const error = createElement('p', 'yuzi-qq-form-error');
         content.append(text, error);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
+        const cancel = createCancelButton(clearOverlay);
         const confirm = createButton(t("删除"), 'yuzi-qq-danger-button', { 'data-qq-delete-selected': conversationId });
         confirm.addEventListener('click', () => withLocalRefresh(conversationId, ['messages-deleted'], async () => {
             confirm.disabled = true;
@@ -5385,7 +1551,7 @@ export function createQQApp({
                         messageIds: [message.messageId],
                     });
                     if (!result?.ok) throw new Error(result?.error?.message || t("删除失败"));
-                    if (overlay === layer) clearOverlay();
+                    if (getOverlay() === layer) clearOverlay();
                     return result;
                 });
             } catch (error) {
@@ -5439,8 +1605,7 @@ export function createQQApp({
         const message = getMessageState(conversationId).items.find((item) => item.messageId === messageId);
         const conversation = conversationSnapshots.get(asText(conversationId));
         if (!message?.transfer || !canCurrentUserHandleTransfer(conversation, message)) return;
-        const content = createElement('p');
-        content.textContent = messageContent(message);
+        const content = createElement('p', '', messageContent(message));
         const returnButton = createButton(t("退还"), 'yuzi-qq-secondary-button');
         const accept = createButton(t("收下"), 'yuzi-qq-primary-button');
         const handle = (action, button) => withLocalRefresh(conversationId, ['transfer-handled'], async () => {
@@ -5457,189 +1622,6 @@ export function createQQApp({
         returnButton.addEventListener('click', () => void handle('return', returnButton));
         accept.addEventListener('click', () => void handle('accept', accept));
         showDialog({ title: t("处理转账"), content, actions: [returnButton, accept] });
-    };
-
-    const updateAssistantAvatarAsset = (characterId) => {
-        const token = renderEpoch;
-        pickImageFiles(([selected]) => withLocalRefresh('', ['image-library-asset-saved', 'assistant-character-changed'], async () => {
-            if (!isActive(token)) return;
-            // 陪聊头像属于全局人物，上传后仍须引用全局图片资料。
-            const saved = await facade.intent.saveImageLibraryAsset({
-                library: 'avatar', blob: selected.file, mimeType: selected.file.type,
-            });
-            if (!saved?.ok) throw new Error(saved?.error?.message || t("图片保存失败"));
-            if (!isActive(token)) return;
-            const updated = await saveProfilePatch({ owner: 'assistant', characterId }, { avatarAssetId: saved.asset.assetId });
-            if (!updated?.ok) throw new Error(updated?.error?.message || t("资料更新失败"));
-            return updated;
-        }), {
-            multiple: false,
-            maxSizeMB: 8,
-            onError: (message) => report(new Error(message)),
-        });
-    };
-
-    const updatePrivateProfileAsset = (conversationId, fieldName, kind) => {
-        pickImageFiles(([selected]) => withLocalRefresh(conversationId, ['private-profile-changed'], async () => {
-            const blob = selected.file;
-            const saved = await facade.intent.saveMedia({
-                media: {
-                    kind,
-                    conversationId,
-                    mimeType: blob.type || 'image/png',
-                    blob,
-                },
-            });
-            if (!saved?.ok) throw new Error(saved?.error?.message || t("图片保存失败"));
-            const updated = await facade.intent.updatePrivateProfile({
-                conversationId,
-                profile: { [fieldName]: saved.media.assetId },
-            });
-            if (!updated?.ok) throw new Error(updated?.error?.message || t("资料更新失败"));
-            return updated;
-        }), {
-            multiple: false,
-            maxSizeMB: 8,
-            onError: (message) => report(new Error(message)),
-        });
-    };
-
-    const updateConversationBackgroundAsset = (conversationId) => {
-        pickImageFiles(([selected]) => withLocalRefresh(conversationId, ['private-profile-changed', 'group-profile-changed'], async () => {
-            const blob = selected.file;
-            const saved = await facade.intent.saveMedia({
-                media: {
-                    kind: 'background',
-                    conversationId,
-                    mimeType: blob.type || 'image/png',
-                    blob,
-                },
-            });
-            if (!saved?.ok) throw new Error(saved?.error?.message || t("图片保存失败"));
-            const conversation = await getConversation(conversationId);
-            const update = conversation?.kind === 'group'
-                ? facade.intent.updateGroupProfile
-                : facade.intent.updatePrivateProfile;
-            const updated = await update({
-                conversationId,
-                profile: { backgroundAssetId: saved.media.assetId },
-            });
-            if (!updated?.ok) throw new Error(updated?.error?.message || t("聊天背景更新失败"));
-            return updated;
-        }), {
-            multiple: false,
-            maxSizeMB: 8,
-            onError: (message) => report(new Error(message)),
-        });
-    };
-
-    const clearConversationBackgroundAsset = (conversationId) => withLocalRefresh(conversationId, ['private-profile-changed', 'group-profile-changed'], async () => {
-        const conversation = await getConversation(conversationId);
-        const update = conversation?.kind === 'group'
-            ? facade.intent.updateGroupProfile
-            : facade.intent.updatePrivateProfile;
-        const result = await update({ conversationId, profile: { backgroundAssetId: '' } });
-        if (!result?.ok) throw new Error(result?.error?.message || t("聊天背景更新失败"));
-        return result;
-    });
-
-    const updateCurrentProfileAsset = (fieldName, kind) => {
-        pickImageFiles(([selected]) => withLocalRefresh('', ['current-profile-changed'], async () => {
-            const blob = selected.file;
-            const saved = await facade.intent.saveMedia({
-                media: {
-                    kind,
-                    blob,
-                    mimeType: blob.type || 'image/png',
-                },
-            });
-            if (!saved?.ok) throw new Error(saved?.error?.message || t("图片保存失败"));
-            const updated = await facade.intent.updateCurrentProfile({
-                profile: { [fieldName]: asText(saved.media?.assetId) },
-            });
-            if (!updated?.ok) throw new Error(updated?.error?.message || t("资料更新失败"));
-            return updated;
-        }), {
-            multiple: false,
-            maxSizeMB: 8,
-            onError: (message) => report(new Error(message)),
-        });
-    };
-
-    const updateProfileLibraryAsset = async ({ owner, conversationId = '', characterId = '', fieldName, library, useSheet = false }) => {
-        const token = renderEpoch;
-        const profile = owner === 'current'
-            ? (await facade.query.currentProfile())?.profile
-            : owner === 'assistant'
-                ? asArray((await facade.query.assistantCharacters())?.characters).find((character) => character.characterId === characterId)
-                : await getConversation(conversationId);
-        if (!isActive(token)) return;
-        await openImageLibraryPicker({
-            library,
-            owner,
-            conversationId,
-            selectedAssetId: asText(profile?.[fieldName]),
-            useSheet,
-            focusField: useSheet ? fieldName : '',
-            onSelect: async (assetId) => {
-                const result = await saveProfilePatch({ owner, conversationId, characterId }, { [fieldName]: assetId });
-                if (!result?.ok) throw new Error(result?.error?.message || t("资料更新失败"));
-            },
-        });
-    };
-
-    const clearProfileLibraryAsset = async ({ owner, conversationId = '', characterId = '', fieldName }) => {
-        await withLocalRefresh(conversationId, [profileChangeReason(owner)], async () => {
-            const result = await saveProfilePatch({ owner, conversationId, characterId }, { [fieldName]: '' });
-            if (!result?.ok) throw new Error(result?.error?.message || t("资料更新失败"));
-            return result;
-        });
-        viewport?.querySelector(`[data-qq-profile-asset-menu="${fieldName}"]`)?.focus({ preventScroll: true });
-    };
-
-    const openProfileAssetMenu = (row) => {
-        const fieldName = row.dataset.qqProfileAssetMenu;
-        const meta = PROFILE_ASSET_META[fieldName];
-        if (!meta) return;
-        const { label, library } = meta;
-        const owner = row.dataset.qqProfileFieldOwner;
-        const conversationId = row.dataset.qqProfileFieldConversation;
-        const characterId = row.dataset.qqProfileFieldCharacter;
-        const value = row.dataset.qqProfileAssetId;
-        const decoration = library === 'avatar-frame' || library === 'bubble';
-        const choose = () => void updateProfileLibraryAsset({ owner, conversationId, characterId, fieldName, library, useSheet: true }).catch(report);
-        if (decoration && !value) return choose();
-        const clear = () => void clearProfileLibraryAsset({ owner, conversationId, characterId, fieldName }).catch(report);
-        const remove = () => {
-            if (library !== 'avatar') return clear();
-            const message = createElement('p');
-            message.textContent = t("删除后恢复默认头像。");
-            const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-            cancel.addEventListener('click', clearOverlay);
-            const confirm = createButton(t("删除头像"), 'yuzi-qq-danger-button');
-            confirm.addEventListener('click', () => { clearOverlay(); clear(); });
-            showDialog({ title: t("删除头像"), content: message, actions: [cancel, confirm] });
-        };
-        clearOverlay();
-        closeEmojiPanel();
-        showSettingsActionSheet({
-            title: label,
-            className: 'yuzi-qq-settings-layer',
-            runtime: { registerCleanup: (close) => { overlayCleanup = close; } },
-            actions: [
-                { label: decoration ? t`选择${label}` : t("从图片资料选"), onSelect: choose },
-                !decoration && {
-                    label: t("从本地上传"),
-                    onSelect: () => {
-                        if (library === 'chat-background') updateConversationBackgroundAsset(conversationId);
-                        else if (owner === 'assistant') updateAssistantAvatarAsset(characterId);
-                        else if (owner === 'current') updateCurrentProfileAsset(fieldName, library);
-                        else updatePrivateProfileAsset(conversationId, fieldName, library);
-                    },
-                },
-                value && { label: decoration ? t`清除${label}` : t`删除${label}`, danger: true, onSelect: remove },
-            ],
-        });
     };
 
     const uploadImageLibraryAsset = (library) => {
@@ -5680,8 +1662,8 @@ export function createQQApp({
             actions: dialog.actions,
             className: 'yuzi-qq-sticker-upload-dialog',
             presentation: 'sheet',
+            onClose: dialog.dispose,
         });
-        overlayCleanup = dialog.dispose;
         dialog.focus();
     };
 
@@ -5712,11 +1694,8 @@ export function createQQApp({
 
     const confirmContactPackImport = (source, contactCount) => {
         const content = createElement('div', 'yuzi-qq-confirm-copy');
-        const copy = createElement('p');
-        copy.textContent = t`将新增 ${asInteger(contactCount)} 位联系人；重名也会新增，不导入聊天记录。`;
-        content.append(copy);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
+        content.append(createElement('p', '', t`将新增 ${asInteger(contactCount)} 位联系人；重名也会新增，不导入聊天记录。`));
+        const cancel = createCancelButton(clearOverlay);
         const confirm = createButton(t("导入"), 'yuzi-qq-primary-button');
         confirm.addEventListener('click', async () => {
             confirm.disabled = true;
@@ -5770,161 +1749,6 @@ export function createQQApp({
         showAnchoredMenu(anchor, menu);
     };
 
-    const exportImageLibraryPack = async (button) => {
-        button.disabled = true;
-        const result = await facade.query.imageLibraryPack();
-        button.disabled = false;
-        if (!result?.ok || !result.pack) {
-            shell.showToast?.(result?.error?.message || t("图片资料导出失败"), true);
-            return;
-        }
-        downloadImageLibraryPack(result.pack);
-        shell.showToast?.(t("已导出 QQ 图片资料"), false);
-    };
-
-    const confirmImageLibraryPackImport = (source) => {
-        const view = imageLibraryView;
-        const libraryPage = page;
-        if (!view || !isActive(view.token)) return;
-        const content = createElement('div', 'yuzi-qq-confirm-copy');
-        const copy = createElement('p');
-        copy.textContent = t("导入会追加头像、资料背景、聊天背景和表情，也会追加头像框、气泡和套装；已配套的头像框与气泡会一起保留。相同资源 ID 会自动添加 (1)、(2)。");
-        const status = createElement('p', 'yuzi-qq-form-error');
-        content.append(copy, status);
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(t("导入"), 'yuzi-qq-primary-button');
-        confirm.addEventListener('click', async () => {
-            if (view.importing || !isActive(view.token)) return;
-            const importOverlay = overlay;
-            view.importing = true;
-            confirm.disabled = true;
-            confirm.textContent = t("导入中…");
-            status.textContent = '';
-            try {
-                const result = await facade.intent.importImageLibraryPack({ source });
-                if (!result?.ok) {
-                    status.textContent = result?.error?.message || t("图片资料导入失败");
-                    return;
-                }
-                if (disposed || !isCurrent()) return;
-                if (page === libraryPage) clearImageLibrarySelection();
-                const imported = asObject(result.imported);
-                shell.showToast?.(t`已导入：头像 ${asInteger(imported.avatars)}，头像框 ${asInteger(imported.avatarFrames)}，气泡 ${asInteger(imported.bubbles)}，套装 ${asInteger(imported.outfits)}，资料背景 ${asInteger(imported.profileBackgrounds)}，聊天背景 ${asInteger(imported.chatBackgrounds)}，表情 ${asInteger(imported.stickers)}`, false);
-                if (!isActive(view.token) || imageLibraryView !== view) return;
-                if (overlay === importOverlay) clearOverlay();
-                await render();
-            } catch (error) {
-                status.textContent = error?.message || t("图片资料导入失败");
-            } finally {
-                view.importing = false;
-                confirm.disabled = false;
-                confirm.textContent = t("导入");
-            }
-        });
-        showDialog({
-            title: t("导入图片资料"),
-            content,
-            actions: [cancel, confirm],
-            className: 'yuzi-qq-confirm-dialog yuzi-qq-image-library-import-dialog',
-        });
-    };
-
-    const importImageLibraryPack = () => {
-        pickImageLibraryPackFile((source) => confirmImageLibraryPackImport(source), {
-            onError: (message) => shell.showToast?.(message, true),
-        });
-    };
-
-    const openImageLibraryPackMenu = (anchor) => {
-        const menu = createElement('div', 'yuzi-qq-dialog-menu yuzi-qq-image-library-pack-menu');
-        const importAction = createButton('', 'yuzi-qq-dialog-menu-item yuzi-qq-image-library-pack-menu-item');
-        importAction.append(createIcon('file-import'), document.createTextNode(t("导入图片资料")));
-        importAction.addEventListener('click', () => {
-            clearOverlay();
-            importImageLibraryPack();
-        });
-        const exportAction = createButton('', 'yuzi-qq-dialog-menu-item yuzi-qq-image-library-pack-menu-item');
-        exportAction.append(createIcon('file-export'), document.createTextNode(t("导出图片资料")));
-        exportAction.addEventListener('click', () => {
-            clearOverlay();
-            void exportImageLibraryPack(anchor);
-        });
-        menu.append(importAction, exportAction);
-        showAnchoredMenu(anchor, menu);
-    };
-
-    const confirmImageLibraryDeletion = () => {
-        const assetIds = [...selectedImageAssetIds];
-        const stickerIds = [...selectedStickerIds];
-        const total = assetIds.length + stickerIds.length;
-        const view = imageLibraryView;
-        const libraryPage = page;
-        if (!imageLibrarySelectionMode || total === 0 || !view || view.deleting) return;
-        const status = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createButton(t("取消"), 'yuzi-qq-secondary-button');
-        cancel.addEventListener('click', clearOverlay);
-        const confirm = createButton(t("删除"), 'yuzi-qq-danger-button');
-        confirm.addEventListener('click', async () => {
-            if (view.deleting || !isActive(view.token)) return;
-            const deletionOverlay = overlay;
-            view.deleting = true;
-            view.syncSelection();
-            confirm.disabled = true;
-            confirm.textContent = t("删除中…");
-            status.textContent = '';
-            try {
-                const [imageResult, stickerResult] = await Promise.all([
-                    assetIds.length > 0
-                        ? facade.intent.deleteImageLibraryAssets({ assetIds })
-                        : Promise.resolve({ ok: true, result: { deletedAssetIds: [] } }),
-                    stickerIds.length > 0
-                        ? facade.intent.deleteStickers({ stickerIds })
-                        : Promise.resolve({ ok: true, result: { deletedStickerIds: [] } }),
-                ]);
-                const deletedAssetIds = imageResult?.ok ? imageResult.result?.deletedAssetIds || assetIds : [];
-                const deletedStickerIds = stickerResult?.ok ? stickerResult.result?.deletedStickerIds || stickerIds : [];
-                await Promise.all([
-                    mediaRenderLeases.invalidate(deletedAssetIds),
-                    avatarRenderLeases.invalidate(deletedAssetIds),
-                    backgroundRenderLeases.invalidate(deletedAssetIds),
-                    bubbleRenderLeases.invalidate(deletedAssetIds),
-                    profileLibraryRenderLeases.invalidate(deletedAssetIds),
-                    stickerRenderLeases.invalidate(deletedStickerIds),
-                ]);
-                const succeeded = imageResult?.ok && stickerResult?.ok;
-                if (succeeded && page === libraryPage) clearImageLibrarySelection();
-                if (!isActive(view.token) || imageLibraryView !== view) {
-                    imageLibraryView?.syncSelection();
-                    return;
-                }
-                const scrollSnapshot = viewScrollState.capture();
-                view.removeDeleted(deletedAssetIds, deletedStickerIds);
-                viewScrollState.restore(scrollSnapshot, { token: view.token, isCurrent: isActive });
-                if (!succeeded) {
-                    status.textContent = imageResult?.error?.message
-                        || stickerResult?.error?.message
-                        || t("删除失败");
-                    return;
-                }
-                if (overlay === deletionOverlay) clearOverlay();
-            } catch (error) {
-                status.textContent = error?.message || t("删除失败");
-            } finally {
-                view.deleting = false;
-                if (imageLibraryView === view) view.syncSelection();
-                confirm.disabled = false;
-                confirm.textContent = t("删除");
-            }
-        });
-        showDialog({
-            title: t`\u5220\u9664 ${total} \u9879\u8d44\u6e90`,
-            content: status,
-            actions: [cancel, confirm],
-            className: 'yuzi-qq-confirm-dialog yuzi-qq-image-library-delete-dialog',
-        });
-    };
-
     const uploadAvatarFrameAssets = async (files) => {
         let savedCount = 0;
         for (const { file } of files) {
@@ -5952,165 +1776,68 @@ export function createQQApp({
 
     const layerRuntime = Object.freeze({ isDisposed: () => disposed === true });
 
-    const persistSettings = async (form, field = '') => {
-        const kind = form.dataset.qqSettingsForm;
-        const value = (name) => form.elements[name]?.value ?? '';
-        const status = form.querySelector('[data-qq-settings-status]');
-        const nonNegativeInteger = (name) => {
-            const raw = value(name);
-            const number = Number(raw);
-            return raw !== '' && Number.isInteger(number) && number >= 0 ? number : null;
-        };
-        const positiveInteger = (name) => {
-            const raw = value(name);
-            const number = Number(raw);
-            return raw !== '' && Number.isInteger(number) && number > 0 ? number : null;
-        };
-        const reject = (message) => {
-            if (status) status.textContent = message;
-            return null;
-        };
-        const values = {
-            activeApiPresetId: value('activeApiPresetId'),
-            assistantReplyPresetId: value('assistantReplyPresetId'),
-            privateReplyPresetId: value('privateReplyPresetId'),
-            privateProactivePresetId: value('privateProactivePresetId'),
-            groupReplyPresetId: value('groupReplyPresetId'),
-            groupProactivePresetId: value('groupProactivePresetId'),
-            privateWeight: value('privateWeight'),
-            enabled: form.elements.enabled?.checked === true,
-            bookName: value('bookName'),
-            channelName: value('channelName'),
-            timeWindowMode: value('timeWindowMode'),
-            timeWindowValue: value('timeWindowValue'),
-            timeWindowUnit: value('timeWindowUnit'),
-            injectionCount: value('injectionCount'),
-            light: value('light'),
-            depth: value('depth'),
-            keywords: value('keywords'),
-            hostContextExtractTag: value('hostContextExtractTag'),
-            hostContextExcludeTags: value('hostContextExcludeTags'),
-        };
-        if (kind === 'reply') {
-            if (field === 'everyTurns') {
-                const everyTurns = positiveInteger('everyTurns');
-                if (everyTurns === null) return reject(t("主动消息间隔必须是正整数"));
-                values.everyTurns = everyTurns;
-            } else if (!field) {
-                const everyTurns = positiveInteger('everyTurns');
-                if (values.enabled && everyTurns === null) return reject(t("主动消息间隔必须是正整数"));
-                values.everyTurns = everyTurns ?? 5;
-            }
-            if (!field || field === 'privateWeight') {
-                const privateWeight = nonNegativeInteger('privateWeight');
-                if (privateWeight === null || privateWeight > 100) return reject(t("主动类型占比必须是 0 到 100 的整数"));
-                values.privateWeight = privateWeight;
-            }
-        }
-        if (kind === 'context') {
-            if (!field || field === 'hostContextTurns') {
-                const hostContextTurns = nonNegativeInteger('hostContextTurns');
-                if (hostContextTurns === null) {
-                    return reject(t("上下文条数必须是 0 或更大的整数"));
-                }
-                values.hostContextTurns = hostContextTurns;
-            }
-            const rawExtractTag = value('hostContextExtractTag');
-            const extractTag = normalizeQQV2TagName(rawExtractTag);
-            if (rawExtractTag && !extractTag) {
-                return reject(t("标签提取必须是有效的标签名"));
-            }
-            const excludedTags = parseQQV2TagInput(value('hostContextExcludeTags'));
-            if (excludedTags.invalid.length > 0) {
-                return reject(t`\u6807\u7b7e\u6392\u9664\u5305\u542b\u65e0\u6548\u6807\u7b7e\uff1a${excludedTags.invalid.join('\u3001')}`);
-            }
-            values.hostContextExtractTag = extractTag;
-            values.hostContextExcludeTags = [...excludedTags.tags];
-            if (!field || field === 'conversationHistoryLimit') {
-                const conversationHistoryLimit = nonNegativeInteger('conversationHistoryLimit');
-                if (conversationHistoryLimit === null) {
-                    return reject(t("上下文条数必须是 0 或更大的整数"));
-                }
-                values.conversationHistoryLimit = conversationHistoryLimit;
-            }
-        }
-        if (kind === 'worldbook') {
-            if (!field || field === 'depth') {
-                const depth = nonNegativeInteger('depth');
-                if (depth === null) return reject(t("深度必须是 0 或更大的整数"));
-                values.depth = depth;
-            }
-            if (!field || ['timeWindowMode', 'timeWindowValue', 'timeWindowUnit'].includes(field)) {
-                const timeWindowValue = positiveInteger('timeWindowValue');
-                if (values.timeWindowMode !== 'all' && timeWindowValue === null) {
-                    return reject(t("时间范围必须是正整数"));
-                }
-                values.timeWindowValue = timeWindowValue ?? values.timeWindowValue;
-            }
-            if (!field || field === 'injectionCount') {
-                const injectionCount = nonNegativeInteger('injectionCount');
-                if (injectionCount === null) {
-                    return reject(t("注入条数必须是 0 或更大的整数"));
-                }
-                values.injectionCount = injectionCount;
-            }
-        }
-        const result = await saveQQSettings(facade, {
-            scopeId: form.dataset.qqSettingsScopeId,
-            kind,
-            field,
-            values,
-        });
-        if (result?.ok && kind === 'context') {
-            const saved = result.settings || {};
-            const extractInput = form.elements.hostContextExtractTag;
-            const excludeInput = form.elements.hostContextExcludeTags;
-            if (extractInput) extractInput.value = saved.hostContextExtractTag ?? values.hostContextExtractTag;
-            if (excludeInput) excludeInput.value = asArray(saved.hostContextExcludeTags).join('\u3001');
-        }
-        if (result?.ok && kind === 'worldbook' && (!field || field === 'channelName')) {
-            const input = form.elements.channelName;
-            if (input && input.value === values.channelName) input.value = result.settings?.worldbook?.channelName || 'QQ';
-        }
-        if (status) status.textContent = result?.ok ? '' : (result?.error?.message
-            || (result?.reason === 'scope-changed' ? t("当前聊天已切换，未保存") : t("保存失败")));
-    };
-
-    const persistConversationDetail = async (form) => {
-        const conversationId = form.dataset.qqConversationDetailForm;
-        const status = form.querySelector('[data-qq-conversation-detail-status]');
-        const remarkResult = await facade.intent.updatePrivateProfile({
-            conversationId,
-            profile: { remark: asText(form.elements.remark?.value) },
-        });
-        if (!remarkResult?.ok) {
-            if (status) status.textContent = remarkResult?.error?.message || t("保存失败");
-            return;
-        }
-        const injectionResult = await facade.intent.setConversationInjection({
-            conversationId,
-            injection: {
-                enabled: form.elements.enabled?.checked === true,
-                followGlobal: form.elements.followGlobal?.checked === true,
-                light: asText(form.elements.light?.value) || 'blue',
-                depth: Number(form.elements.depth?.value) || 0,
-            },
-        });
-        if (status) status.textContent = injectionResult?.ok ? '' : (injectionResult?.error?.message || t("保存失败"));
-    };
-
     const handleConversationListScroll = () => {
         closeConversationSwipe();
     };
 
-    const assistantUI = createAssistantUI({ facade, createElement, createButton, createIcon, createDialogAvatars, showDialog, clearOverlay,
-        openChat, render, makeSecondaryPage,
-        profileEditor: {
-            fieldRow: profileEditRow, assetRow: profileAssetRow, messageColorRow: profileMessageTextColorRow, voiceRow: profileVoiceRow,
-            addGroup: appendProfileEditorGroup,
-            bindControls: (root, token) => bindSettingsGroupedControls(root, null, () => isActive(token)),
-        },
-        isCurrent: (token) => token === undefined ? !disposed : isActive(token), report });
+    const profiles = createProfilePages({
+        facade, shell, report, isActive, leaseSessionFor, layerRuntime, getConversation, getCurrentContext,
+        avatar, groupAvatar, identityAvatar, createIcon, makeSecondaryPage, makeProfileTop,
+        assistantSettings: (conversation, token) => assistantUI.settings(conversation, token),
+    });
+    const profileImages = createProfileImages({
+        facade, profiles, getViewport: () => viewport, getRenderEpoch: () => renderEpoch, profileLibraryRenderLeases,
+        sheetRuntime,
+        report, clearOverlay, closeEmojiPanel, showDialog, withLocalRefresh, isActive, getConversation,
+    });
+    const assistantUI = createAssistantUI({
+        facade, createElement, createButton, createIcon, createDialogAvatars, showDialog, clearOverlay,
+        openChat, render, makeSecondaryPage, profileEditor: profiles.editor, report,
+        isCurrent: token => token === undefined ? !disposed : isActive(token),
+    });
+    const imageLibrary = createImageLibrary({
+        facade, shell, isActive, isCurrent: () => !disposed && isCurrent(),
+        getPage: () => page, getOverlay, clearOverlay, showDialog, showAnchoredMenu,
+        createIcon, makeSecondaryPage, leaseSessionFor, stickerRenderLeases, viewScrollState, render,
+        imageLeases: [mediaRenderLeases, avatarRenderLeases, backgroundRenderLeases, bubbleRenderLeases, profileLibraryRenderLeases],
+    });
+    const { clearImageLibrarySelection, disposeImageLibraryLazyLoading, openImageLibraryPackMenu } = imageLibrary;
+    const settingsPages = createSettingsPages({
+        facade, report, isActive, makeHeader, makeSecondaryPage, createIcon, renderImageLibrary: imageLibrary.renderImageLibrary,
+    });
+    const { openMessageMediaViewer, renderMessageStream } = createMessageStream({
+        getViewport: () => viewport, getRenderEpoch: () => renderEpoch, jumpCounts, report, isActive, render, showDialog,
+        avatar, applyPersonalBubble, renderQuoteCard, stickerImage, createIcon,
+        getMessageState, loadMessages, isMessageSelectionMode, bindGroupMemberMention, bindSelectableMessage,
+        isImageGenerationEnabled, imageGenerationController, voiceSynthesisController, voicePlayback,
+    });
+    const { renderComposer, renderMessageSelectionBar, renderEmojiPanel } = createChatComposer({
+        facade, drafts, quoteDrafts, composerAutoHeight, messageSelection, report, isActive, render,
+        renderQuoteCard, stickerImage, createIcon, selectableMessages, exitMessageSelection, loadMessages,
+        insertGroupMention, submitComposer, submitBatch, openSelectedMessageDeletion, closeEmojiPanel,
+    });
+
+    const triggerProactive = async (conversationId) => {
+        if (proactiveTriggerPending) {
+            shell.showToast?.(t("正在处理，请稍后"));
+            return;
+        }
+        proactiveTriggerPending = true;
+        try {
+            const result = await facade.intent.triggerProactive({ conversationId });
+            if (disposed) return;
+            if (!result?.ok) throw new Error(result?.error?.message || t("暂时无法触发主动消息"));
+            if (['request-pending', 'manual-pending', 'proactive-pending'].includes(result.result.skipped)) {
+                shell.showToast?.(t("正在处理，请稍后"));
+            } else if (!result.result.queued && result.result.skipped !== 'assistant-unsupported') {
+                shell.showToast?.(t("暂时无法触发主动消息"), true);
+            }
+        } catch {
+            if (!disposed) shell.showToast?.(t("暂时无法触发主动消息"), true);
+        } finally {
+            proactiveTriggerPending = false;
+        }
+    };
 
     const handleClick = async (event) => {
         const target = event.target.closest('button');
@@ -6161,33 +1888,12 @@ export function createQQApp({
             if (conversation?.assistantCharacterId) return assistantUI.leave(conversation.assistantCharacterId, back);
             return back();
         }
-        if (target.dataset.qqProactive) {
-            if (proactiveTriggerPending) {
-                shell.showToast?.(t("正在处理，请稍后"));
-                return;
-            }
-            proactiveTriggerPending = true;
-            try {
-                const result = await facade.intent.triggerProactive({ conversationId: target.dataset.qqProactive });
-                if (disposed) return;
-                if (!result?.ok) throw new Error(result?.error?.message || t("暂时无法触发主动消息"));
-                if (['request-pending', 'manual-pending', 'proactive-pending'].includes(result.result.skipped)) {
-                    shell.showToast?.(t("正在处理，请稍后"));
-                } else if (!result.result.queued && result.result.skipped !== 'assistant-unsupported') {
-                    shell.showToast?.(t("暂时无法触发主动消息"), true);
-                }
-            } catch {
-                if (!disposed) shell.showToast?.(t("暂时无法触发主动消息"), true);
-            } finally {
-                proactiveTriggerPending = false;
-            }
-            return;
-        }
+        if (target.dataset.qqProactive) return triggerProactive(target.dataset.qqProactive);
         if (target.dataset.qqAddAssistant) return assistantUI.choose();
-        if (target.dataset.qqAddContact) return openAddContact(target);
+        if (target.dataset.qqAddContact) return contacts.openAddContact(target);
         if (target.dataset.qqCurrentProfile) return go({ type: 'current-profile' });
         if (target.dataset.qqCurrentProfileEdit) return go({ type: 'current-profile-edit' });
-        if (target.dataset.qqProfileAssetMenu) return openProfileAssetMenu(target);
+        if (target.dataset.qqProfileAssetMenu) return profileImages.openMenu(target);
         if (target.dataset.qqContactPackMenu) return openContactPackMenu(target);
         if (target.dataset.qqImageLibraryPackMenu) return openImageLibraryPackMenu(target);
         if (target.dataset.qqImageLibraryUpload) return uploadImageLibraryAsset(target.dataset.qqImageLibraryUpload);
@@ -6200,59 +1906,33 @@ export function createQQApp({
             return;
         }
         if (target.dataset.qqDeleteConversation) return confirmConversationDeletion(target.dataset.qqDeleteConversation);
-        if (target.dataset.qqGroupMemberProfile) {
+        const { qqGroupConversation, qqGroupMemberProfile, qqGroupMemberEdit, qqGroupLifecycle, qqGroupMemberAction } = target.dataset;
+        if (qqGroupMemberProfile || qqGroupMemberEdit) {
             return go({
-                type: 'group-member-profile',
-                conversationId: target.dataset.qqGroupConversation,
-                personId: target.dataset.qqGroupMemberProfile,
+                type: qqGroupMemberProfile ? 'group-member-profile' : 'group-member-edit',
+                conversationId: qqGroupConversation, personId: qqGroupMemberProfile || qqGroupMemberEdit,
             });
         }
-        if (target.dataset.qqGroupMemberEdit) {
-            return go({
-                type: 'group-member-edit',
-                conversationId: target.dataset.qqGroupConversation,
-                personId: target.dataset.qqGroupMemberEdit,
-            });
-        }
-        if (target.dataset.qqAddGroupMember) {
-            return openAddGroupMemberDialog(target.dataset.qqAddGroupMember);
-        }
-        if (target.dataset.qqGroupLifecycle) {
-            return confirmGroupLifecycle(
-                target.dataset.qqGroupConversation,
-                target.dataset.qqGroupLifecycle,
-            );
-        }
-        if (target.dataset.qqGroupMemberAction) {
-            return openGroupMemberActionDialog(
-                target.dataset.qqGroupConversation,
-                target.dataset.qqGroupPerson,
-                target.dataset.qqGroupMemberAction,
-            );
-        }
+        if (target.dataset.qqAddGroupMember) return contacts.openAddGroupMemberDialog(target.dataset.qqAddGroupMember);
+        if (qqGroupLifecycle) return contacts.confirmGroupLifecycle(qqGroupConversation, qqGroupLifecycle);
+        if (qqGroupMemberAction) return contacts.openGroupMemberActionDialog(qqGroupConversation, target.dataset.qqGroupPerson, qqGroupMemberAction);
         if (target.dataset.qqProfile) {
             const conversation = await getConversation(target.dataset.qqProfile);
             return go({ type: conversation?.assistantCharacterId ? 'conversation-settings' : 'profile', conversationId: target.dataset.qqProfile });
         }
         if (target.dataset.qqEditProfile) return go({ type: 'profile-edit', conversationId: target.dataset.qqEditProfile });
-        if (target.dataset.qqRemoveFriend) return confirmFriendRemoval(target.dataset.qqRemoveFriend);
-        if (target.dataset.qqRestoreFriend) {
-            const conversation = await getConversation(target.dataset.qqRestoreFriend);
-            const result = await facade.intent.createPrivateConversation({ name: contactFormalName(conversation) });
-            if (!result?.ok) report(new Error(result?.error?.message || t("添加好友失败")));
-            else go({ type: 'profile', conversationId: result.result.conversation.conversationId });
-            return;
-        }
+        if (target.dataset.qqRemoveFriend) return contacts.confirmFriendRemoval(target.dataset.qqRemoveFriend);
+        if (target.dataset.qqRestoreFriend) return contacts.restoreFriend(target.dataset.qqRestoreFriend);
         if (target.dataset.qqProfileMessage) {
             const conversation = await getConversation(target.dataset.qqProfileMessage);
             if (conversation) await openChat(conversation);
             return;
         }
-        if (target.dataset.qqPickAvatar) return updatePrivateProfileAsset(target.dataset.qqPickAvatar, 'avatarAssetId', 'avatar', 'icon');
-        if (target.dataset.qqPickBackground) return updateConversationBackgroundAsset(target.dataset.qqPickBackground);
+        if (target.dataset.qqPickAvatar) return profileImages.pickAvatar(target.dataset.qqPickAvatar);
+        if (target.dataset.qqPickBackground) return profileImages.pickBackground(target.dataset.qqPickBackground);
         if (target.dataset.qqConversationDetail) return go({ type: 'conversation-settings', conversationId: target.dataset.qqConversationDetail });
         if (target.dataset.qqClearChatBackground) {
-            return clearConversationBackgroundAsset(target.dataset.qqClearChatBackground).catch(report);
+            return profileImages.clearBackground(target.dataset.qqClearChatBackground).catch(report);
         }
         if (target.dataset.qqConversationInjection) {
             const conversation = await getConversation(target.dataset.qqConversationInjection);
@@ -6282,32 +1962,8 @@ export function createQQApp({
             target.remove();
             return;
         }
-        if (target.dataset.qqTool) {
-            const conversationId = page?.conversationId;
-            if (!conversationId || target.dataset.qqTool === 'plus') return;
-            if (target.dataset.qqTool === 'emoji') {
-                if (emojiOpen) emojiOpen = false;
-                else {
-                    emojiOpen = true;
-                    viewport?.querySelector('.yuzi-qq-composer-input')?.blur();
-                }
-                return render({ preserveEmoji: true });
-            }
-            if (target.dataset.qqTool === 'transfer') return openTransferDialog(conversationId);
-            return openNarrativeDialog(conversationId, target.dataset.qqTool);
-        }
-        if (target.dataset.qqSticker) {
-            const conversationId = page?.conversationId;
-            if (!conversationId) return;
-            return withLocalRefresh(conversationId, LOCAL_SEND_REASONS, async () => {
-                const result = await facade.intent.sendMessage({
-                    conversationId,
-                    message: { type: 'sticker', content: target.dataset.qqStickerText || target.dataset.qqSticker, stickerId: target.dataset.qqSticker },
-                });
-                if (!result?.ok) report(new Error(result?.error?.message || t("发送失败")));
-                return result;
-            });
-        }
+        if (target.dataset.qqTool) return openChatTool(target.dataset.qqTool);
+        if (target.dataset.qqSticker) return sendSticker(target.dataset.qqSticker, target.dataset.qqStickerText);
         if (target.dataset.qqStickerUpload) return uploadSticker();
         if (target.dataset.qqSettings) return go({ type: 'settings', kind: target.dataset.qqSettings });
         if (target.dataset.qqTransfer) return openTransferAction(page?.conversationId, target.dataset.qqTransfer);
@@ -6321,6 +1977,30 @@ export function createQQApp({
             target.setAttribute('aria-expanded', String(expanded));
             return;
         }
+    };
+
+    const openChatTool = (tool) => {
+        const conversationId = page?.conversationId;
+        if (!conversationId || tool === 'plus') return;
+        if (tool === 'emoji') {
+            emojiOpen = !emojiOpen;
+            if (emojiOpen) viewport?.querySelector('.yuzi-qq-composer-input')?.blur();
+            return render({ preserveEmoji: true });
+        }
+        if (tool === 'transfer') return openTransferDialog(conversationId);
+        return openNarrativeDialog(conversationId, tool);
+    };
+
+    const sendSticker = (stickerId, text) => {
+        const conversationId = page?.conversationId;
+        if (!conversationId) return;
+        return withLocalRefresh(conversationId, LOCAL_SEND_REASONS, async () => {
+            const result = await facade.intent.sendMessage({
+                conversationId, message: { type: 'sticker', content: text || stickerId, stickerId },
+            });
+            if (!result?.ok) report(new Error(result?.error?.message || t("发送失败")));
+            return result;
+        });
     };
 
     const handleEmojiPanelKeyDown = (event) => {
@@ -6337,41 +2017,22 @@ export function createQQApp({
         event.preventDefault();
         if (form.dataset.qqComposer) {
             await submitComposer(form.dataset.qqComposer, form.elements.message?.value);
-            return;
-        }
-        if (form.dataset.qqProfileForm) {
-            const conversationId = form.dataset.qqProfileForm;
-            const result = await facade.intent.updatePrivateProfile({
-                conversationId,
-                profile: { formalName: normalizeName(form.elements.formalName?.value) },
-            });
-            const error = form.querySelector('[data-qq-profile-error]');
-            if (!result?.ok) {
-                if (error) error.textContent = result?.error?.message || t("保存失败，名字可能已存在");
-                return;
-            }
-            go({ type: 'profile', conversationId });
         }
     };
 
     const handleChange = (event) => {
         if (event.target.matches?.('[data-qq-profile-message-text-color]')) {
-            void persistProfileMessageTextColor(event.target).catch(report);
+            void profiles.persistProfileMessageTextColor(event.target).catch(report);
             return;
         }
         if (event.target.matches?.('[data-qq-profile-field-input]')) {
-            void persistProfileEditorField(event.target).catch(report);
-            return;
-        }
-        const detailForm = event.target.closest?.('[data-qq-conversation-detail-form]');
-        if (detailForm) {
-            void persistConversationDetail(detailForm).catch(report);
+            void profiles.persistProfileEditorField(event.target).catch(report);
             return;
         }
         const form = event.target.closest?.('[data-qq-settings-form]');
         if (!form) return;
         const field = asText(event.target.name);
-        void enqueueSettingsSave(() => persistSettings(form, field)).catch(report);
+        void settingsPages.save(form, field);
     };
 
     const openNotificationTarget = (target) => {
@@ -6396,6 +2057,16 @@ export function createQQApp({
         return true;
     };
 
+    const clearChatState = () => {
+        quoteDrafts.clearAll();
+        mentionDrafts.clear();
+        messageSelection.clearAll();
+        messageSelectionConversationId = '';
+        imageGenerationController.clear();
+        voiceSynthesisController.clear();
+        voicePlayback.stop();
+    };
+
     const handleRootClick = (event) => { void handleClick(event).catch(report); };
     const handleRootSubmit = (event) => { void handleSubmit(event).catch(report); };
 
@@ -6414,6 +2085,7 @@ export function createQQApp({
             root.addEventListener('change', handleChange);
             viewport.addEventListener('scroll', handleConversationListScroll, true);
             window.addEventListener('yuzi-phone-resize-start', handlePhoneResizeStart);
+            window.addEventListener('yuzi-phone-resize-end', handlePhoneResizeEnd);
             root.replaceChildren(viewport);
             skin = mountQQSkin(root, 'theme', report);
             unsubscribePendingChatOpen?.();
@@ -6424,13 +2096,14 @@ export function createQQApp({
             }
             return this;
         },
-        handleChange: (event) => consumeLocalChange(event) || (
-            ((event?.reason === 'image-library-assets-deleted' && imageLibraryView?.deleting === true)
-                || (event?.reason === 'image-library-pack-imported' && imageLibraryView?.importing === true))
-            && isActive(imageLibraryView.token)
-        ),
+        handleChange: event => consumeLocalChange(event) || imageLibrary.handlesChange(event),
         refresh: () => render({ preserveEmoji: true }),
+        resume() {
+            if (page?.type === 'chat' && viewport?.querySelector('[data-qq-message-stream]')) syncOpenedChat();
+        },
         suspend() {
+            resizingChat = null;
+            syncOpenedChat(false);
             voicePlayback.stop();
             renderEpoch += 1;
             const pendingMessages = pages.invalidate();
@@ -6438,15 +2111,9 @@ export function createQQApp({
             disposeImageLibraryLazyLoading();
             const interrupted = renderLeaseSessions.size > 0;
             for (const sessions of renderLeaseSessions.values()) {
-                void Promise.all([
-                    sessions.media.abort(),
-                    sessions.background.abort(),
-                    sessions.avatars.abort(),
-                    sessions.bubbles.abort(),
-                    sessions.stickers.abort(),
-                ]);
+                void releaseRenderSessions(sessions, 'abort');
             }
-            if (interrupted || pendingMessages) onDeferredRender();
+            if (interrupted || pendingMessages || page?.kind === 'image-library') onDeferredRender();
         },
         reset() {
             tab = 'messages';
@@ -6454,13 +2121,7 @@ export function createQQApp({
             openSwipeConversationId = '';
             closeEmojiPanel();
             drafts.clear();
-            quoteDrafts.clearAll();
-            mentionDrafts.clear();
-            messageSelection.clearAll();
-            messageSelectionConversationId = '';
-            imageGenerationController.clear();
-            voiceSynthesisController.clear();
-            voicePlayback.stop();
+            clearChatState();
             pages.clear();
             conversationSnapshots.clear();
             viewSnapshotCache.clear();
@@ -6478,18 +2139,13 @@ export function createQQApp({
             renderEpoch += 1;
             composerAutoHeight.dispose();
             closeTransientUi();
-            quoteDrafts.clearAll();
-            mentionDrafts.clear();
-            messageSelection.clearAll();
-            messageSelectionConversationId = '';
-            imageGenerationController.clear();
-            voiceSynthesisController.clear();
-            voicePlayback.stop();
+            clearChatState();
             disposeImageLibraryLazyLoading();
             viewSnapshotCache.clear();
             conversationSnapshots.clear();
             displayedViewKey = '';
             window.removeEventListener('yuzi-phone-resize-start', handlePhoneResizeStart);
+            window.removeEventListener('yuzi-phone-resize-end', handlePhoneResizeEnd);
             root?.removeEventListener('click', handleRootClick);
             root?.removeEventListener('submit', handleRootSubmit);
             root?.removeEventListener('change', handleChange);

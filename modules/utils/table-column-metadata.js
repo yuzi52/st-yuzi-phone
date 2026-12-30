@@ -2,6 +2,18 @@ function normalizeHeaderText(value) {
     return String(value ?? '').trim();
 }
 
+// 审核允许行号出现在任意列。沿用历史表在多列同名时的优先级，勿用于判定可编辑列。
+export function getReviewRowIdColumn(headers = [], rawHeaders = []) {
+    const source = Array.isArray(rawHeaders) && rawHeaders.length ? rawHeaders : headers;
+    const names = Array.isArray(source) ? source.map(normalizeHeaderText) : [];
+    const index = ['row_id', 'ROW_ID', '行号'].map(name => names.indexOf(name)).find(i => i >= 0)
+        ?? names.findIndex(name => name?.toLowerCase() === 'row_id');
+    return {
+        header: names[index] || '',
+        readId: row => index < 0 ? '' : normalizeHeaderText(row?.[index]),
+    };
+}
+
 function normalizeHeaderLookupKey(value) {
     return normalizeHeaderText(value)
         .toLowerCase()

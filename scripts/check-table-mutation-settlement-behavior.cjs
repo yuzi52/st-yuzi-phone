@@ -53,6 +53,7 @@ function createSqlDeleteApi({
     includeQuery = true,
 } = {}) {
     const calls = {
+        snapshots: 0,
         mutation: 0,
         query: 0,
         deleteRow: 0,
@@ -63,6 +64,7 @@ function createSqlDeleteApi({
     const api = {};
     if (includeSnapshot) {
         api.exportTableAsJson = () => {
+            calls.snapshots++;
             return createSqlDeleteSnapshot(rowIds);
         };
     }
@@ -489,6 +491,20 @@ async function main() {
     setApi({ updateCell: () => Promise.reject(new Error('update rejected')) });
     assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, 'mutation_rejected');
 
+    let snapshotReads = 0;
+    const inserts = {
+        insertRow: () => 1,
+        exportTableAsJson: () => { snapshotReads++; return createSqlDeleteSnapshot(); },
+    };
+    setApi(inserts);
+    assert.equal((await repository.insertTableRow('测试表', {})).rowIndex, 1);
+    assert.equal(snapshotReads, 0, '新增成功时仓库不为日志导出整库');
+    inserts.insertRow = () => false;
+    const rejected = await repository.insertTableRow('测试表', {});
+    assert.equal(rejected.code, 'mutation_failed');
+    assert.equal(rejected.diagnostics.afterSnapshot.rowCount, 1);
+    assert.equal(snapshotReads, 1, '新增未获确认时保留失败现场');
+
     const slowInsert = createDeferred();
     let insertCallCount = 0;
     const rollbackIndexes = [];
@@ -524,6 +540,19 @@ async function main() {
     assert.equal(batchResult.rollback.ok, true);
 
     await checkSqlDeleteSettlementBehavior(repository);
+
+    for (const size of [900, 901]) {
+        const indexes = Array.from({ length: size }, (_, i) => i);
+        const { api, calls } = createSqlDeleteApi({
+            rowIds: indexes.map(i => i + 1), mutationResult: { changes: size, errors: [] },
+        });
+        setApi(api);
+        const result = await repository.deleteTableRowsBatch('测试表', [...indexes, 0]);
+        assert.equal(result.ok, true);
+        assert.equal(calls.snapshots, size === 900 ? 1 : 0, '先去重和检查参数上限，再读取行主键');
+        assert.equal(calls.mutation, size === 900 ? 1 : 0);
+        assert.deepEqual(calls.deleteRowArgs.map(call => call.rowIndex), size === 900 ? [] : indexes.map(i => size - i));
+    }
 
     const queueGate = createDeferred();
     let explicitRefreshCalls = 0;
