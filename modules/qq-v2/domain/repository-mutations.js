@@ -109,8 +109,9 @@ function createPrivatePerson(state, scope, formalName, random) {
     return person;
 }
 
-function findOrCreatePrivatePerson(state, scope, formalName, random) {
-    let person = Object.values(scope.people).find((c) => !c.assistantCharacterId && c.formalName === formalName) || null;
+function findOrCreatePrivatePerson(state, scope, formalName, random, byName) {
+    let person = byName ? byName.get(formalName)
+        : Object.values(scope.people).find(c => !c.assistantCharacterId && c.formalName === formalName);
     if (!person) {
         person = createPrivatePerson(state, scope, formalName, random);
         scope.people[person.personId] = person;
@@ -137,13 +138,39 @@ function createPrivateConversation(state, scope, person, random, platform = QQ_P
     };
 }
 
+function insertPrivateConversation(state, scope, person, random, platform) {
+    const conversation = createPrivateConversation(state, scope, person, random, platform);
+    scope.conversations[conversation.conversationId] = conversation;
+    return conversation;
+}
+
 function findOrCreatePrivateConversation(state, scope, input, random) {
     const person = findOrCreatePrivatePerson(state, scope, exactContactFormalName(input.name), random);
     const existing = Object.values(scope.conversations).find((c) => c.kind === 'private' && c.personId === person.personId);
     if (existing) return { person, conversation: existing, created: false };
-    const conversation = createPrivateConversation(state, scope, person, random, input.platform);
-    scope.conversations[conversation.conversationId] = conversation;
+    const conversation = insertPrivateConversation(state, scope, person, random, input.platform);
     return { person, conversation, created: true };
+}
+
+function addPrivateFriends(state, scope, { names, platform }, random) {
+    // 仅本次事务使用。复用群里已有的人物，资料包同名时沿用单人查找的先后顺序。
+    const byName = new Map(), existing = new Set();
+    for (const person of Object.values(scope.people)) {
+        if (!person.assistantCharacterId && !byName.has(person.formalName)) byName.set(person.formalName, person);
+    }
+    for (const c of Object.values(scope.conversations)) {
+        if (c.kind === 'private' && !c.assistantCharacterId) existing.add(scope.people[c.personId]?.formalName?.trim());
+    }
+    const added = [];
+    for (const rawName of names) {
+        const name = exactContactFormalName(rawName).trim();
+        if (existing.has(name)) continue;
+        const person = findOrCreatePrivatePerson(state, scope, name, random, byName);
+        insertPrivateConversation(state, scope, person, random, platform);
+        existing.add(name);
+        added.push(copy(person));
+    }
+    return added;
 }
 
 function buildGroupAndConversation(state, scope, { name, ownerId, memberIds, selfRole, platform }, random) {
@@ -871,7 +898,7 @@ function applyActionBatch(state, scopeId, actions, opts, random) {
 export {
     findImageLibraryAsset, imageLibraryKind, imageLibraryAssets, chooseImageLibraryAssetId,
     requireProfileAsset, requireMessageTextColor, applyProfilePatch, createPrivatePerson,
-    findOrCreatePrivatePerson, createPrivateConversation, findOrCreatePrivateConversation,
+    findOrCreatePrivatePerson, createPrivateConversation, findOrCreatePrivateConversation, addPrivateFriends,
     buildGroupAndConversation, normalizeImportedPrivateContact, activatePrivateContact,
     deleteUnactivatedPrivateContact, syncSenderAvatar, appendSystemMessage, appendOneMessage,
     updateConversationAfterMessageRemoval, isPrivateFriend, removeUnreferencedAssets,

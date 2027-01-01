@@ -782,6 +782,7 @@ export function createQQV2Facade(options = {}) {
         conversation: byIdQuery('getConversation', 'conversationId', 'conversation-required', 'conversation-not-found', 'conversation', cloneConversation),
         person: byIdQuery('getPerson', 'personId', 'person-required', 'person-not-found', 'person', clonePerson),
         media: byIdQuery('getMedia', 'assetId', 'asset-required', 'media-not-found', 'media', cloneMedia),
+        avatarBlob: byIdQuery('getMedia', 'assetId', 'asset-required', 'media-not-found', 'blob', asset => asset.blob),
         mediaRender: (input = {}) => runScoped(['acquireMediaRender'], async ({ context, status }) => {
             const assetId = asText(input.assetId, 256);
             if (!assetId) return invalid('asset-required');
@@ -1235,7 +1236,17 @@ export function createQQV2Facade(options = {}) {
             }));
             return accepted({ result: freeze({ group: cloneGroup(r.group), conversation: cloneConversation({ ...asObject(r.conversation), group: r.group }) }) });
         }),
+        addPrivateFriends: (input = {}) => runScoped(['addPrivateFriends'], async ({ context }) => {
+            if (input.scopeId !== context.scopeId) return invalid('scope-changed');
+            const names = asArray(input.names).map(name => String(name ?? '').trim());
+            if (!names.length || names.some(name => !name || exactContactName(name) !== name)) return invalid('invalid-name');
+            const added = await runtime.addPrivateFriends({
+                scopeId: context.scopeId, names, platform: normalizeMessagingPlatform(input.platform),
+            });
+            return accepted({ added: frozenMap(added, clonePerson) });
+        }),
         createPrivateConversation: (input = {}) => runScoped(['createPrivateConversation'], async ({ ctx }) => {
+            if (input.scopeId && input.scopeId !== ctx.scopeId) return invalid('scope-changed');
             const name = exactContactName(input.name);
             if (!name) return invalid('name-required');
             const r = asObject(await runtime.createPrivateConversation({
@@ -1246,6 +1257,7 @@ export function createQQV2Facade(options = {}) {
             });
         }),
         updateConversationPlatform: (input = {}) => runScoped(['updateConversationPlatform'], async ({ context }) => {
+            if (input.scopeId && input.scopeId !== context.scopeId) return invalid('scope-changed');
             const conversationId = asText(input.conversationId, 256);
             if (!conversationId) return invalid('conversation-required');
             const r = asObject(await runtime.updateConversationPlatform({ scopeId: context.scopeId, conversationId, platform: normalizeMessagingPlatform(input.platform) }));

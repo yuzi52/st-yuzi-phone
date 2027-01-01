@@ -2,11 +2,14 @@ import { t } from '../../i18n/index.js';
 import { asArray } from '../../utils/value-coercion.js';
 import { shouldSubmitComposerKey } from './composer.js';
 import { QQ_PLATFORM_ID } from '../platforms.js';
-import { addOrMigratePrivateContact, GROUP_MUTE_DURATIONS } from './platform-chat-core.js';
+import { GROUP_MUTE_DURATIONS } from './platform-chat-core.js';
+import { createFriendEntry } from './friend-entry.js';
+import { showToast } from '../../settings-app/ui/toast.js';
 import { canCreateUserGroup, contactFormalName, groupFriendCandidates } from './conversation-model.js';
 import { asText, createButton, createCancelButton, createElement } from './qq-elements.js';
 
 export function createContactActions({
+    scopeId,
     facade, report, getRoot, getRenderEpoch, isActive, getConversation, createDialogAvatars, createIcon,
     overlays, go, showRoot, onGroupChange, render,
 }) {
@@ -14,6 +17,11 @@ export function createContactActions({
     const listPrivateContacts = () => facade.query.conversations({ platform: QQ_PLATFORM_ID, kind: 'private' });
 
     const openAddContactForm = () => {
+        const toast = message => { if (getRoot()) showToast(getRoot(), message); };
+        const entry = createFriendEntry({
+            facade, scopeId, platform: QQ_PLATFORM_ID, getRoot, dismiss: clearOverlay, showToast: toast,
+            onPicked: () => showRoot('messages'), reportError: report,
+        });
         const content = createElement('div', 'yuzi-qq-dialog-form yuzi-qq-add-contact-form');
         const input = createElement('input', 'yuzi-qq-add-contact-name-input');
         input.placeholder = t("联系人名字");
@@ -36,12 +44,7 @@ export function createContactActions({
         confirm.addEventListener('click', async () => {
             confirm.disabled = true;
             error.textContent = '';
-            const result = await addOrMigratePrivateContact({
-                facade,
-                name: input.value,
-                targetPlatform: QQ_PLATFORM_ID,
-                container: getRoot(),
-            });
+            const result = await entry.add(input.value);
             if (result?.cancelled) {
                 clearOverlay();
                 return;
@@ -52,12 +55,13 @@ export function createContactActions({
                 return;
             }
             clearOverlay();
+            if (result.dialogueMessage) toast(result.dialogueMessage);
             if (!result.migrated && result.created === false && result.conversation?.conversationId) {
                 return go({ type: 'profile', conversationId: result.conversation.conversationId });
             }
             await showRoot('messages');
         });
-        content.append(input, error);
+        content.append(input, entry.element, error);
         showDialog({ title: t("添加联系人"), content, actions: [cancel, confirm], className: 'yuzi-qq-add-contact-dialog' });
         input.focus();
     };

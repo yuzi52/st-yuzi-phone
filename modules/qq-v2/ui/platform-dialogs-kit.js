@@ -1,7 +1,8 @@
 // Visual-neutral shared dialogs, sheets, context menus & chat-actions kit (WeChat/LINE/WhatsApp/KakaoTalk).
 import { asArray, asText, btn, el, mountPlatformTemporaryOverlay } from './platform-shell-kit.js';
+import { createFriendEntry } from './friend-entry.js';
 import {
-    addOrMigratePrivateContact, copyTextToClipboard,
+    copyTextToClipboard,
     openPlatformCall, openPlatformEditMessageSheet, openPlatformMediaLibraryPicker,
     openPlatformMediaViewer, openPlatformStickerSheet, stripCallIdSuffix,
 } from './platform-chat-core.js';
@@ -89,14 +90,16 @@ export function createPlatformModalKit({ getRoot = () => null, closeOverlays = (
         return dispose;
     }
 
-    function openPromptDialog({ title = '', placeholder = '', initialValue = '', confirmText = '确定', cancelText = cancelLabel, danger = false, multiline = false, onConfirm = null } = {}) {
+    function openPromptDialog({ title = '', placeholder = '', initialValue = '', confirmText = '确定', cancelText = cancelLabel, danger = false, multiline = false, onConfirm = null, extra = null } = {}) {
         let input = null;
         if (placeholder !== null) {
             input = multiline ? el('textarea', ui.dialogInputClass || '', { rows: '3', placeholder }) : el('input', ui.dialogInputClass || '', { type: 'text', placeholder, autocomplete: 'off' });
             input.value = String(initialValue ?? '');
             if (!multiline) bindEnterOk(input);
         }
-        return openDialog({ title, bodyEl: input, confirmText, cancelText, danger, onConfirm: () => onConfirm?.(input ? asText(input.value) : true) });
+        const bodyEl = extra ? document.createDocumentFragment() : input;
+        if (extra) bodyEl.append(input, extra);
+        return openDialog({ title, bodyEl, confirmText, cancelText, danger, onConfirm: () => onConfirm?.(input ? asText(input.value) : true) });
     }
     return Object.freeze({ openActionSheet, openDialog, openPromptDialog });
 }
@@ -258,17 +261,19 @@ export function openPlatformCreateGroupDialog(opts = {}) {
     });
 }
 
-export function openPlatformAddFriendDialog({ facade, platform = 'wechat', platformLabel = '', title = '', placeholder = '输入对方姓名（与正文角色名一致）', modalKit, getRoot = () => null, showToast = () => {}, reportError = null, onAdded = null } = {}) {
+export function openPlatformAddFriendDialog({ facade, scopeId, platform = 'wechat', platformLabel = '', title = '', placeholder = '输入对方姓名（与正文角色名一致）', modalKit, getRoot = () => null, showToast = () => {}, reportError = null, onAdded = null } = {}) {
     const pfLabel = asText(platformLabel) || resolveMessagingPlatformLabel(platform);
-    modalKit.openPromptDialog({
+    const entry = createFriendEntry({ facade, platform, scopeId, getRoot, showToast, reportError, dismiss: () => close(), onPicked: () => onAdded?.() });
+    const close = modalKit.openPromptDialog({
+        extra: entry.element,
         title: title || `添加 ${pfLabel} 好友`, placeholder, confirmText: '添加',
         onConfirm: (rawName) => runGuarded(async () => {
             const name = asText(rawName);
             if (!name) { showToast('请输入姓名'); return true; }
-            const res = await addOrMigratePrivateContact({ facade, name, targetPlatform: platform, container: getRoot?.(), onToast: showToast });
+            const res = await entry.add(name);
             if (res?.cancelled) return false;
             if (!res?.ok) throw new Error(res?.error?.message || '添加失败');
-            showToast(res.migrated ? `已将“${name}”迁移到${pfLabel}` : `已添加“${name}”`);
+            showToast((res.migrated ? `已将“${name}”迁移到${pfLabel}` : `已添加“${name}”`) + (res.dialogueMessage ? '，' + res.dialogueMessage : ''));
             await onAdded?.(res);
             return false;
         }, reportError, true),

@@ -90,6 +90,7 @@
 | 类型 | 类名 / API | 用途 |
 | --- | --- | --- |
 | 页面骨架 | `.phone-ios-grouped-page` / `.phone-ios-group-header` / `.phone-ios-group`（`.is-scrollable`）/ `.phone-ios-group-footer` | 卡片外标题、圆角卡片、限高内滚（`--yuzi-settings-group-scroll-max-height` `320px`）、灰色说明 |
+| 共用选人 | `.phone-people-entry` / `.phone-people-picker` / `.phone-people-options` / `.phone-people-check` | [五端与正文选人弹层](../modules/person-picker/sheet.js)复用搜索、分段、缩略图与开关，行按 `aria-pressed` 显示选中态，使用设置色与尺寸。 |
 | 行 | `.phone-ios-row` + `.is-tappable` / `.is-action` / `.is-action.is-danger` / `.has-thumb` / `.is-block` / `.is-disabled` | 普通行、可点行（`.phone-ios-row-value` + `.phone-ios-row-chevron`）、整行动作、危险动作、带缩略图、块状表单、禁用态 |
 | 行内元素 | `.phone-ios-row-label` / `.phone-ios-row-title` / `.phone-ios-row-sub` / `.phone-ios-badge`（`.is-muted` / `.is-danger`）/ `.phone-ios-thumb` / `.phone-ios-row-del` / `.phone-ios-row-empty`（`.is-danger`） | 标题、副标题、徽标、缩略图、行尾删除、空态/错误态 |
 | 表单与操作 | `.phone-ios-field-label` / `.phone-ios-field`（`[aria-invalid="true"]`）/ `.phone-ios-search-row` / `.phone-ios-row-actions` / `.phone-ios-mini-btn`（`.is-danger`）/ `.phone-ios-row-issues` | 分组输入框、搜索行、紧凑操作按钮、可换行问题列表。页面与弹层的搜索框共用 [`iosSearchRow()`](../modules/settings-app/ui/ios-builders.js)，沿用外壳表单配色。 |

@@ -136,6 +136,7 @@ export const APPEARANCE_FONT_LIBRARY_LIMITS = Object.freeze({
 });
 
 export const defaultSettings = {
+    createDialoguePeopleWithFriends: false,
     bodyDialogue: normalizeBodyDialogue(),
     bottomVisualization: normalizeBottomVisualization(),
     bottomVisualizationRailCollapsed: false,
@@ -214,6 +215,7 @@ export const REMOVED_SETTING_KEYS = new Set([
 
 const validationRules = {
     bottomVisualizationRailCollapsed: { type: 'boolean' },
+    createDialoguePeopleWithFriends: { type: 'boolean' },
     bottomVisualizationNavImage: { type: 'string', nullable: true },
     bottomVisualizationPanelImage: { type: 'string', nullable: true },
     phoneContainerWidth: { ...PHONE_CONTAINER_SIZE_LIMITS.width, type: 'number' },

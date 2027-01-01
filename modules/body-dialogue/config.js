@@ -159,6 +159,10 @@ export function bodyDialogueFormat(config) {
 
 export const hasBodyDialogueFeatures = config => BODY_DIALOGUE_MODULES.some(module => module.active(config));
 
+export function isDialoguePersonName(name) {
+    return Boolean(name?.trim()) && !/[|「」\r\n]/u.test(name);
+}
+
 export function normalizeBodyDialogueLanguage(value) {
     const language = String(value ?? '').trim();
     return language === '默认' ? '' : language;

@@ -1,4 +1,4 @@
-import { normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from './config.js';
+import { isDialoguePersonName, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from './config.js';
 import { BODY_DIALOGUE_EMOTIONS } from './emotions.js';
 import { normalizeBubbleStyle } from '../qq-v2/resources/appearance-contract.js';
 
@@ -52,7 +52,7 @@ async function transaction(stores, mode, operation) {
 
 function personName(draft) {
     const name = String(draft.name || '').trim();
-    if (!name || /[|「」\r\n]/u.test(name)) throw new Error('姓名不能为空，也不能包含对白格式分隔符');
+    if (!isDialoguePersonName(name)) throw new Error('姓名不能为空，也不能包含对白格式分隔符');
     return name;
 }
 

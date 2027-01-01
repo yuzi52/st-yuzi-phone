@@ -34,6 +34,8 @@ flowchart TD
     end
 
     SettingsShell -->|"更新时重绑页面事件，离页释放资源"| PageRuntime
+    BypassConfigPages -->|"正文新建、批量添加共用人物名单"| SharedSettingsUI
+    FriendEntry["五端添加好友"] -->|"记住是否同时创建正文人物，默认关闭"| SettingsCore
     SettingsShell -->|"装配并校验页面依赖"| ContextInjection
     SettingsShell -->|"复用公共弹层与滚动保持"| SharedSettingsUI
 

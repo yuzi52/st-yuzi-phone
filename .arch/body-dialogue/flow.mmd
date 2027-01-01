@@ -34,6 +34,14 @@ flowchart TD
         SelectImage --> ImageCatalog --> Preview
     end
 
+    subgraph PeoplePicker["共用选人"]
+        Candidates["按次合并表格姓名、当前聊天私聊与当前卡人物"]
+        Candidates -->|"单选替换自动带入的资料，保留手动设置"| Draft["新建草稿，保存后生效"]
+        Candidates -->|"正文多选"| AddPeople["批量新建，跳过同名"]
+        Added["五端添加好友成功"] -->|"开启同时创建时，仅为缺少的正文人物读取资料"| AddPeople
+        AddPeople -->|"校验聊天和角色卡，独立保存所选资料"| LoadAssets
+    end
+
     subgraph VoiceLayer["按需朗读与预生成"]
         VoiceTrigger["用户点击朗读、重生成或后台预生成"]
         VoiceCache{"可复用聊天级语音缓存？"}

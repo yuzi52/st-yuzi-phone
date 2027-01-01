@@ -1142,6 +1142,7 @@ export function createQQApp({
         () => submitComposerBatch(conversationId, value));
 
     const contacts = createContactActions({
+        scopeId,
         facade, report, getRoot: () => root, getRenderEpoch: () => renderEpoch, isActive, getConversation,
         createDialogAvatars, createIcon, overlays, go, render,
         showRoot: (nextTab, conversation) => {

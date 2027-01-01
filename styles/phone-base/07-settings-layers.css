@@ -155,6 +155,103 @@
     visibility: visible;
 }
 
+/* 通讯与正文共用选人弹层。保留原应用手写弹窗的输入框和操作区。 */
+.phone-people-picker [hidden],
+.phone-people-options:has([data-transfer="link"]:not(:checked)) .phone-people-copy {
+    display: none !important;
+}
+
+.phone-people-entry {
+    margin-top: var(--yuzi-settings-group-header-gap);
+}
+
+.phone-people-entry > .phone-ios-row {
+    padding-inline: 0;
+    color: var(--yuzi-settings-accent);
+}
+
+.phone-people-cancel {
+    left: var(--yuzi-settings-action-sheet-inset);
+    right: auto;
+    color: var(--yuzi-settings-text-secondary);
+}
+
+.phone-people-picker .phone-ios-sheet-done:disabled,
+.phone-people-picker .phone-ios-row:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.phone-people-tools {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--yuzi-settings-group-page);
+}
+
+.phone-people-tools .phone-ios-seg {
+    display: flex;
+}
+
+.phone-people-tools .phone-ios-seg-item {
+    flex: 1;
+    padding-inline: var(--yuzi-settings-seg-padding);
+}
+
+.phone-people-count,
+.phone-people-copy label {
+    display: flex;
+    align-items: center;
+    gap: var(--yuzi-settings-group-header-gap);
+    font-size: var(--yuzi-settings-seg-item-size);
+}
+
+.phone-people-count {
+    min-height: var(--yuzi-settings-row-min-height);
+    margin-inline: var(--yuzi-settings-group-text-inset);
+    justify-content: space-between;
+    color: var(--yuzi-settings-text-secondary);
+}
+
+.phone-people-options .phone-ios-row {
+    padding-inline: 0;
+    font-size: var(--yuzi-settings-group-header-size);
+    gap: var(--yuzi-settings-group-header-gap);
+}
+
+.phone-people-picker .phone-people-options {
+    margin-bottom: var(--yuzi-settings-row-padding-block);
+    padding-inline: var(--yuzi-settings-row-padding-inline);
+    border-radius: var(--yuzi-settings-group-radius);
+    background: var(--yuzi-settings-group-card);
+}
+
+.phone-people-picker .phone-ios-thumb,
+.phone-people-check {
+    display: grid;
+    place-items: center;
+    border-radius: var(--yuzi-phone-radius-pill);
+    color: var(--yuzi-settings-accent);
+}
+
+.phone-people-check {
+    flex: none;
+    width: var(--yuzi-settings-sheet-title-size);
+    aspect-ratio: 1;
+    border: var(--yuzi-settings-row-divider-width) solid var(--yuzi-settings-group-fill-strong);
+    color: transparent;
+    font-size: var(--yuzi-settings-row-sub-size);
+}
+
+.phone-people-picker [aria-pressed="true"] .phone-people-check {
+    background: var(--yuzi-settings-accent);
+    color: var(--yuzi-phone-color-white);
+}
+
+.phone-people-picker [data-candidate][aria-pressed="true"] {
+    background: var(--yuzi-settings-group-fill);
+}
+
 
 /* 操作菜单（action sheet）：图标来源选择等 */
 .phone-ios-action-sheet {

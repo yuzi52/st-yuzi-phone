@@ -1384,7 +1384,7 @@ export function openPlatformMessageActionSheet({
 }
 
 export async function addOrMigratePrivateContact({
-    facade, name, targetPlatform = QQ_PLATFORM_ID, container = null, onToast = null,
+    facade, name, targetPlatform = QQ_PLATFORM_ID, container = null, onToast = null, scopeId, current = () => true,
 } = {}) {
     const cleanName = asText(name, 256), target = normalizeMessagingPlatform(targetPlatform);
     if (!cleanName) return { ok: false, reason: 'empty', error: { message: '请输入联系人姓名' } };
@@ -1393,12 +1393,14 @@ export async function addOrMigratePrivateContact({
     if (typeof facade?.query?.conversations === 'function') {
         try {
             const listRes = await facade.query.conversations({ kind: 'private', formalName: cleanName });
-            if (listRes?.ok !== false) {
-                existing = asArray(listRes?.conversations).find((c) => c?.kind === 'private' && !c?.assistantCharacterId && asText(c?.formalName, 256) === cleanName) || null;
-            }
-        } catch {}
+            if (listRes?.ok === false) return listRes;
+            const matches = asArray(listRes?.conversations).filter((c) => c?.kind === 'private' && !c?.assistantCharacterId && asText(c?.formalName, 256) === cleanName);
+            if (matches.length > 1) return { ok: false, error: { message: '有多位同名联系人，请到资料页操作' } };
+            existing = matches[0];
+        } catch { return { ok: false, error: { message: '读取联系人失败，请重试' } }; }
     }
 
+    if (!current()) return { ok: false, cancelled: true };
     if (existing && normalizeMessagingPlatform(existing.platform) !== target) {
         const other = normalizeMessagingPlatform(existing.platform);
         const otherLabel = resolveMessagingPlatformLabel(other), targetLabel = resolveMessagingPlatformLabel(target);
@@ -1414,23 +1416,24 @@ export async function addOrMigratePrivateContact({
             try {
                 showConfirmDialog(
                     mountRoot, `联系人已在${otherLabel}`,
-                    `“${cleanName}”目前是 ${otherLabel} 好友，是否将 ta 迁移到 ${targetLabel}？（迁移后将从 ${otherLabel} 列表移出，原有聊天记录保留）`,
+                    `是否将“${cleanName}”从 ${otherLabel} ${['removed', 'readonly'].includes(existing.status) ? '重新加为好友并' : ''}迁移到 ${targetLabel}？迁移后将从 ${otherLabel} 列表移出，原有聊天记录保留。`,
                     () => finish(true), `迁移到${targetLabel}`, '取消', null, { onCancel: () => finish(false) },
                 );
             } catch { finish(false); }
         });
-        if (!confirmed) return { ok: false, cancelled: true, existingPlatform: other };
+        if (!confirmed || !current()) return { ok: false, cancelled: true, existingPlatform: other };
 
         if (['removed', 'readonly', 'contact'].includes(existing.status)) {
-            const restore = await facade?.intent?.createPrivateConversation?.({ name: existing.formalName || cleanName, platform: target });
+            const restore = await facade?.intent?.createPrivateConversation?.({ name: existing.formalName || cleanName, platform: target, scopeId });
             if (restore && !restore.ok) return restore;
         }
-        const move = await facade?.intent?.updateConversationPlatform?.({ conversationId: existing.conversationId, platform: target });
+        if (!current()) return { ok: false, cancelled: true };
+        const move = await facade?.intent?.updateConversationPlatform?.({ conversationId: existing.conversationId, platform: target, scopeId });
         if (move && !move.ok) return move;
-        return { ok: true, migrated: true, created: false, fromPlatform: other, conversation: move?.result?.conversation || move?.conversation || { ...existing, platform: target } };
+        return { ok: true, migrated: true, created: false, person: existing, fromPlatform: other, conversation: move?.result?.conversation || move?.conversation || { ...existing, platform: target } };
     }
 
-    const res = await facade?.intent?.createPrivateConversation?.({ name: cleanName, platform: target });
+    const res = await facade?.intent?.createPrivateConversation?.({ name: cleanName, platform: target, scopeId });
     if (!res?.ok) return res || { ok: false, error: { message: '添加联系人失败' } };
-    return { ok: true, migrated: false, created: res.result?.created !== false, conversation: res.result?.conversation || res.conversation };
+    return { ok: true, migrated: false, created: res.result?.created !== false, person: res.result?.person, conversation: res.result?.conversation || res.conversation };
 }

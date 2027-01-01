@@ -555,6 +555,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     });
 
     const openAddFriend = (opts = {}) => openPlatformAddFriendDialog({
+        scopeId: activeScopeId,
         facade, platform: platformId, platformLabel: spec.platformLabel, modalKit,
         getRoot: () => root, showToast, reportError, onAdded: () => render(), ...opts,
     });

@@ -31,6 +31,7 @@ flowchart TD
         BottomPanel["底部可视化面板"]
         FullscreenOverlay["全屏浮层与弹幕"]
         BodyDialogue["正文对话气泡"]
+        PersonPicker["共用选人弹层（按需合并姓名，不另存名单）"]
     end
 
     subgraph MessagingDomain["独立实时聊天域"]
@@ -92,6 +93,11 @@ flowchart TD
     BodyDialogue -->|"监听楼层与世界书"| HostBridge
     BodyDialogue -->|"读取配置"| SettingsApp
     BodyDialogue -->|"选图只读共享图库与原图"| QQDomain
+    QQDomain -->|"五端添加好友，可选同时创建正文人物"| PersonPicker
+    SettingsApp -->|"正文批量添加或新建时选人"| PersonPicker
+    PersonPicker -->|"当前表格快照中的姓名列"| DataBridge
+    PersonPicker -->|"当前聊天普通私聊与选中的头像、音色"| QQDomain
+    PersonPicker -->|"读取当前卡人物，批量新增时跳过同名"| BodyDialogue
 
     SettingsApp -->|"管理外观与生图"| AssetRuntime
     SettingsApp -->|"通讯预设与图片资料，含已有头像框校准"| QQDomain

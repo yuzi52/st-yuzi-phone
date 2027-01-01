@@ -10,6 +10,8 @@ import { CHEVRON_HTML, iosActionRow, iosGroup, iosMiniBtn, iosSegRow, iosStepper
 import { openNumericInputSheet } from '../ui/page-helpers.js';
 import { pickImageFiles } from '../services/media-upload/raw-picker.js';
 import { bodyDialogueService as service } from '../../body-dialogue/runtime.js';
+import { openPersonPicker } from '../../person-picker/sheet.js';
+import { addDialoguePeople, prepareDialoguePeople } from '../../person-picker/dialogue.js';
 import {
     BODY_DIALOGUE_NUMBERS, bodyDialogueDefaultPrompts, composeBodyDialoguePrompt,
     hasBodyDialogueFeatures, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage,
@@ -53,6 +55,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     const selectedPeopleIds = new Set();
     let backgroundImages = createDialogueImages(), backgroundValue = null, backgroundMediaId = '', backgroundVersion = 0;
     let sheet = null, personDraft = null, personCard = '', personVersion = 0;
+    let pickerDefaults = {};
     let cancelPackPick = () => {}, confirmation = null;
     const expanded = new Set();
     let styleRows = {}, activeStyleRows = [];
@@ -314,7 +317,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             <div class="yuzi-body-people-select-bar" data-body-people-select-bar hidden>${iosMiniBtn({ label: '全选', className: 'yuzi-body-people-select-all', attrs: 'data-body-action="toggle-people-select-all"' })}<span class="yuzi-body-people-select-meta" data-body-people-select-meta aria-live="polite">已选 0 人</span></div>
         </div>
         <div class="yuzi-body-people-list" data-body-people-list></div>
-        <div class="yuzi-body-people-actions" data-body-people-normal-actions hidden>${bodyAction('new-person', '新建人物')}${bodyAction('import-people', '导入人物配置')}${bodyAction('export-people', '导出全部人物配置')}</div>
+        <div class="yuzi-body-people-actions" data-body-people-normal-actions hidden>${bodyAction('new-person', '新建人物')}${bodyAction('pick-people', '从已有角色中添加')}${bodyAction('import-people', '导入人物配置')}${bodyAction('export-people', '导出全部人物配置')}</div>
         <div class="yuzi-body-people-actions" data-body-people-batch-actions hidden>${iosActionRow({ label: '删除所选', danger: true, disabled: true, attrs: 'data-body-action="delete-selected-people"' })}</div>`;
 
         container.innerHTML = buildSettingsPageFrame({
@@ -454,9 +457,24 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (!disposed) updatePeople(); });
         }, `删除 (${targets.length})`, '取消', pageRuntime);
     }
+    function pickPeople() {
+        if (busy || !service.getScope().card) return;
+        sheet = openPersonPicker({
+            container, runtime: pageRuntime,
+            async onSubmit(entries, options, target, current) {
+                const message = await addDialoguePeople(entries, options, target, current);
+                return () => {
+                    resetPeopleControls();
+                    void loadPeople().catch(handleError);
+                    toast(message);
+                };
+            },
+        });
+    }
     async function editPerson(person) {
         if (!service.getScope().card || busy) return;
         personCard = service.getScope().card; const token = ++personVersion;
+        pickerDefaults = {};
         personDraft = person ? { ...structuredClone(person), favorite: Boolean(person.favorite) } : { name: '', favorite: false, language: '', avatar: null, frame: null, bubble: null, voice: null };
         personDraft.emotionAvatars ||= {};
         if (!person) {
@@ -464,6 +482,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             try { Object.assign(personDraft, await randomDialogueAppearance()); }
             catch (error) { handleError(error); }
             finally { busy = false; }
+            pickerDefaults = { avatar: personDraft.avatar, voice: personDraft.voice };
         }
         if (validPerson(token)) showPerson();
     }
@@ -471,9 +490,11 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         if (!validPerson(personVersion)) return;
         const draft = personDraft, token = personVersion;
         closeSheet();
+        let picker;
         const urls = []; let alive = true;
         const release = () => {
             alive = false;
+            picker?.close();
             urls.splice(0).forEach(url => URL.revokeObjectURL(url));
         };
         const slots = [['avatar', '默认头像'], ...(config.emotion ? [['emotions', '情绪头像']] : []), ['frame', '头像框'], ['bubble', '气泡'], ['voice', '音色']];
@@ -501,7 +522,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             },
             bodyHtml: [
                 iosGroup({
-                    body: `<label class="phone-ios-row is-block"><span class="phone-ios-field-label">姓名</span><input class="phone-ios-field" data-person-name value="${attr(draft.name)}" placeholder="填写正文中的姓名" autocomplete="off"></label>`
+                    body: `<div class="phone-ios-row"><label class="phone-ios-row-label"><span class="phone-ios-field-label">姓名</span><input class="phone-ios-field" data-person-name value="${attr(draft.name)}" placeholder="填写正文中的姓名" autocomplete="off"></label>${draft.id ? '' : iosMiniBtn({ label: '选择人物', attrs: 'data-body-action="pick-name"' })}</div>`
                         + `<label class="phone-ios-row"><span class="phone-ios-row-label">收藏此人物</span>${iosSwitchControl({ role: 'switch', checked: draft.favorite, ariaLabel: '收藏此人物', attrs: 'data-person-favorite' })}</label>`,
                 }),
                 iosGroup({
@@ -535,6 +556,24 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (slot === 'emotions') { showEmotionAvatars(); return; }
             if (slot) { void selectAsset(slot).catch(handleError); return; }
             const actionId = event.target.closest('[data-body-action]')?.dataset.bodyAction;
+            if (actionId === 'pick-name' && !draft.id && validPerson(token)) {
+                const copyable = Object.keys(pickerDefaults);
+                picker = openPersonPicker({
+                    container: overlay, single: true, copyable, runtime: pageRuntime,
+                    async onSubmit(entries, options, target, current) {
+                        const { drafts, missing } = await prepareDialoguePeople(entries, options, current);
+                        return () => {
+                            if (!alive || !validPerson(token) || !target.current()) return;
+                            const [picked] = drafts;
+                            draft.name = picked.name;
+                            for (const key of copyable) draft[key] = picked[key] ?? pickerDefaults[key];
+                            showPerson();
+                            if (missing) toast('部分头像或音色未能带入', true);
+                        };
+                    },
+                });
+                return;
+            }
             if (actionId === 'reset-person-color' && validPerson(token)) {
                 draft.textColor = '';
                 updatePersonColor();
@@ -618,6 +657,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     }
     async function selectAsset(slot) {
         const token = personVersion;
+        const apply = value => {
+            if (!validPerson(token)) return;
+            // 手动选择或清空后，后续换人都保留这个槽位。
+            delete pickerDefaults[slot];
+            personDraft[slot] = value;
+            showPerson();
+        };
         const library = await readDialogueLibrary({ images: slot !== 'voice', voices: slot === 'voice', library: SLOT_LIBRARY[slot] });
         if (!validPerson(token)) return;
         closeSheet();
@@ -633,8 +679,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (sheet) sheet.bind(sheet.overlay, 'click', (event) => {
                 const btn = event.target.closest('[data-body-voice-index]');
                 if (!btn || !validPerson(token)) return;
-                personDraft.voice = normalizeQQContactVoice(entries[Number(btn.dataset.bodyVoiceIndex)]);
-                showPerson();
+                apply(normalizeQQContactVoice(entries[Number(btn.dataset.bodyVoiceIndex)]));
             });
             return;
         }
@@ -642,13 +687,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             assets: library.assets,
             headerHtml: bodyAction('unset', '不使用此素材') + (slot === 'avatar' ? bodyAction('upload', '上传头像') : ''),
             isCurrent: () => validPerson(token), onReturn: showPerson,
-            onSelect: (asset) => { personDraft[slot] = asset; showPerson(); },
+            onSelect: apply,
             onAction: (actionId, isCurrent) => {
-                if (actionId === 'unset') { personDraft[slot] = null; showPerson(); }
-                if (actionId === 'upload') pickSingleImage(file => {
-                    personDraft.avatar = { blob: file };
-                    showPerson();
-                }, isCurrent);
+                if (actionId === 'unset') apply(null);
+                if (actionId === 'upload') pickSingleImage(file => apply({ blob: file }), isCurrent);
             },
         });
     }
@@ -787,6 +829,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             sheet = openNumericInputSheet({ title, min, max, step, value: config[key], doneText: '保存', runtime: pageRuntime, validate: (_r, _p, input) => input?.reportValidity?.() !== false, onConfirm: val => void save({ ...config, [key]: val }) });
             return;
         }
+        if (actionId === 'pick-people') { pickPeople(); return; }
         if (btn.dataset.bodyPerson) {
             void editPerson(people.find(p => p.id === btn.dataset.bodyPerson)).catch(handleError);
             return;

@@ -1,7 +1,7 @@
 import { fileToDataUrl, loadImage } from '../settings-app/services/media-upload/core.js';
 import { normalizeAvatarFrameTransform } from '../qq-v2/resources/avatar-frame-transform.js';
 import { normalizeBubbleStyle } from '../qq-v2/resources/appearance-contract.js';
-import { normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from './config.js';
+import { isDialoguePersonName, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from './config.js';
 import { BODY_DIALOGUE_EMOTIONS } from './emotions.js';
 import { normalizeQQContactVoice } from '../qq-v2/voice/contact-voice.js';
 
@@ -19,7 +19,7 @@ const text = (value, label) => {
 function personFields(source) {
     if (!isObject(source)) throw new Error('人物配置必须是对象');
     const name = text(source.name, '姓名');
-    if (!name || /[|「」\r\n]/u.test(name)) throw new Error('姓名不能为空，也不能包含对白格式分隔符');
+    if (!isDialoguePersonName(name)) throw new Error('姓名不能为空，也不能包含对白格式分隔符');
     if (typeof source.favorite !== 'boolean') throw new Error(`${name}的收藏标记缺失或无效`);
     const textColor = normalizeBodyDialogueColor(source.textColor);
     if (source.textColor != null && source.textColor !== '' && !textColor) throw new Error(`${name}的对白文字色必须为 #RRGGBB 格式`);

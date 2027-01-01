@@ -24,7 +24,7 @@ import {
 import {
     findImageLibraryAsset, imageLibraryKind, imageLibraryAssets, chooseImageLibraryAssetId,
     requireProfileAsset, requireMessageTextColor, applyProfilePatch, createPrivatePerson,
-    createPrivateConversation, findOrCreatePrivateConversation, buildGroupAndConversation,
+    createPrivateConversation, findOrCreatePrivateConversation, addPrivateFriends, buildGroupAndConversation,
     normalizeImportedPrivateContact, activatePrivateContact, deleteUnactivatedPrivateContact,
     syncSenderAvatar, appendSystemMessage, appendOneMessage, updateConversationAfterMessageRemoval,
     isPrivateFriend, removeUnreferencedAssets, unreferencedGeneratedImagePaths,
@@ -602,6 +602,8 @@ export function createQQV2Repository(options = {}) {
                 });
             });
         },
+        addPrivateFriends: (scopeId, input, operationOptions = {}) => mutateScope(scopeId, operationOptions,
+            (scope, state) => addPrivateFriends(state, scope, input, random), true),
         createPrivateConversation: (scopeId, input = {}, operationOptions = {}) => mutateScope(scopeId, operationOptions, (scope, state) => {
             const { person, conversation, created } = findOrCreatePrivateConversation(state, scope, input, random);
             const restored = !created && activatePrivateContact(scope, conversation, person, input);

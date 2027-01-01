@@ -86,6 +86,7 @@ export function mountSettingsLayer(overlay, runtime = null, onClose = null, cont
 
 export function showSettingsSheet({
     title = '', subtitle = '', bodyHtml = '', footer = '', className = '',
+    local = false, canDismiss = null,
     doneText = t`完成`, onDone = null, onClose = null, container = null, runtime = null,
 } = {}) {
     const titleId = nextLayerId('phone-ios-sheet-title');
@@ -101,7 +102,7 @@ export function showSettingsSheet({
         <div class="phone-ios-sheet-body">${bodyHtml}${footer ? `<p class="phone-ios-group-footer">${escapeHtml(footer)}</p>` : ''}</div>
     </section>`;
 
-    const layer = mountSettingsLayer(overlay, runtime, onClose, container);
+    const layer = mountSettingsLayer(overlay, runtime, onClose, container, { local, canDismiss });
     if (!layer) return null;
     layer.bind(overlay.querySelector('.phone-ios-sheet-done'), 'click', () => {
         if (onDone?.(overlay) === false) return;

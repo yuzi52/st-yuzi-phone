@@ -1510,6 +1510,11 @@ export function createQQV2ProductionRuntime(options = {}) {
             })
         ),
         destroy: () => lifecycle.destroy(),
+        addPrivateFriends: ({ scopeId, ...input }) => withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
+            const added = await repository.addPrivateFriends(id, input, { scopeSession });
+            if (added.length) await notifySubscribers(id);
+            return added;
+        }),
         createPrivateConversation: ({ scopeId, ...input }) => withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
             const result = await repository.createPrivateConversation(id, input, { scopeSession });
             await notifySubscribers(id);
