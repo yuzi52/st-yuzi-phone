@@ -1,25 +1,11 @@
 import { escapeHtmlAttr } from '../utils/dom-escape.js';
-import { DEFAULT_GENERIC_LAYOUT_OPTIONS as DEFAULT_LAYOUT_OPTIONS } from '../phone-beautify-templates/defaults/generic-field-bindings.js';
+import {
+    GENERIC_LAYOUT_ALLOWED_VALUES as ALLOWED_LAYOUT_OPTIONS,
+    DEFAULT_GENERIC_LAYOUT_OPTIONS as DEFAULT_LAYOUT_OPTIONS,
+} from '../phone-beautify-templates/defaults/generic-field-bindings.js';
 import { normalizeGenericStyleTokens } from '../phone-beautify-templates/normalize.js';
 import { resolveTemplateWithDraftForViewer, buildScopedCustomCss } from './template-runtime.js';
 import { normalizeGenericFieldBindingsForViewer } from './row-view-model.js';
-
-const ALLOWED_LAYOUT_OPTIONS = Object.freeze({
-    pageMode: ['framed', 'plain'],
-    navMode: ['glass', 'solid', 'transparent'],
-    listContainerMode: ['card', 'plain', 'table'],
-    listItemMode: ['row', 'card', 'compact'],
-    listMetaMode: ['inline', 'stacked', 'hidden'],
-    detailContainerMode: ['card', 'plain', 'table'],
-    detailFieldLayout: ['stack', 'inline', 'grid-2', 'grid-3'],
-    detailGroupMode: ['section', 'flat'],
-    actionBarMode: ['inline', 'sticky', 'hidden'],
-    buttonShape: ['pill', 'rounded', 'square'],
-    buttonSize: ['xs', 'sm', 'md', 'lg'],
-    density: ['compact', 'normal', 'loose'],
-    shadowLevel: ['none', 'soft', 'mid', 'strong'],
-    radiusLevel: ['none', 'sm', 'md', 'lg', 'xl'],
-});
 
 const EXTRA_CSS_VARS = [
     ['--yuzi-generic-template-typo-nav-title-size', 'typography', 'navTitleFontSize'],

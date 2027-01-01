@@ -449,14 +449,33 @@ export function getPresenceUiForPlatform(platform, presence, { isTyping = false,
 }
 
 /**
- * Platform-authentic read receipt state for user's own sent messages.
+ * Precompute the highest sequence number among non-self messages so callers
+ * rendering long message streams can check read receipts in O(1) per bubble.
  */
-export function getSelfMessageReceiptState(platform, msg, presence, allMessages = []) {
+export function getLatestNonSelfMessageSequence(allMessages = []) {
+    if (!Array.isArray(allMessages) || !allMessages.length) return Number.NEGATIVE_INFINITY;
+    let maxSeq = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < allMessages.length; i += 1) {
+        const m = allMessages[i];
+        if (!m || m.senderType === 'self' || m.senderId === '__self__') continue;
+        const s = Number(m.sequence || 0);
+        if (Number.isFinite(s) && s > maxSeq) maxSeq = s;
+    }
+    return maxSeq;
+}
+
+/**
+ * Platform-authentic read receipt state for user's own sent messages.
+ * `allMessagesOrLatestNpcSeq` accepts either the full message array or a
+ * precomputed number from `getLatestNonSelfMessageSequence()`.
+ */
+export function getSelfMessageReceiptState(platform, msg, presence, allMessagesOrLatestNpcSeq = []) {
     const ux = getGlobalUxSettings();
     const seq = Math.max(0, Math.trunc(Number(msg?.sequence) || 0));
-    const hasLaterNpcReply = Array.isArray(allMessages) && allMessages.some(
-        (m) => m && m.senderType !== 'self' && m.senderId !== '__self__' && Number(m.sequence || 0) > seq,
-    );
+    const latestNpcSeq = typeof allMessagesOrLatestNpcSeq === 'number'
+        ? allMessagesOrLatestNpcSeq
+        : getLatestNonSelfMessageSequence(allMessagesOrLatestNpcSeq);
+    const hasLaterNpcReply = latestNpcSeq > seq;
     const isRead = !ux.pacingEnabled
         ? (hasLaterNpcReply || !presence?.deferred)
         : (hasLaterNpcReply || (seq > 0 && seq <= Number(presence?.readUpToSeq || 0)));

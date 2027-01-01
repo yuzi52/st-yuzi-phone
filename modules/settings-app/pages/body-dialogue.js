@@ -65,9 +65,16 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     const canUseStrictNamed = () => config.base && (config.avatar || config.voice);
     const closeSheet = () => { sheet?.close(); sheet = null; };
     const closeConfirmation = () => { confirmation?.close(); confirmation = null; };
-    const resetPeopleImages = () => { peopleImages.dispose(); peopleImages = createDialogueImages(); personAvatarUrls.clear(); };
+    const resetPeopleImages = () => {
+        peopleImages.dispose();
+        peopleImages = createDialogueImages();
+        personAvatarUrls.clear();
+    };
     const resetPeopleControls = () => {
-        peopleQuery = ''; peopleFilter = 'all'; peopleSelecting = false; selectedPeopleIds.clear();
+        peopleQuery = '';
+        peopleFilter = 'all';
+        peopleSelecting = false;
+        selectedPeopleIds.clear();
         const search = q('[data-body-people-search]');
         if (search) search.value = '';
     };
@@ -143,14 +150,20 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         setText('[data-body-people-count="favorite"]', String(people.filter(p => p.favorite).length));
         container.querySelectorAll('[data-body-people-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.bodyPeopleFilter === peopleFilter)));
         const toggleSelectBtn = q('[data-body-action="toggle-people-select"]');
-        if (toggleSelectBtn) { toggleSelectBtn.textContent = peopleSelecting ? '完成' : '多选'; toggleSelectBtn.classList.toggle('is-active', peopleSelecting); }
+        if (toggleSelectBtn) {
+            toggleSelectBtn.textContent = peopleSelecting ? '完成' : '多选';
+            toggleSelectBtn.classList.toggle('is-active', peopleSelecting);
+        }
 
         const visible = hasPeople ? getVisiblePeople() : [];
         setHidden('[data-body-people-select-bar]', !hasPeople || !peopleSelecting);
         if (peopleSelecting && hasPeople) {
             const visibleIds = new Set(visible.map(p => p.id));
             const selectAllBtn = q('[data-body-action="toggle-people-select-all"]');
-            if (selectAllBtn) { selectAllBtn.textContent = visible.length > 0 && visible.every(p => selectedPeopleIds.has(p.id)) ? '取消全选' : '全选'; selectAllBtn.disabled = visible.length === 0; }
+            if (selectAllBtn) {
+                selectAllBtn.textContent = visible.length > 0 && visible.every(p => selectedPeopleIds.has(p.id)) ? '取消全选' : '全选';
+                selectAllBtn.disabled = visible.length === 0;
+            }
             const hiddenSelected = [...selectedPeopleIds].filter(id => !visibleIds.has(id)).length;
             setText('[data-body-people-select-meta]', hiddenSelected > 0 ? `已选 ${selectedPeopleIds.size} 人（另含 ${hiddenSelected}）` : `已选 ${selectedPeopleIds.size} 人`);
         }
@@ -193,7 +206,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         setHidden('[data-body-people-normal-actions]', !hasCard || peopleSelecting);
         setHidden('[data-body-people-batch-actions]', !hasCard || !peopleSelecting);
         const delBtn = q('[data-body-action="delete-selected-people"]');
-        if (delBtn) { delBtn.disabled = busy || !selectedPeopleIds.size; delBtn.textContent = selectedPeopleIds.size ? `删除所选 (${selectedPeopleIds.size})` : '删除所选'; }
+        if (delBtn) {
+            delBtn.disabled = busy || !selectedPeopleIds.size;
+            delBtn.textContent = selectedPeopleIds.size ? `删除所选 (${selectedPeopleIds.size})` : '删除所选';
+        }
         setText('[data-body-scope]', (scope.name || '未选择角色卡') + (scope.card ? ' · 同一卡不同聊天共用' : ''));
         updateInjection();
     }
@@ -212,14 +228,22 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             { name: '小玉', emotion: '开心', text: '你终于来了。', originalText: config.bilingual ? 'やっと来てくれたんだね。' : '' },
             { name: scope.userName || '旅人', emotion: '平静', text: '嗯，让你久等了。', originalText: config.bilingual ? 'うん、待たせちゃったね。' : '' },
         ]) {
-            if (!renderDialogue) { const line = document.createElement('p'); line.textContent = `「${dialogue.text}」`; preview.append(line); continue; }
+            if (!renderDialogue) {
+                const line = document.createElement('p');
+                line.textContent = `「${dialogue.text}」`;
+                preview.append(line);
+                continue;
+            }
             const view = createDialogueView({ dialogue, config, userName: scope.userName || '旅人', onPlay: () => toast('这是样式预览，不会调用语音服务') });
             preview.append(view.node); previewViews.push(view);
         }
     }
     const updatePreview = (next = config) => {
         cancelAnimationFrame(previewFrame);
-        previewFrame = requestAnimationFrame(() => { previewFrame = null; if (!disposed) previewViews.forEach(view => view.updateStyle(next)); });
+        previewFrame = requestAnimationFrame(() => {
+            previewFrame = null;
+            if (!disposed) previewViews.forEach(view => view.updateStyle(next));
+        });
     };
     function updateBubbleBackground() {
         const value = q('[data-body-background-value]'), asset = config.bubbleBackground;
@@ -270,7 +294,11 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 + `<button type="button" class="phone-ios-row is-tappable" data-body-action="bubble-background"><span class="phone-ios-row-label">通用气泡背景</span><span class="phone-ios-row-value" data-body-background-value></span></button>`
                 + numberRow('radius') + numberRow('paddingInline')],
             ['quote', selectRow('quote') + numberRow('quoteSize') + colorRow('quoteColor', '引号颜色', '#aa526c')],
-        ].map(([mode, html]) => { const tpl = document.createElement('template'); tpl.innerHTML = html; return [mode, [...tpl.content.children]]; }));
+        ].map(([mode, html]) => {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html;
+            return [mode, [...tpl.content.children]];
+        }));
         activeStyleRows = [];
 
         const voiceSubHtml = promptEditor('name', 'voice')
@@ -364,7 +392,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (!validPerson(token)) return;
             busy = true;
             let incoming, existing;
-            try { incoming = await readBodyDialoguePeoplePack(source, () => validPerson(token)); existing = await service.listPeople(); }
+            try {
+                incoming = await readBodyDialoguePeoplePack(source, () => validPerson(token));
+                existing = await service.listPeople();
+            }
             finally { busy = false; }
             if (!validPerson(token)) return;
             const names = new Set(existing.map(p => p.name));
@@ -419,7 +450,8 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 peopleSelecting = false; selectedPeopleIds.clear();
                 await loadPeople();
                 toast(`已删除 ${removed.length} 位人物`);
-            }).catch(handleError).finally(() => { busy = false; if (!disposed) updatePeople(); });
+            }).catch(handleError).finally(() => { busy = false;
+            if (!disposed) updatePeople(); });
         }, `删除 (${targets.length})`, '取消', pageRuntime);
     }
     async function editPerson(person) {
@@ -440,7 +472,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         const draft = personDraft, token = personVersion;
         closeSheet();
         const urls = []; let alive = true;
-        const release = () => { alive = false; urls.splice(0).forEach(url => URL.revokeObjectURL(url)); };
+        const release = () => {
+            alive = false;
+            urls.splice(0).forEach(url => URL.revokeObjectURL(url));
+        };
         const slots = [['avatar', '默认头像'], ...(config.emotion ? [['emotions', '情绪头像']] : []), ['frame', '头像框'], ['bubble', '气泡'], ['voice', '音色']];
         sheet = showSettingsSheet({
             title: draft.id ? '编辑人物' : '新建人物', runtime: pageRuntime, onClose: release, className: 'phone-settings-page', doneText: '保存',
@@ -457,7 +492,11 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                         people[idx] = saved; updatePeople();
                     } else await loadPeople();
                     toast('人物已保存');
-                }).catch(handleError).finally(() => { busy = false; controls.forEach(c => { c.disabled = false; }); if (alive) updatePersonColor(); });
+                }).catch(handleError).finally(() => {
+                    busy = false;
+                    controls.forEach(c => { c.disabled = false; });
+                    if (alive) updatePersonColor();
+                });
                 return false;
             },
             bodyHtml: [
@@ -486,21 +525,31 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         sheet.bind(overlay.querySelector('[data-person-name]'), 'input', e => { draft.name = e.currentTarget.value; });
         sheet.bind(overlay.querySelector('[data-person-favorite]'), 'change', e => { draft.favorite = e.currentTarget.checked; });
         sheet.bind(overlay.querySelector('[data-person-language]'), 'input', e => { draft.language = e.currentTarget.value; });
-        sheet.bind(color, 'input', () => { if (!busy && alive && validPerson(token)) { draft.textColor = color.value; updatePersonColor(); } });
+        sheet.bind(color, 'input', () => { if (!busy && alive && validPerson(token)) {
+            draft.textColor = color.value;
+            updatePersonColor();
+        } });
         sheet.bind(overlay, 'click', (event) => {
             if (busy) return;
             const slot = event.target.closest('[data-person-slot]')?.dataset.personSlot;
             if (slot === 'emotions') { showEmotionAvatars(); return; }
             if (slot) { void selectAsset(slot).catch(handleError); return; }
             const actionId = event.target.closest('[data-body-action]')?.dataset.bodyAction;
-            if (actionId === 'reset-person-color' && validPerson(token)) { draft.textColor = ''; updatePersonColor(); return; }
+            if (actionId === 'reset-person-color' && validPerson(token)) {
+                draft.textColor = '';
+                updatePersonColor();
+                return;
+            }
             if (actionId === 'delete-person' && validPerson(token)) {
                 closeSheet(); closeConfirmation();
                 confirmation = showConfirmDialog(container, '删除人物', `删除“${draft.name}”的正文人物资料？不会删除 QQ 仓库的原素材。`, () => {
                     if (busy || !validPerson(token)) return;
                     busy = true;
                     void service.deletePerson(personCard, draft.id).then(async () => { if (validPerson(token)) await loadPeople(); })
-                        .catch(error => { if (validPerson(token)) showPerson(); handleError(error); }).finally(() => { busy = false; });
+                        .catch(error => {
+                            if (validPerson(token)) showPerson();
+                            handleError(error);
+                        }).finally(() => { busy = false; });
                 }, '删除', '取消', pageRuntime, { onCancel: () => { if (validPerson(token)) showPerson(); } });
             }
         });
@@ -517,9 +566,16 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         closeSheet();
         const draft = personDraft, token = personVersion, urls = new Map();
         let alive = true;
-        const release = () => { alive = false; urls.forEach(url => URL.revokeObjectURL(url)); urls.clear(); };
+        const release = () => {
+            alive = false;
+            urls.forEach(url => URL.revokeObjectURL(url));
+            urls.clear();
+        };
         sheet = showSettingsSheet({
-            title: '情绪头像', runtime: pageRuntime, className: 'phone-settings-page', onClose: release, doneText: '返回', onDone: () => { showPerson(); return false; },
+            title: '情绪头像', runtime: pageRuntime, className: 'phone-settings-page', onClose: release, doneText: '返回', onDone: () => {
+                showPerson();
+                return false;
+            },
             bodyHtml: `<section class="phone-ios-group"><div class="phone-ios-icon-grid yuzi-body-emotion-grid">${BODY_DIALOGUE_EMOTIONS.map(({ id, label }) => `<div class="yuzi-body-emotion-slot"><button type="button" class="phone-ios-icon-cell" data-person-emotion="${id}" aria-label="上传${label}头像"><span class="phone-ios-icon-cell-art"><span data-emotion-placeholder aria-hidden="true">＋</span><img data-emotion-image alt="" hidden></span><span class="phone-ios-icon-cell-label">${label}</span></button>${iosMiniBtn({ label: '清空', danger: true, attrs: `data-clear-emotion="${id}" aria-label="清空${label}头像" hidden` })}</div>`).join('')}</div></section>`,
             footer: '点按头像上传或替换，圆点表示已设置；未设置时使用默认头像。返回后点“保存”生效。',
         });
@@ -531,7 +587,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
             btn.classList.toggle('is-custom', Boolean(asset));
             overlay.querySelector(`[data-clear-emotion="${id}"]`).hidden = !asset;
-            img.onload = img.onerror = null; img.hidden = true; img.removeAttribute('src'); ph.hidden = false;
+            img.onload = img.onerror = null;
+            img.hidden = true;
+            img.removeAttribute('src');
+            ph.hidden = false;
             if (!asset) return;
             void loadAssetBlob(asset).then((media) => {
                 if (!alive || !validPerson(token) || draft.emotionAvatars[id] !== asset || !media?.blob) return;
@@ -545,9 +604,16 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         sheet.bind(overlay, 'click', (event) => {
             if (busy || !alive || !validPerson(token)) return;
             const uploadId = event.target.closest('[data-person-emotion]')?.dataset.personEmotion;
-            if (uploadId) pickSingleImage(file => { draft.emotionAvatars[uploadId] = { blob: file }; paintEmotion(uploadId); }, () => alive && validPerson(token));
+            if (uploadId) pickSingleImage(file => {
+                draft.emotionAvatars[uploadId] = { blob: file };
+                paintEmotion(uploadId);
+            }, () => alive && validPerson(token));
             const clearId = event.target.closest('[data-clear-emotion]')?.dataset.clearEmotion;
-            if (clearId) { draft.emotionAvatars[clearId] = null; paintEmotion(clearId); overlay.querySelector(`[data-person-emotion="${clearId}"]`).focus({ preventScroll: true }); }
+            if (clearId) {
+                draft.emotionAvatars[clearId] = null;
+                paintEmotion(clearId);
+                overlay.querySelector(`[data-person-emotion="${clearId}"]`).focus({ preventScroll: true });
+            }
         });
     }
     async function selectAsset(slot) {
@@ -558,7 +624,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         if (slot === 'voice') {
             const entries = [null, ...library.voices];
             sheet = showSettingsSheet({
-                title: '音色仓库', runtime: pageRuntime, doneText: '返回', onDone: () => { showPerson(); return false; },
+                title: '音色仓库', runtime: pageRuntime, doneText: '返回', onDone: () => {
+                    showPerson();
+                    return false;
+                },
                 bodyHtml: `<section class="phone-ios-group" role="listbox" aria-label="音色仓库">${entries.map((entry, idx) => `<button type="button" class="phone-ios-row phone-ios-option" role="option" aria-selected="${(entry?.voiceId || '') === (personDraft.voice?.voiceId || '')}" data-body-voice-index="${idx}"><span class="phone-ios-row-label">${esc(entry?.name || '未设置')}</span><span class="phone-ios-option-check" aria-hidden="true">✓</span></button>`).join('')}</section>`,
             });
             if (sheet) sheet.bind(sheet.overlay, 'click', (event) => {
@@ -576,7 +645,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             onSelect: (asset) => { personDraft[slot] = asset; showPerson(); },
             onAction: (actionId, isCurrent) => {
                 if (actionId === 'unset') { personDraft[slot] = null; showPerson(); }
-                if (actionId === 'upload') pickSingleImage(file => { personDraft.avatar = { blob: file }; showPerson(); }, isCurrent);
+                if (actionId === 'upload') pickSingleImage(file => {
+                    personDraft.avatar = { blob: file };
+                    showPerson();
+                }, isCurrent);
             },
         });
     }
@@ -591,7 +663,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         };
         const current = () => alive && isCurrent();
         sheet = showSettingsSheet({
-            title: '图片资料', runtime: pageRuntime, onClose: release, doneText: '返回', onDone: onReturn ? () => { onReturn(); return false; } : null,
+            title: '图片资料', runtime: pageRuntime, onClose: release, doneText: '返回', onDone: onReturn ? () => {
+                onReturn();
+                return false;
+            } : null,
             bodyHtml: `${headerHtml ? iosGroup({ body: headerHtml }) : ''}<section class="phone-ios-group"><div class="phone-ios-icon-grid yuzi-body-library">${assets.map((_, i) => `<button type="button" class="phone-ios-icon-cell" data-body-asset-index="${i}" aria-label="选择素材 ${i + 1}"><img class="phone-ios-thumb" alt="素材 ${i + 1}"></button>`).join('')}</div>${assets.length ? '' : '<p class="phone-ios-row-empty">仓库暂无素材</p>'}</section>`,
         });
         if (!sheet) return;
@@ -617,7 +692,14 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     async function saveBubbleBackground(asset) {
         if (disposed) return;
         busy = true; updateDrafts();
-        try { await service.saveBubbleBackground(asset); if (disposed) return; config = service.readConfig(); closeSheet(); updateControls(); updatePreview(); }
+        try {
+            await service.saveBubbleBackground(asset);
+            if (disposed) return;
+            config = service.readConfig();
+            closeSheet();
+            updateControls();
+            updatePreview();
+        }
         catch (error) { handleError(error); }
         finally { busy = false; if (!disposed) updateDrafts(); }
     }
@@ -643,8 +725,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     }
 
     const click = (event) => {
-        const btn = event.target.closest('button'); if (!btn || !container.contains(btn)) return;
-        if (btn.classList.contains('phone-nav-back')) { state.mode = 'home'; render(); return; }
+        const btn = event.target.closest('button');
+        if (!btn || !container.contains(btn)) return;
+        if (btn.classList.contains('phone-nav-back')) {
+            state.mode = 'home';
+            render();
+            return;
+        }
         if (btn.dataset.bodyExpand) {
             const key = btn.dataset.bodyExpand;
             if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
@@ -652,8 +739,16 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             q(`#yuzi-body-panel-${key}`).hidden = !expanded.has(key);
             return;
         }
-        if (btn.dataset.bodyRestore) { drafts[btn.dataset.bodyRestore] = bodyDialogueDefaultPrompts(config)[btn.dataset.bodyRestore]; updateDrafts(); return; }
-        if (btn.dataset.bodySave) { const key = btn.dataset.bodySave; void save({ ...config, prompts: { ...config.prompts, [key]: drafts[key] } }, key); return; }
+        if (btn.dataset.bodyRestore) {
+            drafts[btn.dataset.bodyRestore] = bodyDialogueDefaultPrompts(config)[btn.dataset.bodyRestore];
+            updateDrafts();
+            return;
+        }
+        if (btn.dataset.bodySave) {
+            const key = btn.dataset.bodySave;
+            void save({ ...config, prompts: { ...config.prompts, [key]: drafts[key] } }, key);
+            return;
+        }
         if (btn.dataset.bodyPeopleFilter) {
             const next = btn.dataset.bodyPeopleFilter === 'favorite' ? 'favorite' : 'all';
             if (peopleFilter !== next) { peopleFilter = next; updatePeople(); }
@@ -670,7 +765,12 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             if (search) { search.value = ''; search.focus(); }
             updatePeople(); return;
         }
-        if (actionId === 'toggle-people-select') { peopleSelecting = !peopleSelecting; if (!peopleSelecting) selectedPeopleIds.clear(); updatePeople(); return; }
+        if (actionId === 'toggle-people-select') {
+            peopleSelecting = !peopleSelecting;
+            if (!peopleSelecting) selectedPeopleIds.clear();
+            updatePeople();
+            return;
+        }
         if (actionId === 'toggle-people-select-all') {
             const visible = getVisiblePeople(); if (!visible.length) return;
             const all = visible.every(p => selectedPeopleIds.has(p.id));
@@ -678,13 +778,19 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             updatePeople(); return;
         }
         if (busy) return;
-        if (btn.dataset.bodyPersonFav) { void togglePersonFavorite(btn.dataset.bodyPersonFav); return; }
+        if (btn.dataset.bodyPersonFav) {
+            void togglePersonFavorite(btn.dataset.bodyPersonFav);
+            return;
+        }
         if (btn.dataset.bodyNumber) {
             const key = btn.dataset.bodyNumber, [title, min, max, step] = BODY_DIALOGUE_NUMBERS[key];
             sheet = openNumericInputSheet({ title, min, max, step, value: config[key], doneText: '保存', runtime: pageRuntime, validate: (_r, _p, input) => input?.reportValidity?.() !== false, onConfirm: val => void save({ ...config, [key]: val }) });
             return;
         }
-        if (btn.dataset.bodyPerson) { void editPerson(people.find(p => p.id === btn.dataset.bodyPerson)).catch(handleError); return; }
+        if (btn.dataset.bodyPerson) {
+            void editPerson(people.find(p => p.id === btn.dataset.bodyPerson)).catch(handleError);
+            return;
+        }
         ({ 'delete-selected-people': deleteSelectedPeople, 'bubble-background': showBubbleBackgroundMenu, 'new-person': () => void editPerson(null).catch(handleError), 'import-people': importPeople, 'export-people': () => void exportPeople(), sync: () => void service.sync().then(updateStatus).catch(handleError) })[actionId]?.();
     };
 
@@ -698,7 +804,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 composingPeopleSearch = false; peopleQuery = e.target.value; updatePeople();
             });
             pageRuntime.addEventListener(container, 'input', (event) => {
-                if (event.target.matches?.('[data-body-people-search]')) { if (!composingPeopleSearch && !event.isComposing) { peopleQuery = event.target.value; updatePeople(); } return; }
+                if (event.target.matches?.('[data-body-people-search]')) {
+                    if (!composingPeopleSearch && !event.isComposing) {
+                        peopleQuery = event.target.value;
+                        updatePeople();
+                    }
+                    return;
+                }
                 const key = event.target.dataset.bodyPrompt;
                 if (key) { drafts[key] = event.target.value; updateDrafts(); }
                 const setting = event.target.dataset.bodySetting;
@@ -714,20 +826,42 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             pageRuntime.registerCleanup(service.subscribe(() => {
                 if (disposed) return;
                 const bg = service.readConfig().bubbleBackground;
-                if (JSON.stringify(bg) !== JSON.stringify(config.bubbleBackground)) { config = { ...config, bubbleBackground: bg }; updateBubbleBackground(); updatePreview(); }
+                if (JSON.stringify(bg) !== JSON.stringify(config.bubbleBackground)) {
+                    config = { ...config, bubbleBackground: bg };
+                    updateBubbleBackground();
+                    updatePreview();
+                }
                 const current = service.getScope();
                 if (current.card !== scope.card) {
-                    personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation();
-                    resetPeopleControls(); scope = current; people = []; updatePeople({ resetImages: true }); paintPreview();
+                    personVersion++;
+                    backgroundVersion++;
+                    cancelPackPick();
+                    closeSheet();
+                    closeConfirmation();
+                    resetPeopleControls();
+                    scope = current;
+                    people = [];
+                    updatePeople({ resetImages: true });
+                    paintPreview();
                     void loadPeople().catch(handleError);
-                } else if (current.userName !== scope.userName) { scope = current; paintPreview(); }
+                } else if (current.userName !== scope.userName) { scope = current;
+                paintPreview(); }
                 updateStatus();
             }));
         },
         dispose() {
-            groupedCleanup(); disposed = true; resetPeopleImages(); backgroundImages.dispose(); moduleSettings.dispose();
-            personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation();
-            cancelAnimationFrame(previewFrame); previewViews.splice(0).forEach(view => view.dispose());
+            groupedCleanup();
+            disposed = true;
+            resetPeopleImages();
+            backgroundImages.dispose();
+            moduleSettings.dispose();
+            personVersion++;
+            backgroundVersion++;
+            cancelPackPick();
+            closeSheet();
+            closeConfirmation();
+            cancelAnimationFrame(previewFrame);
+            previewViews.splice(0).forEach(view => view.dispose());
             styleRows = {}; activeStyleRows = [];
         },
     };

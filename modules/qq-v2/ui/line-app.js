@@ -6,7 +6,7 @@ import {
     LINE_THEME_PRESETS, addKeepMemo, getConvPrefs, getLineThemeId, getMessageReactions,
     isMessageBookmarked, patchConvPrefs, setLineThemeId, toggleMessageBookmark, toggleMessageReaction,
 } from './client-store.js';
-import { getSelfMessageReceiptState } from './pacing-engine.js';
+import { getLatestNonSelfMessageSequence, getSelfMessageReceiptState } from './pacing-engine.js';
 import { showChatMessagesToStory } from './show-to-story.js';
 import { parseCallBubbleMessage } from './call-overlay.js';
 import { buildSocialFeedStreamNode } from './social-feed.js';
@@ -14,8 +14,9 @@ import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
 import { hasPlatformAvatarOverride, resolvePlatformAvatarAssetId } from './media-kit.js';
 import { formatPlatformMoney, summarizeTransfersByCurrency } from './currency-utils.js';
 import {
-    asArray, asObject, asText, btn, el, formatStoryListTime, formatStoryTimeDivider,
-    parseStoryTime, shouldShowStoryTimeDivider, storyDayStart, svgIcon,
+    asArray, asObject, asText, btn, createPlatformDialogUi, createPlatformHandleId,
+    createPlatformMediaAttrs, el, estimateVoiceDurationSeconds, formatStoryListTime,
+    formatStoryTimeDivider, parseStoryTime, shouldShowStoryTimeDivider, storyDayStart, svgIcon,
 } from './platform-shell-kit.js';
 import {
     buildSelfEntity, createPlatformAppEngine, createPlatformIcons, iconBtn, makeCellRow,
@@ -38,23 +39,16 @@ const COVER_GRADIENTS = [
 ];
 const LINE_REACTIONS = Object.freeze(['👍', '❤️', '😆', '😮', '😢', '😡']);
 const LINE_STATUS_PRESETS = Object.freeze(['工作加油中', '在东京散步', '想吃拉面', '听歌放空', '今天好困', '努力营业中']);
-const LN_DIALOG_UI = Object.freeze({
-    layerClass: 'yuzi-ln-layer', sheetBackdropClass: 'yuzi-ln-sheet-backdrop', actionSheetAttr: 'data-ln-action-sheet',
-    actionSheetClass: 'yuzi-ln-action-sheet', actionSheetTitleClass: 'yuzi-ln-action-sheet-title',
-    actionSheetBtnClass: 'yuzi-ln-action-sheet-btn', actionSheetDangerClass: 'is-danger',
-    actionSheetGapClass: 'yuzi-ln-action-sheet-gap', sheetDismissMs: 190,
-    modalBackdropClass: 'yuzi-ln-modal-backdrop', dialogClass: 'yuzi-ln-dialog', dialogBodyClass: 'yuzi-ln-dialog-body',
-    dialogTitleClass: 'yuzi-ln-dialog-title', dialogInputClass: 'yuzi-ln-dialog-input',
-    dialogActionsClass: 'yuzi-ln-dialog-actions', dialogBtnClass: 'yuzi-ln-dialog-btn',
-    dialogPrimaryClass: 'is-confirm', dialogDangerClass: 'is-danger',
-    libraryGridClass: 'yuzi-ln-library-grid',
+const LN_DIALOG_UI = createPlatformDialogUi('ln', {
+    actionSheetAttr: 'data-ln-action-sheet',
+    actionSheetGapClass: 'yuzi-ln-action-sheet-gap',
+    sheetDismissMs: 190,
     libraryItemClass: (library) => (library !== 'avatar' ? 'yuzi-ln-library-item is-square' : 'yuzi-ln-library-item'),
-    viewFullLabel: '查看原图', clearBgLabel: '恢复经典天蓝背景', clearBgToast: '已恢复默认背景',
+    viewFullLabel: '查看原图',
+    clearBgLabel: '恢复经典天蓝背景',
+    clearBgToast: '已恢复默认背景',
 });
-const LN_MEDIA_ATTRS = Object.freeze({
-    scopePlatform: 'data-ln-scope-platform', scopeShared: 'data-ln-scope-shared', pickLocal: 'data-ln-pick-local',
-    pickLibrary: 'data-ln-pick-library', restoreShared: 'data-ln-restore-shared', clearAsset: 'data-ln-clear-asset',
-});
+const LN_MEDIA_ATTRS = createPlatformMediaAttrs('ln');
 
 const LN_ICONS = createPlatformIcons({
     tabHome: (a) => svgIcon(a
@@ -87,13 +81,11 @@ const lnCell = (label, opts = {}) => makeCellRow({
 });
 const lnIconBtn = (icon, label, onClick, attrs = {}, cls = 'yuzi-ln-icon-btn') => iconBtn(icon, cls, label, onClick, attrs);
 
-function lineIdFor(name, id = '') {
-    const seed = asText(id) || asText(name) || 'line';
-    let h = 5381;
-    for (let i = 0; i < seed.length; i += 1) h = ((h << 5) + h) ^ seed.charCodeAt(i);
-    return `line_${(h >>> 0).toString(36).slice(0, 7)}`;
-}
-const storyDayKey = (v) => { const d = storyDayStart(parseStoryTime(v)); return d === null ? '' : String(d); };
+const lineIdFor = (name, id = '') => createPlatformHandleId('line', name, id, 'line', 7);
+const storyDayKey = (v) => {
+    const d = storyDayStart(parseStoryTime(v));
+    return d === null ? '' : String(d);
+};
 const formatClock = (v) => formatStoryListTime(v, '', { fallbackToTimeWhenNoCurrent: true });
 const formatDateBadge = (v, cur = '') => formatStoryTimeDivider(v, cur, { dateOnly: true, todayLabel: '今天', yesterdayLabel: '昨天', dateStyle: 'zh-md', showWeekday: true }) || asText(v);
 
@@ -109,9 +101,7 @@ function cleanMessagePreview(msg) {
 }
 
 function voiceDurationLabel(msg) {
-    const ms = Number(msg?.voice?.durationMs);
-    const sec = Number.isFinite(ms) && ms > 0 ? Math.max(1, Math.min(59, Math.round(ms / 1000)))
-        : Math.max(2, Math.min(59, Math.ceil(parseQQVoiceText(asText(msg?.content)).displayText.length / 4)));
+    const sec = estimateVoiceDurationSeconds(msg, parseQQVoiceText(asText(msg?.content)).displayText, { max: 59 });
     return `0:${String(sec).padStart(2, '0')}`;
 }
 
@@ -216,10 +206,14 @@ export function createLineApp(opts = {}) {
                         paintStar();
                         starBtn.addEventListener('click', () => {
                             const next = !getConvPrefs(ctx.getScopeId(), conv.conversationId).favorite;
-                            patchConvPrefs(ctx.getScopeId(), conv.conversationId, { favorite: next }); paintStar();
+                            patchConvPrefs(ctx.getScopeId(), conv.conversationId, { favorite: next });
+                            paintStar();
                             showToast(next ? '已加入收藏好友' : '已取消收藏');
                         });
-                        right.append(starBtn, lnIconBtn(LN_ICONS.gear(), '聊天设置', () => { p.close(); ctx.pushPage({ type: 'chat-menu', conversationId: conv.conversationId }); }));
+                        right.append(starBtn, lnIconBtn(LN_ICONS.gear(), '聊天设置', () => {
+                            p.close();
+                            ctx.pushPage({ type: 'chat-menu', conversationId: conv.conversationId });
+                        }));
                     }
                     bar.append(lnIconBtn(LN_ICONS.close(), '关闭资料', p.close, { 'data-ln-profile-close': '1' }), right);
                     const editCover = btn('换封面', 'yuzi-ln-cover-edit-btn', { 'data-ln-edit-cover': '1' });
@@ -270,18 +264,35 @@ export function createLineApp(opts = {}) {
                         lower.append(vp);
                     }
                     const actRow = el('div', 'yuzi-ln-profile-actions');
-                    const mkAct = (label, icon, onClick, attrs = {}) => { const b = btn('', 'yuzi-ln-profile-act-btn', attrs); b.append(icon(), textEl('span', '', label)); b.addEventListener('click', onClick); return b; };
+                    const mkAct = (label, icon, onClick, attrs = {}) => {
+                        const b = btn('', 'yuzi-ln-profile-act-btn', attrs);
+                        b.append(icon(), textEl('span', '', label));
+                        b.addEventListener('click', onClick);
+                        return b;
+                    };
                     if (isSelf) {
                         actRow.append(
-                            mkAct('编辑资料', LN_ICONS.edit, () => { p.close(); ctx.pushPage({ type: 'me-edit' }); }, { 'data-ln-self-edit': '1' }),
+                            mkAct('编辑资料', LN_ICONS.edit, () => {
+                                p.close();
+                                ctx.pushPage({ type: 'me-edit' });
+                            }, { 'data-ln-self-edit': '1' }),
                             mkAct('换头像', LN_ICONS.camera, pickAv),
                             mkAct('换封面', LN_ICONS.gallery, p.openCoverPicker),
                         );
                     } else {
                         actRow.append(
-                            mkAct('聊天', () => LN_ICONS.tabChats(false), () => { p.close(); if (ctx.topPage()?.conversationId !== conv.conversationId) void ctx.openChat(conv.conversationId); }, { 'data-ln-profile-chat': '1' }),
-                            mkAct('语音通话', LN_ICONS.phone, () => { p.close(); ctx.startCall(conv, 'voice', stateData); }),
-                            mkAct('视频通话', LN_ICONS.video, () => { p.close(); ctx.startCall(conv, 'video', stateData); }),
+                            mkAct('聊天', () => LN_ICONS.tabChats(false), () => {
+                                p.close();
+                                if (ctx.topPage()?.conversationId !== conv.conversationId) void ctx.openChat(conv.conversationId);
+                            }, { 'data-ln-profile-chat': '1' }),
+                            mkAct('语音通话', LN_ICONS.phone, () => {
+                                p.close();
+                                ctx.startCall(conv, 'voice', stateData);
+                            }),
+                            mkAct('视频通话', LN_ICONS.video, () => {
+                                p.close();
+                                ctx.startCall(conv, 'video', stateData);
+                            }),
                         );
                     }
                     lower.append(actRow);
@@ -301,8 +312,17 @@ export function createLineApp(opts = {}) {
                 const wrap = el('div', 'yuzi-ln-search-wrap'), box = el('div', 'yuzi-ln-search-box');
                 const input = el('input', 'yuzi-ln-search-input', { type: 'search', placeholder, value: searchQuery, 'data-ln-search-input': '1' });
                 const clr = btn('清除', 'yuzi-ln-search-clear'); clr.hidden = !searchQuery;
-                input.addEventListener('input', () => { searchQuery = input.value; clr.hidden = !searchQuery; onChange(); });
-                clr.addEventListener('click', () => { searchQuery = ''; input.value = ''; clr.hidden = true; onChange(); });
+                input.addEventListener('input', () => {
+                    searchQuery = input.value;
+                    clr.hidden = !searchQuery;
+                    onChange();
+                });
+                clr.addEventListener('click', () => {
+                    searchQuery = '';
+                    input.value = '';
+                    clr.hidden = true;
+                    onChange();
+                });
                 box.append(LN_ICONS.search(), input, clr); wrap.append(box);
                 return wrap;
             };
@@ -333,10 +353,17 @@ export function createLineApp(opts = {}) {
                         const collapsed = collapsedGroups.has(key) && !q;
                         const head = btn('', `yuzi-ln-accordion-head${collapsed ? ' is-collapsed' : ''}`, { 'data-ln-accordion': key });
                         head.append(textEl('span', '', `${label} ${items.length}`), LN_ICONS.chevronDown());
-                        head.addEventListener('click', () => { collapsedGroups.has(key) ? collapsedGroups.delete(key) : collapsedGroups.add(key); paint(); });
+                        head.addEventListener('click', () => {
+                            collapsedGroups.has(key) ? collapsedGroups.delete(key) : collapsedGroups.add(key);
+                            paint();
+                        });
                         listsWrap.append(head);
                         if (collapsed) return;
-                        if (!items.length) { const tip = textEl('div', 'yuzi-ln-friend-status', key === 'groups' ? '暂无群组，可在聊天页右上角发起群组' : '暂无 LINE 好友'); tip.style.padding = '4px 16px 12px'; listsWrap.append(tip); }
+                        if (!items.length) {
+                            const tip = textEl('div', 'yuzi-ln-friend-status', key === 'groups' ? '暂无群组，可在聊天页右上角发起群组' : '暂无 LINE 好友');
+                            tip.style.padding = '4px 16px 12px';
+                            listsWrap.append(tip);
+                        }
                         else items.forEach((it) => listsWrap.append(renderItem(it)));
                     };
                     addAcc('friends', '好友', friends, (f) => {
@@ -351,7 +378,10 @@ export function createLineApp(opts = {}) {
                         const r = btn('', 'yuzi-ln-friend-row'), inf = el('div', 'yuzi-ln-friend-info');
                         inf.append(textEl('div', 'yuzi-ln-friend-name', `${g.title} (${asArray(g.group?.members).length + 1})`));
                         r.append(renderAvatar(g, 'is-friend'), inf);
-                        r.addEventListener('click', () => { r.classList.add('is-tapped'); void ctx.openChat(g.conversationId); });
+                        r.addEventListener('click', () => {
+                            r.classList.add('is-tapped');
+                            void ctx.openChat(g.conversationId);
+                        });
                         return r;
                     });
                 };
@@ -363,8 +393,11 @@ export function createLineApp(opts = {}) {
                     ['Keep 笔记', 'is-blue', LN_ICONS.keep, () => ctx.pushPage({ type: 'keep' })],
                     ['LINE Pay', 'is-green', LN_ICONS.transfer, () => ctx.switchTab('wallet')],
                 ].forEach(([label, cls, icon, fn]) => {
-                    const t = btn('', 'yuzi-ln-service-tile'), ic = el('span', `yuzi-ln-service-icon ${cls}`); ic.append(icon());
-                    t.append(ic, textEl('span', '', label)); t.addEventListener('click', fn); sGrid.append(t);
+                    const t = btn('', 'yuzi-ln-service-tile'), ic = el('span', `yuzi-ln-service-icon ${cls}`);
+                    ic.append(icon());
+                    t.append(ic, textEl('span', '', label));
+                    t.addEventListener('click', fn);
+                    sGrid.append(t);
                 });
                 services.append(textEl('h3', 'yuzi-ln-services-title', '服务'), sGrid);
                 body.append(meRow, renderSearchBox('搜索好友、群组', paint), listsWrap, services);
@@ -380,7 +413,11 @@ export function createLineApp(opts = {}) {
                     }), { 'data-ln-new-chat': '1' }),
                     lnIconBtn(LN_ICONS.moreDots(), '更多选项', () => modalKit.openActionSheet({
                         title: '聊天列表管理', items: [
-                            { label: '全部标为已读', onSelect: () => { stateData.conversations.forEach((c) => localUnreadOverrides.set(c.conversationId, false)); showToast('已全部标为已读'); void ctx.render(); } },
+                            { label: '全部标为已读', onSelect: () => {
+                                stateData.conversations.forEach((c) => localUnreadOverrides.set(c.conversationId, false));
+                                showToast('已全部标为已读');
+                                void ctx.render();
+                            } },
                             { label: 'LINE 主题配色', onSelect: () => ctx.pushPage({ type: 'themes' }) },
                         ],
                     })),
@@ -393,7 +430,11 @@ export function createLineApp(opts = {}) {
                     const unreadCount = stateData.conversations.filter((c) => effectiveUnread(c) > 0).length;
                     [['all', '全部'], ['friends', '好友'], ['groups', '群组'], ['unread', unreadCount > 0 ? `未读 ${unreadCount}` : '未读']].forEach(([id, label]) => {
                         const p = btn(label, `yuzi-ln-folder-pill${activeFolder === id ? ' is-active' : ''}`, { 'data-ln-folder': id });
-                        p.addEventListener('click', () => { if (activeFolder !== id) { activeFolder = id; paintFolders(); paintRows(); } });
+                        p.addEventListener('click', () => { if (activeFolder !== id) {
+                            activeFolder = id;
+                            paintFolders();
+                            paintRows();
+                        } });
                         folderBar.append(p);
                     });
                 };
@@ -412,12 +453,29 @@ export function createLineApp(opts = {}) {
                             const unread = effectiveUnread(conv), { pinned } = getConvPrefs(ctx.getScopeId(), conv.conversationId);
                             const leftA = el('div', 'yuzi-ln-swipe-left-actions'), rightA = el('div', 'yuzi-ln-swipe-right-actions');
                             const pinB = btn(pinned ? '取消置顶' : '置顶', 'yuzi-ln-swipe-btn is-pin');
-                            pinB.addEventListener('click', (e) => { e.stopPropagation(); patchConvPrefs(ctx.getScopeId(), conv.conversationId, { pinned: !pinned }); clearSwipe(); void ctx.render(); });
+                            pinB.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                patchConvPrefs(ctx.getScopeId(), conv.conversationId, { pinned: !pinned });
+                                clearSwipe();
+                                void ctx.render();
+                            });
                             leftA.append(pinB);
                             const readB = btn(unread > 0 ? '标为已读' : '标为未读', 'yuzi-ln-swipe-btn is-read');
-                            readB.addEventListener('click', (e) => { e.stopPropagation(); localUnreadOverrides.set(conv.conversationId, unread === 0); clearSwipe(); void ctx.render(); });
+                            readB.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                localUnreadOverrides.set(conv.conversationId, unread === 0);
+                                clearSwipe();
+                                void ctx.render();
+                            });
                             const delB = btn('删除', 'yuzi-ln-swipe-btn is-delete');
-                            delB.addEventListener('click', (e) => { e.stopPropagation(); clearSwipe(); ctx.confirmDeleteConv(conv, { title: `删除与“${conv.title}”的聊天室？`, confirmText: '删除', onDeleted: (id) => { drafts.delete(id); quoteDrafts.delete(id); } }); });
+                            delB.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                clearSwipe();
+                                ctx.confirmDeleteConv(conv, { title: `删除与“${conv.title}”的聊天室？`, confirmText: '删除', onDeleted: (id) => {
+                                    drafts.delete(id);
+                                    quoteDrafts.delete(id);
+                                } });
+                            });
                             rightA.append(readB, delB);
                             return [leftA, rightA];
                         },
@@ -437,14 +495,20 @@ export function createLineApp(opts = {}) {
                             if (pinned) nw.append(textEl('span', 'yuzi-ln-pin-mark', '📌'));
                             top.append(nw, textEl('span', 'yuzi-ln-chat-row-time', formatStoryListTime(conv.lastMessage?.storyTime, stateData.context.storyTime)));
                             bot.append(textEl('span', 'yuzi-ln-chat-row-preview', session.formatCleanPreview(conv, ctx.getScopeId()) || (conv.lastMessage ? '' : '已互加 LINE 好友')));
-                            if (unread > 0) { const pill = textEl('span', 'yuzi-ln-unread-pill', unread > 99 ? '99+' : String(unread)); if (muted) pill.style.background = 'var(--yuzi-ln-text-muted)'; bot.append(pill); }
+                            if (unread > 0) {
+                                const pill = textEl('span', 'yuzi-ln-unread-pill', unread > 99 ? '99+' : String(unread));
+                                if (muted) pill.style.background = 'var(--yuzi-ln-text-muted)';
+                                bot.append(pill);
+                            }
                             main.append(top, bot); row.append(renderAvatar(conv), main);
                             return row;
                         },
                         onRowClick: (conv) => void ctx.openChat(conv.conversationId),
                     });
                 };
-                paintFolders(); body.append(renderSearchBox('搜索', paintRows), folderBar, listEl); paintRows();
+                paintFolders();
+                body.append(renderSearchBox('搜索', paintRows), folderBar, listEl);
+                paintRows();
                 frag.append(header, body, tabBar(stateData.totalUnread));
                 return frag;
             }
@@ -469,24 +533,34 @@ export function createLineApp(opts = {}) {
                 header.append(textEl('h1', 'yuzi-ln-big-title', '钱包'), el('div'));
                 const body = ctx.createScrollBody('is-grouped'), allT = [], recs = [];
                 const pages = await Promise.all(stateData.conversations.map((c) => facade.query.messages?.({ conversationId: c.conversationId, limit: 60 }).then((r) => ({ conv: c, items: asArray(r?.page?.items) })).catch(() => ({ conv: c, items: [] }))));
-                pages.forEach(({ conv, items }) => items.forEach((m) => { if (m.type === 'transfer') { allT.push(m); recs.push({ conv, msg: m }); } }));
+                pages.forEach(({ conv, items }) => items.forEach((m) => { if (m.type === 'transfer') {
+                    allT.push(m);
+                    recs.push({ conv, msg: m });
+                } }));
                 const sum = summarizeTransfersByCurrency(allT.filter((m) => (m.senderType === 'self' && m.transfer?.status !== 'returned') || (m.senderType !== 'self' && m.transfer?.status === 'accepted')), '日元');
 
                 const card = el('section', 'yuzi-ln-wallet-card', { 'data-ln-wallet-card': '1' }), stats = el('div', 'yuzi-ln-wallet-stats');
                 stats.innerHTML = `<div><div style="font-size:12px;opacity:.88">已收款总额</div><div class="yuzi-ln-wallet-num">${sum.receivedText}</div></div><div><div style="font-size:12px;opacity:.88">累计转出</div><div class="yuzi-ln-wallet-num">${sum.sentText}</div></div>`;
                 card.append(textEl('div', 'yuzi-ln-wallet-brand', 'LINE Pay'), stats);
 
-                const quick = el('section', 'yuzi-ln-cell-group'), qGrid = el('div', 'yuzi-ln-services-grid'); quick.style.padding = '14px 16px';
+                const quick = el('section', 'yuzi-ln-cell-group'), qGrid = el('div', 'yuzi-ln-services-grid');
+                quick.style.padding = '14px 16px';
                 [['扫码付款', 'is-green', LN_ICONS.camera, null], ['好友转账', 'is-blue', LN_ICONS.transfer, () => ctx.switchTab('chats')], ['LINE Points', 'is-orange', LN_ICONS.spark, null], ['优惠券', 'is-purple', LN_ICONS.keep, null]].forEach(([label, cls, icon, fn]) => {
                     const inert = !fn, tile = btn('', `yuzi-ln-service-tile${inert ? ' is-inert-decor' : ''}`, inert ? { 'aria-disabled': 'true', tabindex: '-1' } : {});
-                    const ic = el('span', `yuzi-ln-service-icon ${cls}`); ic.append(icon()); tile.append(ic, textEl('span', '', label));
+                    const ic = el('span', `yuzi-ln-service-icon ${cls}`);
+                    ic.append(icon());
+                    tile.append(ic, textEl('span', '', label));
                     if (fn) tile.addEventListener('click', fn);
                     qGrid.append(tile);
                 });
                 quick.append(qGrid);
 
                 const ledger = el('section', 'yuzi-ln-cell-group');
-                if (!recs.length) { const e = textEl('div', 'yuzi-ln-empty', '暂无 LINE Pay 转账记录'); e.style.padding = '28px 16px'; ledger.append(e); }
+                if (!recs.length) {
+                    const e = textEl('div', 'yuzi-ln-empty', '暂无 LINE Pay 转账记录');
+                    e.style.padding = '28px 16px';
+                    ledger.append(e);
+                }
                 else recs.reverse().forEach(({ conv, msg }) => ledger.append(lnCell(`${conv.title} · ${asText(msg.transfer?.note) || '转账'}`, { value: `${msg.senderType === 'self' ? '-' : '+'}${formatPlatformMoney(msg.transfer?.amount, msg.transfer?.currency || '日元', '日元')}`, arrow: false, onClick: () => void ctx.openChat(conv.conversationId) })));
                 body.append(card, quick, ledger);
                 frag.append(header, body, tabBar(stateData.totalUnread));
@@ -511,7 +585,11 @@ export function createLineApp(opts = {}) {
                         let countEl = null;
                         left.append(backBtn, titleEl);
                         right.append(
-                            lnIconBtn(LN_ICONS.search(), '搜索聊天记录', () => { inChatSearchOpen = !inChatSearchOpen; if (!inChatSearchOpen) inChatSearchQuery = ''; void ctx.render(); }, { 'data-ln-inchat-search-btn': '1' }),
+                            lnIconBtn(LN_ICONS.search(), '搜索聊天记录', () => {
+                                inChatSearchOpen = !inChatSearchOpen;
+                                if (!inChatSearchOpen) inChatSearchQuery = '';
+                                void ctx.render();
+                            }, { 'data-ln-inchat-search-btn': '1' }),
                             lnIconBtn(LN_ICONS.phone(), '通话', () => ctx.openCallChoiceSheet(api.view.conv, api.view.stateData, { voiceLabel: '免费语音通话' }), { 'data-ln-call-btn': '1' }),
                             lnIconBtn(LN_ICONS.menu(), '聊天菜单', () => ctx.pushPage({ type: 'chat-menu', conversationId: api.cid }), { 'data-ln-chat-menu': api.cid }),
                         );
@@ -522,7 +600,10 @@ export function createLineApp(opts = {}) {
                                 const { conv, isGroup, isTyping, stateData: sd } = api.view;
                                 const otherUnread = sd.conversations.filter((c) => c.conversationId !== api.cid).reduce((s, c) => s + effectiveUnread(c), 0);
                                 if (otherUnread > 0) {
-                                    if (!countEl) { countEl = el('span', 'yuzi-ln-back-count'); backBtn.append(countEl); }
+                                    if (!countEl) {
+                                        countEl = el('span', 'yuzi-ln-back-count');
+                                        backBtn.append(countEl);
+                                    }
                                     countEl.textContent = otherUnread > 99 ? '99+' : String(otherUnread);
                                 } else { countEl?.remove(); countEl = null; }
                                 titleEl.textContent = isTyping ? '对方正在输入…' : isGroup ? `${conv.title} (${asArray(conv.group?.members).length + 1})` : (conv.remark || conv.formalName || conv.title);
@@ -536,12 +617,22 @@ export function createLineApp(opts = {}) {
                             sync: () => {
                                 if (inChatSearchOpen) {
                                     if (!barEl) {
-                                        barEl = el('div', 'yuzi-ln-inchat-search'); const sBox = el('div', 'yuzi-ln-search-box');
+                                        barEl = el('div', 'yuzi-ln-inchat-search');
+                                        const sBox = el('div', 'yuzi-ln-search-box');
                                         inpEl = el('input', 'yuzi-ln-search-input', { type: 'search', placeholder: '搜索本聊天室消息', value: inChatSearchQuery, 'data-ln-inchat-search-input': '1' });
-                                        inpEl.addEventListener('input', () => { inChatSearchQuery = inpEl.value; void ctx.render(); });
+                                        inpEl.addEventListener('input', () => {
+                                            inChatSearchQuery = inpEl.value;
+                                            void ctx.render();
+                                        });
                                         sBox.append(LN_ICONS.search(), inpEl);
-                                        const done = btn('关闭', 'yuzi-ln-search-clear'); done.addEventListener('click', () => { inChatSearchOpen = false; inChatSearchQuery = ''; void ctx.render(); });
-                                        barEl.append(sBox, done); api.room.insertBefore(barEl, api.stream);
+                                        const done = btn('关闭', 'yuzi-ln-search-clear');
+                                        done.addEventListener('click', () => {
+                                            inChatSearchOpen = false;
+                                            inChatSearchQuery = '';
+                                            void ctx.render();
+                                        });
+                                        barEl.append(sBox, done);
+                                        api.room.insertBefore(barEl, api.stream);
                                     } else if (inpEl && inpEl.value !== inChatSearchQuery) inpEl.value = inChatSearchQuery;
                                 } else if (barEl) { barEl.remove(); barEl = inpEl = null; }
                             },
@@ -552,13 +643,25 @@ export function createLineApp(opts = {}) {
                         const { conv, isGroup, convPresence, stateData: sd, selfName, resolvePersonName } = api.view;
                         const selectedSet = selectedMessages.get(api.cid) || new Set();
                         const groupMembers = isGroup ? Math.max(1, asArray(conv.group?.members).length) : 1;
+                        const latestNpcSeq = isGroup ? Number.NEGATIVE_INFINITY : getLatestNonSelfMessageSequence(visibleMsgs);
                         let prevDay = '', prevMsg = null;
 
                         visibleMsgs.forEach((msg) => {
                             const day = storyDayKey(msg.storyTime), dateBreak = Boolean(day && day !== prevDay);
-                            if (dateBreak) { api.stream.append(textEl('div', 'yuzi-ln-date-pill', formatDateBadge(msg.storyTime, sd.context.storyTime))); prevDay = day; }
-                            if (msg.senderType === 'system' || msg.type === 'system') { api.stream.append(textEl('div', 'yuzi-ln-system-tip', stripCallIdSuffix(asText(msg.content)))); prevMsg = null; return; }
-                            if (msg.type === 'recalled') { api.stream.append(textEl('div', 'yuzi-ln-system-tip', msg.senderType === 'self' ? '你撤回了一条消息' : `${asText(msg.senderName) || '对方'}撤回了一条消息`)); prevMsg = null; return; }
+                            if (dateBreak) {
+                                api.stream.append(textEl('div', 'yuzi-ln-date-pill', formatDateBadge(msg.storyTime, sd.context.storyTime)));
+                                prevDay = day;
+                            }
+                            if (msg.senderType === 'system' || msg.type === 'system') {
+                                api.stream.append(textEl('div', 'yuzi-ln-system-tip', stripCallIdSuffix(asText(msg.content))));
+                                prevMsg = null;
+                                return;
+                            }
+                            if (msg.type === 'recalled') {
+                                api.stream.append(textEl('div', 'yuzi-ln-system-tip', msg.senderType === 'self' ? '你撤回了一条消息' : `${asText(msg.senderName) || '对方'}撤回了一条消息`));
+                                prevMsg = null;
+                                return;
+                            }
 
                             const isSelf = msg.senderType === 'self';
                             const isBurstCont = Boolean(!dateBreak && prevMsg && !shouldShowStoryTimeDivider(prevMsg, msg, 180001) && prevMsg.senderType === msg.senderType && prevMsg.senderId === msg.senderId && prevMsg.type !== 'system' && prevMsg.type !== 'recalled');
@@ -567,7 +670,11 @@ export function createLineApp(opts = {}) {
                             if (viewSelectMode) {
                                 const checked = selectedSet.has(msg.messageId), chk = btn('', `yuzi-ln-msg-check${checked ? ' is-checked' : ''}`);
                                 if (checked) chk.append(LN_ICONS.check());
-                                chk.addEventListener('click', () => { checked ? selectedSet.delete(msg.messageId) : selectedSet.add(msg.messageId); selectedMessages.set(api.cid, selectedSet); void ctx.render(); });
+                                chk.addEventListener('click', () => {
+                                    checked ? selectedSet.delete(msg.messageId) : selectedSet.add(msg.messageId);
+                                    selectedMessages.set(api.cid, selectedSet);
+                                    void ctx.render();
+                                });
                                 row.append(chk);
                             }
 
@@ -575,7 +682,8 @@ export function createLineApp(opts = {}) {
                             if (!isSelf && senderPerson) {
                                 if (isBurstCont) row.append(el('div', 'yuzi-ln-avatar-spacer'));
                                 else {
-                                    const av = renderAvatar(senderPerson, 'is-chat'); av.style.cursor = 'pointer';
+                                    const av = renderAvatar(senderPerson, 'is-chat');
+                                    av.style.cursor = 'pointer';
                                     av.addEventListener('click', () => { if (!isGroup) openCoverProfile({ isSelf: false, conv, stateData: sd }); });
                                     row.append(av);
                                 }
@@ -586,17 +694,24 @@ export function createLineApp(opts = {}) {
 
                             const bindMenu = (target) => api.bindLongPress(target, () => openAnchoredMessageMenu(ctx, {
                                 conversation: conv, message: msg, anchorEl: target, visibleMessages: visibleMsgs, selfName, resolvePersonName,
-                                onQuote: () => { quoteDrafts.set(api.cid, msg); return ctx.render(); },
+                                onQuote: () => {
+                                    quoteDrafts.set(api.cid, msg);
+                                    return ctx.render();
+                                },
                                 isBookmarked: isMessageBookmarked(ctx.getScopeId(), msg.messageId, LINE_PLATFORM_ID),
                                 onBookmarkToggle: () => {
                                     const res = toggleMessageBookmark(ctx.getScopeId(), {
                                         platform: LINE_PLATFORM_ID, conversationId: api.cid, conversationTitle: conv.remark || conv.formalName || conv.title,
                                         messageId: msg.messageId, senderName: isSelf ? '我' : (msg.senderName || conv.title), content: cleanMessagePreview(msg), storyTime: msg.storyTime,
                                     });
-                                    showToast(res.saved ? '已存入 Keep 笔记' : '已移出 Keep 笔记'); return ctx.render();
+                                    showToast(res.saved ? '已存入 Keep 笔记' : '已移出 Keep 笔记');
+                                    return ctx.render();
                                 },
                                 reactions: LINE_REACTIONS, activeReactions: getMessageReactions(ctx.getScopeId(), msg.messageId),
-                                onToggleReaction: (em) => { toggleMessageReaction(ctx.getScopeId(), msg.messageId, em); void ctx.render(); },
+                                onToggleReaction: (em) => {
+                                    toggleMessageReaction(ctx.getScopeId(), msg.messageId, em);
+                                    void ctx.render();
+                                },
                                 icons: { quote: LN_ICONS.reply, copy: LN_ICONS.copy, bookmark: LN_ICONS.keep, edit: LN_ICONS.edit, recall: LN_ICONS.undo, showStory: LN_ICONS.spark, multiStory: LN_ICONS.select, delete: LN_ICONS.trash },
                                 labels: { quote: '回复', bookmark: '存入 Keep', unbookmark: '移出 Keep', recall: '收回', recalledToast: '已收回消息', multiStory: '多选给正文' },
                                 confirmDelete: false,
@@ -609,7 +724,8 @@ export function createLineApp(opts = {}) {
                             if (msg.type === 'transfer') {
                                 const tr = asObject(msg.transfer), settled = tr.status && tr.status !== 'pending';
                                 const card = btn('', `yuzi-ln-pay-bubble${settled ? ' is-settled' : ''}`, { 'data-ln-transfer': msg.messageId });
-                                const hd = el('div', 'yuzi-ln-pay-bubble-head'); hd.innerHTML = `<span>LINE Pay</span><span>${tr.status === 'accepted' ? '已收款' : tr.status === 'returned' ? '已退还' : '转账'}</span>`;
+                                const hd = el('div', 'yuzi-ln-pay-bubble-head');
+                                hd.innerHTML = `<span>LINE Pay</span><span>${tr.status === 'accepted' ? '已收款' : tr.status === 'returned' ? '已退还' : '转账'}</span>`;
                                 const bd = el('div', 'yuzi-ln-pay-bubble-body');
                                 bd.append(textEl('div', 'yuzi-ln-pay-bubble-amount', formatPlatformMoney(tr.amount, tr.currency || '日元', '日元')), textEl('div', 'yuzi-ln-pay-bubble-note', asText(tr.note) || 'LINE Pay 转账'));
                                 card.append(hd, bd, textEl('div', 'yuzi-ln-pay-bubble-foot', settled ? '查看详情' : (isSelf ? '等待对方确认' : '点击确认收款')));
@@ -629,15 +745,25 @@ export function createLineApp(opts = {}) {
                                 bindMenu(card); node = card;
                             } else if (msg.type === 'voice') {
                                 const playing = voiceController.isPlaying(msg.messageId), loading = voiceController.isLoading(msg.messageId);
-                                const vw = el('div'); vw.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
+                                const vw = el('div');
+                                vw.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
                                 const vb = btn('', `yuzi-ln-bubble yuzi-ln-voice-bubble${playing ? ' is-playing' : ''}${loading ? ' is-voice-loading' : ''}`, { 'data-ln-voice': msg.messageId });
-                                const pc = el('span', 'yuzi-ln-voice-play'); pc.append(LN_ICONS.play());
-                                const bars = el('span', 'yuzi-ln-voice-bars'); bars.innerHTML = '<span></span><span></span><span></span><span></span><span></span>';
-                                const dur = textEl('span', '', loading ? '合成中…' : voiceDurationLabel(msg)); dur.style.fontSize = '12.5px';
+                                const pc = el('span', 'yuzi-ln-voice-play');
+                                pc.append(LN_ICONS.play());
+                                const bars = el('span', 'yuzi-ln-voice-bars');
+                                bars.innerHTML = '<span></span><span></span><span></span><span></span><span></span>';
+                                const dur = textEl('span', '', loading ? '合成中…' : voiceDurationLabel(msg));
+                                dur.style.fontSize = '12.5px';
                                 vb.append(pc, bars, dur);
-                                vb.addEventListener('click', () => void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => { expandedTranscripts.add(msg.messageId); void ctx.render(); } }));
+                                vb.addEventListener('click', () => void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => {
+                                    expandedTranscripts.add(msg.messageId);
+                                    void ctx.render();
+                                } }));
                                 bindMenu(vb);
-                                vw.append(vb, buildVoiceTranscriptBtn(expandedTranscripts.has(msg.messageId), () => { expandedTranscripts.has(msg.messageId) ? expandedTranscripts.delete(msg.messageId) : expandedTranscripts.add(msg.messageId); void ctx.render(); }));
+                                vw.append(vb, buildVoiceTranscriptBtn(expandedTranscripts.has(msg.messageId), () => {
+                                    expandedTranscripts.has(msg.messageId) ? expandedTranscripts.delete(msg.messageId) : expandedTranscripts.add(msg.messageId);
+                                    void ctx.render();
+                                }));
                                 node = vw;
                             } else if (msg.type === 'image' || msg.type === 'video') {
                                 const isVid = msg.type === 'video';
@@ -656,20 +782,24 @@ export function createLineApp(opts = {}) {
                                 node = buildLocationCardNode(raw.slice(5), { icon: LN_ICONS.location, cardClass: 'yuzi-ln-location-card', infoClass: 'yuzi-ln-location-info', nameClass: 'yuzi-ln-location-name', subClass: 'yuzi-ln-location-sub', mapClass: 'yuzi-ln-location-map', subText: '位置信息', mapFirst: true });
                                 bindMenu(node);
                             } else if (callInfo) {
-                                node = buildCallBubbleNode(ctx, callInfo, 'data-ln-call-bubble'); bindMenu(node);
+                                node = buildCallBubbleNode(ctx, callInfo, 'data-ln-call-bubble');
+                                bindMenu(node);
                             } else {
                                 const b = el('div', 'yuzi-ln-bubble');
                                 if (msg.quote?.content) {
                                     const qb = el('div', 'yuzi-ln-inline-quote'), qc = el('div', 'yuzi-ln-inline-quote-copy');
                                     qc.append(textEl('span', 'yuzi-ln-inline-quote-who', asText(msg.quote.senderName) || '回复'), textEl('span', 'yuzi-ln-inline-quote-text', stripCallIdSuffix(asText(msg.quote.content))));
-                                    qb.append(renderAvatar({ formalName: msg.quote.senderName || '对方' }, 'is-quote'), qc); b.append(qb);
+                                    qb.append(renderAvatar({ formalName: msg.quote.senderName || '对方' }, 'is-quote'), qc);
+                                    b.append(qb);
                                 }
-                                b.append(textEl('div', '', stripCallIdSuffix(raw))); bindMenu(b); node = b;
+                                b.append(textEl('div', '', stripCallIdSuffix(raw)));
+                                bindMenu(b);
+                                node = b;
                             }
 
                             const meta = el('div', 'yuzi-ln-msg-meta');
                             if (isSelf) {
-                                const rec = isGroup ? { showReadLabel: true, label: `已读 ${groupMembers}` } : getSelfMessageReceiptState(LINE_PLATFORM_ID, msg, convPresence, visibleMsgs);
+                                const rec = isGroup ? { showReadLabel: true, label: `已读 ${groupMembers}` } : getSelfMessageReceiptState(LINE_PLATFORM_ID, msg, convPresence, latestNpcSeq);
                                 if (rec.showReadLabel) meta.append(textEl('span', 'yuzi-ln-read-receipt', rec.label || '已读'));
                             }
                             meta.append(textEl('span', '', formatClock(msg.storyTime)));
@@ -678,7 +808,14 @@ export function createLineApp(opts = {}) {
                             const reacts = getMessageReactions(ctx.getScopeId(), msg.messageId);
                             if (reacts.length) {
                                 const rb = el('div', 'yuzi-ln-reactions');
-                                reacts.forEach((em) => { const ch = btn(`${em} 1`, 'yuzi-ln-reaction-chip is-mine'); ch.addEventListener('click', () => { toggleMessageReaction(ctx.getScopeId(), msg.messageId, em); void ctx.render(); }); rb.append(ch); });
+                                reacts.forEach((em) => {
+                                    const ch = btn(`${em} 1`, 'yuzi-ln-reaction-chip is-mine');
+                                    ch.addEventListener('click', () => {
+                                        toggleMessageReaction(ctx.getScopeId(), msg.messageId, em);
+                                        void ctx.render();
+                                    });
+                                    rb.append(ch);
+                                });
                                 stack.append(rb);
                             }
                             row.append(stack); api.stream.append(row); prevMsg = msg;
@@ -715,7 +852,11 @@ export function createLineApp(opts = {}) {
                             const raw = inputNode.value;
                             clearInput();
                             void api.submitText(raw, { drafts, quoteMap: quoteDrafts }).catch((err) => {
-                                drafts.set(api.cid, raw); inputNode.value = raw; ctx.composerAutoHeight.schedule(inputNode); syncChrome(); ctx.reportError(err);
+                                drafts.set(api.cid, raw);
+                                inputNode.value = raw;
+                                ctx.composerAutoHeight.schedule(inputNode);
+                                syncChrome();
+                                ctx.reportError(err);
                             });
                         };
 
@@ -726,10 +867,18 @@ export function createLineApp(opts = {}) {
                             if (tKey !== lastToolsKey) {
                                 lastToolsKey = tKey; toolsSlot.replaceChildren();
                                 if (tKey === 'collapsed') {
-                                    toolsSlot.append(lnIconBtn(LN_ICONS.chevronRight(), '展开工具栏', () => { toolsExpandedWhileTyping = true; syncChrome(); }, { 'data-ln-expand-tools': '1' }, 'yuzi-ln-tool-btn'));
+                                    toolsSlot.append(lnIconBtn(LN_ICONS.chevronRight(), '展开工具栏', () => {
+                                        toolsExpandedWhileTyping = true;
+                                        syncChrome();
+                                    }, { 'data-ln-expand-tools': '1' }, 'yuzi-ln-tool-btn'));
                                 } else {
                                     toolsSlot.append(
-                                        lnIconBtn(LN_ICONS.plus(), '更多功能', () => { const next = activeDrawer === 'plus' ? '' : 'plus'; if (next && !activeDrawer) animateDrawerNext = true; activeDrawer = next; void ctx.render(); }, { 'data-ln-drawer-toggle': '1' }, 'yuzi-ln-tool-btn'),
+                                        lnIconBtn(LN_ICONS.plus(), '更多功能', () => {
+                                            const next = activeDrawer === 'plus' ? '' : 'plus';
+                                            if (next && !activeDrawer) animateDrawerNext = true;
+                                            activeDrawer = next;
+                                            void ctx.render();
+                                        }, { 'data-ln-drawer-toggle': '1' }, 'yuzi-ln-tool-btn'),
                                         lnIconBtn(LN_ICONS.camera(), '相机', () => openSendMedia(api.view.conv, 'video'), {}, 'yuzi-ln-tool-btn'),
                                         lnIconBtn(LN_ICONS.gallery(), '相册', () => openSendMedia(api.view.conv, 'image'), {}, 'yuzi-ln-tool-btn'),
                                     );
@@ -749,15 +898,26 @@ export function createLineApp(opts = {}) {
                         };
 
                         if (!viewSelectMode) {
-                            composerRow = el('div', 'yuzi-ln-composer-row'); toolsSlot = el('div', 'yuzi-ln-composer-tools');
+                            composerRow = el('div', 'yuzi-ln-composer-row');
+                            toolsSlot = el('div', 'yuzi-ln-composer-tools');
                             const pill = el('div', 'yuzi-ln-input-pill');
                             inputNode = api.wireTextarea(el('textarea', 'yuzi-ln-input', { rows: '1', 'aria-label': 'LINE 消息输入框', 'data-ln-input': '1' }), {
                                 drafts, onSubmit: submitInput,
-                                onInputExtra: () => { if (!asText(inputNode.value)) toolsExpandedWhileTyping = false; syncChrome(); },
+                                onInputExtra: () => {
+                                    if (!asText(inputNode.value)) toolsExpandedWhileTyping = false;
+                                    syncChrome();
+                                },
                             });
-                            pill.append(inputNode, lnIconBtn(LN_ICONS.smiley(), '表情包', () => { const n = activeDrawer === 'sticker' ? '' : 'sticker'; if (n && !activeDrawer) animateDrawerNext = true; activeDrawer = n; void ctx.render(); }, { 'data-ln-emoji-toggle': '1' }, 'yuzi-ln-inline-emoji'));
-                            rightSlot = el('div'); rightSlot.style.cssText = 'display:inline-flex;align-items:center;gap:4px;flex-shrink:0;';
-                            composerRow.append(toolsSlot, pill, rightSlot); composerWrap.append(composerRow);
+                            pill.append(inputNode, lnIconBtn(LN_ICONS.smiley(), '表情包', () => {
+                                const n = activeDrawer === 'sticker' ? '' : 'sticker';
+                                if (n && !activeDrawer) animateDrawerNext = true;
+                                activeDrawer = n;
+                                void ctx.render();
+                            }, { 'data-ln-emoji-toggle': '1' }, 'yuzi-ln-inline-emoji'));
+                            rightSlot = el('div');
+                            rightSlot.style.cssText = 'display:inline-flex;align-items:center;gap:4px;flex-shrink:0;';
+                            composerRow.append(toolsSlot, pill, rightSlot);
+                            composerWrap.append(composerRow);
                         }
 
                         return {
@@ -771,7 +931,10 @@ export function createLineApp(opts = {}) {
                                     };
                                     const sb = el('div', 'yuzi-ln-select-bar');
                                     const cB = btn('取消', 'yuzi-ln-search-clear');
-                                    cB.addEventListener('click', () => { exitSel(); void ctx.render(); });
+                                    cB.addEventListener('click', () => {
+                                        exitSel();
+                                        void ctx.render();
+                                    });
                                     const r5 = btn('近5条', 'yuzi-ln-search-clear', { 'data-ln-sel-recent5': '1' });
                                     r5.addEventListener('click', () => {
                                         set.clear();
@@ -800,7 +963,10 @@ export function createLineApp(opts = {}) {
                                     dl.addEventListener('click', async () => {
                                         if (!set.size) return;
                                         const r = await session.deleteMessages(api.cid, [...set]);
-                                        if (!r?.ok) { showToast(r?.error?.message || '删除失败'); return; }
+                                        if (!r?.ok) {
+                                            showToast(r?.error?.message || '删除失败');
+                                            return;
+                                        }
                                         exitSel();
                                         await ctx.reloadChat(api.cid, { retain: true });
                                     });
@@ -814,22 +980,32 @@ export function createLineApp(opts = {}) {
                                 if (qk !== curQuoteKey) {
                                     curQuoteKey = qk; quoteEl?.remove(); quoteEl = null;
                                     if (q) {
-                                        quoteEl = el('div', 'yuzi-ln-quote-preview'); const qc = el('div', 'yuzi-ln-quote-preview-copy');
+                                        quoteEl = el('div', 'yuzi-ln-quote-preview');
+                                        const qc = el('div', 'yuzi-ln-quote-preview-copy');
                                         qc.append(textEl('div', 'yuzi-ln-quote-preview-who', `回复 ${q.senderName || api.view.conv.title}`), textEl('div', 'yuzi-ln-quote-preview-txt', cleanMessagePreview(q)));
-                                        quoteEl.append(qc, lnIconBtn(LN_ICONS.close(), '', () => { quoteDrafts.delete(api.cid); void ctx.render(); }));
+                                        quoteEl.append(qc, lnIconBtn(LN_ICONS.close(), '', () => {
+                                            quoteDrafts.delete(api.cid);
+                                            void ctx.render();
+                                        }));
                                         composerWrap.insertBefore(quoteEl, composerRow);
                                     }
                                 }
                                 inputNode.disabled = !api.view.canSend;
                                 inputNode.setAttribute('placeholder', api.view.canSend ? (api.view.batchMode ? 'Aa（批量模式：回车暂存）' : 'Aa') : '当前会话只读');
                                 const nextDraft = drafts.get(api.cid) || '';
-                                if (inputNode.value !== nextDraft) { inputNode.value = nextDraft; ctx.composerAutoHeight.schedule(inputNode); }
+                                if (inputNode.value !== nextDraft) {
+                                    inputNode.value = nextDraft;
+                                    ctx.composerAutoHeight.schedule(inputNode);
+                                }
                                 syncChrome();
 
                                 const stkDirty = activeDrawer === 'sticker' && (viewDrawer !== 'sticker' || viewStkVer !== stickerVersion);
                                 if (activeDrawer !== viewDrawer || stkDirty) {
-                                    drawerEl?.remove(); drawerEl = null; viewDrawer = activeDrawer;
-                                    const dCls = `yuzi-ln-drawer${animateDrawerNext ? ' is-animating' : ''}`; animateDrawerNext = false;
+                                    drawerEl?.remove();
+                                    drawerEl = null;
+                                    viewDrawer = activeDrawer;
+                                    const dCls = `yuzi-ln-drawer${animateDrawerNext ? ' is-animating' : ''}`;
+                                    animateDrawerNext = false;
                                     if (activeDrawer === 'plus') {
                                         const d = el('div', dCls, { 'data-ln-plus-drawer': '1' });
                                         d.append(buildAttachTileGrid({
@@ -837,12 +1013,21 @@ export function createLineApp(opts = {}) {
                                             tiles: [
                                                 { label: '照片', icon: LN_ICONS.gallery, onClick: () => openSendMedia(api.view.conv, 'image') },
                                                 { label: '相机', icon: LN_ICONS.camera, onClick: () => openSendMedia(api.view.conv, 'video') },
-                                                { label: '通话', icon: LN_ICONS.phone, onClick: () => { activeDrawer = ''; if (!ctx.openCallChoiceSheet(api.view.conv, api.view.stateData, { voiceLabel: '免费语音通话' })) void ctx.render(); } },
+                                                { label: '通话', icon: LN_ICONS.phone, onClick: () => {
+                                                    activeDrawer = '';
+                                                    if (!ctx.openCallChoiceSheet(api.view.conv, api.view.stateData, { voiceLabel: '免费语音通话' })) void ctx.render();
+                                                } },
                                                 { label: '位置', icon: LN_ICONS.location, onClick: () => openSendLocation(api.view.conv) },
                                                 { label: '转账', icon: LN_ICONS.transfer, onClick: () => openTransfer(api.view.conv) },
                                                 { label: '语音消息', icon: LN_ICONS.mic, onClick: () => openSendVoice(api.view.conv) },
-                                                { label: 'Keep', icon: LN_ICONS.keep, onClick: () => { activeDrawer = ''; ctx.pushPage({ type: 'keep' }); } },
-                                                { label: '请求回复', icon: LN_ICONS.refresh, onClick: async () => { activeDrawer = ''; await api.triggerRetry(); } },
+                                                { label: 'Keep', icon: LN_ICONS.keep, onClick: () => {
+                                                    activeDrawer = '';
+                                                    ctx.pushPage({ type: 'keep' });
+                                                } },
+                                                { label: '请求回复', icon: LN_ICONS.refresh, onClick: async () => {
+                                                    activeDrawer = '';
+                                                    await api.triggerRetry();
+                                                } },
                                             ],
                                         }));
                                         drawerEl = d; composerWrap.append(d);
@@ -853,8 +1038,17 @@ export function createLineApp(opts = {}) {
                                             gridClass: 'yuzi-ln-sticker-grid', cellClass: 'yuzi-ln-sticker-pick', sendAttr: 'data-ln-send-custom-sticker',
                                             manageBtnClass: 'yuzi-ln-search-clear', manageBtnStyle: 'color:var(--yuzi-ln-green);font-weight:600;', manageBtnAttr: 'data-ln-open-custom-stickers',
                                             addTileAttr: 'data-ln-sticker-manage-tile', addTileIcon: LN_ICONS.plus,
-                                            onOpenManage: () => ctx.openStickerSheet(api.view.conv, { onSent: async () => { activeDrawer = ''; await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true }); }, onChanged: () => { stickerVersion += 1; void ctx.render(); } }),
-                                            onSent: async () => { activeDrawer = ''; await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true }); },
+                                            onOpenManage: () => ctx.openStickerSheet(api.view.conv, { onSent: async () => {
+                                                activeDrawer = '';
+                                                await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true });
+                                            }, onChanged: () => {
+                                                stickerVersion += 1;
+                                                void ctx.render();
+                                            } }),
+                                            onSent: async () => {
+                                                activeDrawer = '';
+                                                await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true });
+                                            },
                                         });
                                         composerWrap.append(drawerEl);
                                     }
@@ -872,21 +1066,31 @@ export function createLineApp(opts = {}) {
                 const isGroup = conv.kind === 'group';
                 let person = null;
                 if (!isGroup && conv.personId && typeof facade.query.person === 'function') {
-                    try { const r = await facade.query.person({ personId: conv.personId }); if (r?.ok) person = r.person; } catch {}
+                    try {
+                        const r = await facade.query.person({ personId: conv.personId });
+                        if (r?.ok) person = r.person;
+                    } catch {}
                 }
                 if (!ctx.isActive(token)) return document.createDocumentFragment();
 
-                const frag = document.createDocumentFragment(); frag.append(renderSubHeader(isGroup ? '群聊菜单' : '聊天室菜单'));
+                const frag = document.createDocumentFragment();
+                frag.append(renderSubHeader(isGroup ? '群聊菜单' : '聊天室菜单'));
                 const body = ctx.createScrollBody('is-grouped'), qRow = el('section', 'yuzi-ln-menu-quick-row');
                 const { muted, pinned } = getConvPrefs(ctx.getScopeId(), conv.conversationId);
                 [
                     [muted ? '已静音' : '消息免打扰', muted, muted ? LN_ICONS.bellOff : LN_ICONS.bell, () => ctx.toggleMutePref(conv.conversationId, !muted)],
                     [pinned ? '已置顶' : '置顶聊天', pinned, LN_ICONS.pin, () => ctx.togglePinPref(conv.conversationId, !pinned)],
                     isGroup ? ['群聊管理', false, LN_ICONS.users, () => ctx.openGroupManage(conv, stateData)] : ['免费通话', false, LN_ICONS.phone, () => ctx.openCallChoiceSheet(conv, stateData, { voiceLabel: '免费语音通话' })],
-                    ['搜索消息', false, LN_ICONS.search, () => { inChatSearchOpen = true; ctx.popPage(); }],
+                    ['搜索消息', false, LN_ICONS.search, () => {
+                        inChatSearchOpen = true;
+                        ctx.popPage();
+                    }],
                 ].forEach(([label, act, icon, fn]) => {
                     const b = btn('', 'yuzi-ln-menu-quick-btn'), ic = el('span', `yuzi-ln-menu-quick-icon${act ? ' is-active' : ''}`);
-                    ic.append(icon()); b.append(ic, textEl('span', '', label)); b.addEventListener('click', fn); qRow.append(b);
+                    ic.append(icon());
+                    b.append(ic, textEl('span', '', label));
+                    b.addEventListener('click', fn);
+                    qRow.append(b);
                 });
 
                 const g1 = el('section', 'yuzi-ln-cell-group');
@@ -912,7 +1116,10 @@ export function createLineApp(opts = {}) {
                     lnCell('所属通讯软件', { value: 'LINE（可迁移）', onClick: () => ctx.openMigrate(conv) }),
                 );
                 const g2 = el('section', 'yuzi-ln-cell-group');
-                g2.append(lnCell(isGroup ? '清空群聊记录' : '删除聊天室', { arrow: false, danger: true, attrs: { 'data-ln-delete-conv': conv.conversationId }, onClick: () => ctx.confirmDeleteConv(conv, { resetStack: true, onDeleted: (id) => { drafts.delete(id); quoteDrafts.delete(id); } }) }));
+                g2.append(lnCell(isGroup ? '清空群聊记录' : '删除聊天室', { arrow: false, danger: true, attrs: { 'data-ln-delete-conv': conv.conversationId }, onClick: () => ctx.confirmDeleteConv(conv, { resetStack: true, onDeleted: (id) => {
+                    drafts.delete(id);
+                    quoteDrafts.delete(id);
+                } }) }));
                 body.append(qRow, g1, g2); frag.append(body);
                 return frag;
             }
@@ -923,7 +1130,8 @@ export function createLineApp(opts = {}) {
                     if (page.type === 'chat') return renderChatPage(tok, page, sd);
                     if (page.type === 'chat-menu') return renderChatMenuPage(tok, page, sd);
                     if (page.type === 'me-edit') {
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('个人资料'));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('个人资料'));
                         const body = ctx.createScrollBody('is-grouped'), { selfName, entity: selfEntity } = buildSelfEntity(sd), g = el('section', 'yuzi-ln-cell-group');
                         g.append(
                             lnCell('头像', { trailing: renderAvatar(selfEntity, 'is-friend'), attrs: { 'data-ln-edit-self-avatar': '1' }, onClick: () => ctx.openProfileMediaSheet({ title: '更换我的 LINE 头像', owner: 'current', fieldName: 'avatarAssetId', mediaKind: 'avatar', library: 'avatar', currentAssetId: resolvePlatformAvatarAssetId(sd.selfProfile, LINE_PLATFORM_ID), currentUrl: sd.context.user?.avatar, hasOverride: hasPlatformAvatarOverride(sd.selfProfile, LINE_PLATFORM_ID) }) }),
@@ -934,14 +1142,18 @@ export function createLineApp(opts = {}) {
                         body.append(g); frag.append(body); return frag;
                     }
                     if (page.type === 'settings') {
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('设置'));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('设置'));
                         const body = ctx.createScrollBody('is-grouped'), g = el('section', 'yuzi-ln-cell-group');
                         g.append(
                             lnCell('前往 QQ、微信设置', { attrs: { 'data-ln-open-comm-settings': '1' }, onClick: () => openSettingsEntry('comm') }),
                             lnCell('LINE 主题配色', { value: currentThemeLabel(ctx.getScopeId()), attrs: { 'data-ln-settings-theme': '1' }, onClick: () => ctx.pushPage({ type: 'themes' }) }),
                         );
                         const tip = textEl('div', 'yuzi-ln-empty', 'AI 接口、主动消息、拟真节奏、世界书注入与图片表情库已统一收拢至手机「设置 → QQ、微信设置」，五端共用、改一处即同步。');
-                        tip.style.padding = '18px 16px'; body.append(g, tip); frag.append(body); return frag;
+                        tip.style.padding = '18px 16px';
+                        body.append(g, tip);
+                        frag.append(body);
+                        return frag;
                     }
                     if (page.type === 'keep') {
                         const addB = btn('记一条', 'yuzi-ln-search-clear', { 'data-ln-keep-add': '1' });
@@ -968,16 +1180,23 @@ export function createLineApp(opts = {}) {
                         });
                     }
                     if (page.type === 'themes') {
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('主题小铺'));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('主题小铺'));
                         const body = ctx.createScrollBody('is-grouped'), activeT = getLineThemeId(ctx.getScopeId()), g = el('section', 'yuzi-ln-cell-group');
                         LINE_THEME_PRESETS.forEach((pr) => {
-                            const sw = el('span'); sw.style.cssText = `display:inline-block;width:24px;height:24px;border-radius:8px;background:${pr.canvasBg};border:2px solid ${pr.accent};margin-right:10px;flex-shrink:0;`;
-                            g.append(lnCell(pr.label, { leading: sw, value: activeT === pr.id ? '使用中 ✓' : '套用', arrow: false, attrs: { 'data-ln-theme-pick': pr.id }, onClick: () => { setLineThemeId(ctx.getScopeId(), pr.id); showToast(`已切换 LINE 主题：${pr.label}`); void ctx.render(); } }));
+                            const sw = el('span');
+                            sw.style.cssText = `display:inline-block;width:24px;height:24px;border-radius:8px;background:${pr.canvasBg};border:2px solid ${pr.accent};margin-right:10px;flex-shrink:0;`;
+                            g.append(lnCell(pr.label, { leading: sw, value: activeT === pr.id ? '使用中 ✓' : '套用', arrow: false, attrs: { 'data-ln-theme-pick': pr.id }, onClick: () => {
+                                setLineThemeId(ctx.getScopeId(), pr.id);
+                                showToast(`已切换 LINE 主题：${pr.label}`);
+                                void ctx.render();
+                            } }));
                         });
                         body.append(g); frag.append(body); return frag;
                     }
                     if (page.type === 'notifications') {
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('通知'));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('通知'));
                         const body = ctx.createScrollBody('is-grouped'), events = [];
                         sd.conversations.forEach((c) => {
                             const u = effectiveUnread(c), pv = session.formatCleanPreview(c, ctx.getScopeId()), who = c.remark || c.formalName || c.title;
@@ -989,7 +1208,8 @@ export function createLineApp(opts = {}) {
                             const list = el('div', 'yuzi-ux-list-card');
                             events.forEach((ev) => {
                                 const card = el('div', 'yuzi-ux-bookmark-item', { 'data-ln-notif-item': ev.cid }), t1 = textEl('div', 'yuzi-ux-bookmark-text', ev.title);
-                                t1.style.fontWeight = '600'; card.append(t1, textEl('div', 'yuzi-ux-bookmark-meta', ev.sub));
+                                t1.style.fontWeight = '600';
+                                card.append(t1, textEl('div', 'yuzi-ux-bookmark-meta', ev.sub));
                                 card.addEventListener('click', () => void ctx.openChat(ev.cid, { resetStack: true }));
                                 list.append(card);
                             });
@@ -998,16 +1218,25 @@ export function createLineApp(opts = {}) {
                         frag.append(body); return frag;
                     }
                     if (page.type === 'stickers') {
-                        const mb = btn('上传/管理', 'yuzi-ln-search-clear', { 'data-ln-stickers-manage': '1' }); mb.style.color = 'var(--yuzi-ln-green)';
-                        mb.addEventListener('click', () => void openPlatformStickerSheet({ facade, container: ctx.getRoot(), onSendSticker: () => showToast('请在聊天室中发送该表情'), onChanged: () => { stickerVersion += 1; mediaCache.invalidateStickers(); void ctx.render(); }, onToast: showToast }));
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('贴图小铺', mb));
+                        const mb = btn('上传/管理', 'yuzi-ln-search-clear', { 'data-ln-stickers-manage': '1' });
+                        mb.style.color = 'var(--yuzi-ln-green)';
+                        mb.addEventListener('click', () => void openPlatformStickerSheet({ facade, container: ctx.getRoot(), onSendSticker: () => showToast('请在聊天室中发送该表情'), onChanged: () => {
+                            stickerVersion += 1;
+                            mediaCache.invalidateStickers();
+                            void ctx.render();
+                        }, onToast: showToast }));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('贴图小铺', mb));
                         const body = ctx.createScrollBody('is-grouped'), stickers = asArray((await facade.query.stickers?.())?.stickers);
                         if (!stickers.length) body.append(textEl('div', 'yuzi-ln-empty', '暂无自定义表情\n点击右上角「上传/管理」添加表情包，五端共用'));
                         else {
-                            const w = el('section', 'yuzi-ln-cell-group'), g = el('div', 'yuzi-ln-library-grid'); w.style.padding = '14px'; g.style.maxBlockSize = 'none';
+                            const w = el('section', 'yuzi-ln-cell-group'), g = el('div', 'yuzi-ln-library-grid');
+                            w.style.padding = '14px';
+                            g.style.maxBlockSize = 'none';
                             stickers.forEach((st) => {
                                 const lbl = asText(st.description) || '表情', cell = el('div', 'yuzi-ln-library-item is-square', { title: lbl });
-                                cell.append(textEl('span', 'yuzi-pf-sticker-label', lbl)); mediaCache.bindStickerImage(cell, { stickerId: st.stickerId, imgClass: 'yuzi-pf-sticker-img', alt: lbl });
+                                cell.append(textEl('span', 'yuzi-pf-sticker-label', lbl));
+                                mediaCache.bindStickerImage(cell, { stickerId: st.stickerId, imgClass: 'yuzi-pf-sticker-img', alt: lbl });
                                 g.append(cell);
                             });
                             w.append(g); body.append(w);

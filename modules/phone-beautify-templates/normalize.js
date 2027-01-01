@@ -5,6 +5,7 @@ import {
     PHONE_TEMPLATE_TYPE_GENERIC,
 } from './constants.js';
 import {
+    GENERIC_LAYOUT_ALLOWED_VALUES,
     DEFAULT_GENERIC_FIELD_BINDINGS,
     DEFAULT_GENERIC_LAYOUT_OPTIONS,
 } from './defaults.js';
@@ -23,23 +24,6 @@ import {
 } from './core.js';
 
 const LEGACY_SPECIAL_TEMPLATE_TYPE = 'special_app_template';
-
-const GENERIC_LAYOUT_ALLOWED_VALUES = Object.freeze({
-    pageMode: ['framed', 'plain'],
-    navMode: ['glass', 'solid', 'transparent'],
-    listContainerMode: ['card', 'plain', 'table'],
-    listItemMode: ['row', 'card', 'compact'],
-    listMetaMode: ['inline', 'stacked', 'hidden'],
-    detailContainerMode: ['card', 'plain', 'table'],
-    detailFieldLayout: ['stack', 'inline', 'grid-2', 'grid-3'],
-    detailGroupMode: ['section', 'flat'],
-    actionBarMode: ['inline', 'sticky', 'hidden'],
-    buttonShape: ['pill', 'rounded', 'square'],
-    buttonSize: ['xs', 'sm', 'md', 'lg'],
-    density: ['compact', 'normal', 'loose'],
-    shadowLevel: ['none', 'soft', 'mid', 'strong'],
-    radiusLevel: ['none', 'sm', 'md', 'lg', 'xl'],
-});
 
 const GENERIC_FIELD_BINDING_ALLOWED_KEYS = Object.freeze([
     'summaryTitle',
@@ -69,25 +53,13 @@ function normalizeGenericLayoutOptions(rawLayout) {
     const src = source && typeof source === 'object' && !Array.isArray(source)
         ? source
         : {};
-
-    return {
-        pageMode: normalizeEnumValue(src.pageMode, GENERIC_LAYOUT_ALLOWED_VALUES.pageMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.pageMode),
-        navMode: normalizeEnumValue(src.navMode, GENERIC_LAYOUT_ALLOWED_VALUES.navMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.navMode),
-        listContainerMode: normalizeEnumValue(src.listContainerMode, GENERIC_LAYOUT_ALLOWED_VALUES.listContainerMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.listContainerMode),
-        listItemMode: normalizeEnumValue(src.listItemMode, GENERIC_LAYOUT_ALLOWED_VALUES.listItemMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.listItemMode),
-        listMetaMode: normalizeEnumValue(src.listMetaMode, GENERIC_LAYOUT_ALLOWED_VALUES.listMetaMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.listMetaMode),
-        detailContainerMode: normalizeEnumValue(src.detailContainerMode, GENERIC_LAYOUT_ALLOWED_VALUES.detailContainerMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.detailContainerMode),
-        detailFieldLayout: normalizeEnumValue(src.detailFieldLayout, GENERIC_LAYOUT_ALLOWED_VALUES.detailFieldLayout, DEFAULT_GENERIC_LAYOUT_OPTIONS.detailFieldLayout),
-        detailGroupMode: normalizeEnumValue(src.detailGroupMode, GENERIC_LAYOUT_ALLOWED_VALUES.detailGroupMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.detailGroupMode),
-        actionBarMode: normalizeEnumValue(src.actionBarMode, GENERIC_LAYOUT_ALLOWED_VALUES.actionBarMode, DEFAULT_GENERIC_LAYOUT_OPTIONS.actionBarMode),
-        buttonShape: normalizeEnumValue(src.buttonShape, GENERIC_LAYOUT_ALLOWED_VALUES.buttonShape, DEFAULT_GENERIC_LAYOUT_OPTIONS.buttonShape),
-        buttonSize: normalizeEnumValue(src.buttonSize, GENERIC_LAYOUT_ALLOWED_VALUES.buttonSize, DEFAULT_GENERIC_LAYOUT_OPTIONS.buttonSize),
-        density: normalizeEnumValue(src.density, GENERIC_LAYOUT_ALLOWED_VALUES.density, DEFAULT_GENERIC_LAYOUT_OPTIONS.density),
-        shadowLevel: normalizeEnumValue(src.shadowLevel, GENERIC_LAYOUT_ALLOWED_VALUES.shadowLevel, DEFAULT_GENERIC_LAYOUT_OPTIONS.shadowLevel),
-        radiusLevel: normalizeEnumValue(src.radiusLevel, GENERIC_LAYOUT_ALLOWED_VALUES.radiusLevel, DEFAULT_GENERIC_LAYOUT_OPTIONS.radiusLevel),
-        showListDivider: normalizeBooleanLike(src.showListDivider, DEFAULT_GENERIC_LAYOUT_OPTIONS.showListDivider),
-        showDetailDivider: normalizeBooleanLike(src.showDetailDivider, DEFAULT_GENERIC_LAYOUT_OPTIONS.showDetailDivider),
-    };
+    const out = {};
+    for (const [key, allowed] of Object.entries(GENERIC_LAYOUT_ALLOWED_VALUES)) {
+        out[key] = normalizeEnumValue(src[key], allowed, DEFAULT_GENERIC_LAYOUT_OPTIONS[key]);
+    }
+    out.showListDivider = normalizeBooleanLike(src.showListDivider, DEFAULT_GENERIC_LAYOUT_OPTIONS.showListDivider);
+    out.showDetailDivider = normalizeBooleanLike(src.showDetailDivider, DEFAULT_GENERIC_LAYOUT_OPTIONS.showDetailDivider);
+    return out;
 }
 
 function toGenericStyleTokenKey(rawKey) {

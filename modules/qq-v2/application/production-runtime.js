@@ -3,19 +3,20 @@ import { createQQV2Facade } from './facade.js';
 import { normalizeMessagingPlatform, QQ_PLATFORM_ID, resolveMessagingPlatformLabel } from '../platforms.js';
 import {
     attachUxStateStore, deleteUxScopeState, getConvPrefs, getConversationPresence, getCurrentStoryFloor,
-    getGlobalUxSettings, getSocialPost, hydrateUxScope, listCallRecords, listConversationActivities,
-    listDeferredConversations, listSocialPosts, patchConversationActivity, patchConversationPresence,
-    summarizeCallRecordById, updateSocialPostImage,
+    getGlobalUxSettings, hydrateUxScope, listSocialPosts, patchConversationActivity,
+    summarizeCallRecordById,
 } from '../storage/ux-state-store.js';
 import { applyReplyPacingResult, buildRealisticPacingPromptRule, recordActiveOnlineTouch } from '../ui/pacing-engine.js';
 import { playPlatformNotificationChime } from '../ui/sound-effects.js';
-import { buildLiveStatusWorldbookContent } from '../worldbook/live-status-worldbook.js';
-import { buildCallRingMessages, buildCallTurnMessages, parseCallRingResponse, parseCallTurnResponse } from '../prompt/call-prompt.js';
-import { SOCIAL_FEED_SUPPORTED_PLATFORMS, buildChatPromptSocialFeedContext, buildSocialFeedWorldbookProjection } from '../prompt/social-feed-prompt.js';
+import { SOCIAL_FEED_SUPPORTED_PLATFORMS, buildChatPromptSocialFeedContext } from '../prompt/social-feed-prompt.js';
 import { getDB } from '../../phone-core/db-bridge.js';
 import { createQQV2DatabaseCurrentApiPreset, isQQV2DatabaseCurrentApiPresetId } from '../database-current-api.js';
-import { createQQV2GlobalRuntimeSettings, pickProactivePatchFields, resolveProactiveTurnsFields } from './global-runtime-settings.js';
+import { createQQV2GlobalRuntimeSettings, pickProactivePatchFields } from './global-runtime-settings.js';
 import { createVoiceRuntime } from './voice-runtime.js';
+import { createAuxiliaryWorldbookSync } from './runtime-auxiliary-worldbook.js';
+import { createProactiveStoryScheduler } from './runtime-proactive-scheduler.js';
+import { createCallAndSocialService } from './runtime-call-social.js';
+import { createRuntimeMediaPipeline } from './runtime-media-pipeline.js';
 import { createQQV2Repository } from '../domain/repository.js';
 import { createQQV2ActionService } from '../protocol/action-service.js';
 import { parseQQV2Response, validateQQV2ActionBatch } from '../protocol/xml.js';
@@ -35,12 +36,10 @@ import { qqFailureLog } from '../request/failure-log.js';
 import { createQQV2Runtime } from '../runtime/runtime.js';
 import { createQQV2SillyTavernWorldbookGateway } from '../worldbook/st-gateway.js';
 import { createQQV2WorldbookProjectionService } from '../worldbook/projection-service.js';
-import { formatQQV2MessageSemantic, isEligibleStoryReply } from '../domain/message-semantics.js';
+import { formatQQV2MessageSemantic } from '../domain/message-semantics.js';
 import { createHostChatDeletedFact, resolveDeletedQQV2Scope } from '../host/lifecycle.js';
 import { observeFinalPromptForViewer } from '../../integration/final-prompt-viewer-bridge.js';
 import { createWorldbookContextResolver } from '../../worldbook-reading/context-resolver.js';
-import { normalizeImageGenerationSettings } from '../../settings/schema.js';
-import { createImageGenerationOrchestrator } from '../../image-generation/orchestration.js';
 import { buildImagePromptTranslationMessages, createImagePromptTranslationService } from '../../image-generation/prompt-translation-service.js';
 import { sillyTavernWorldbookReadingCatalog } from '../../worldbook-reading/st-catalog-adapter.js';
 import { sillyTavernWorldbookReadingRuntimes } from '../../worldbook-reading/st-runtime-adapter.js';
@@ -49,10 +48,10 @@ import {
     BUILT_IN_PROMPT_PRESET_BY_SETTING, SELF_ID, asArray, asObject, asText, buildGroupIdentity,
     buildPrivateIdentity, cloneGlobalSettings, cloneModelLoadDraft, codedError,
     conversationDeletingError, createMessageReferences,
-    createPersonReferences, currentContext, defaultGlobalSettings, hasOwn, imageGenerationError,
+    createPersonReferences, currentContext, defaultGlobalSettings, hasOwn,
     normalizeEnabledPlatforms, pickKnownWorldbookSettings, privateOnlyError,
-    readConversationHistories, resolveConversationFacts, resolveHeaders, runtimeSettingsPatch, safeRead, safeReadAsync,
-    truncateConversationHistory, voiceBindingsForRead, voiceSynthesisError,
+    readConversationHistories, resolveConversationFacts, resolveHeaders, runtimeSettingsPatch, safeRead,
+    safeReadAsync, truncateConversationHistory, voiceBindingsForRead,
 } from './runtime-helpers.js';
 
 function formatWorldbookHistory(messages, peopleById) {
@@ -216,8 +215,6 @@ export function createQQV2ProductionRuntime(options = {}) {
     const actionService = options.actionService || createQQV2ActionService({
         repository, getOpenedConversationId,
     });
-    const proactiveStoryTasks = new Map();
-    const proactiveRetryTasks = new Map();
     const renderLeases = createQQV2RenderLeaseManager({ objectUrlApi: options.objectUrlApi, cryptoApi: options.cryptoApi, repository });
     const subscribers = new Set();
     const proactiveMessageSubscribers = new Set();
@@ -320,69 +317,14 @@ export function createQQV2ProductionRuntime(options = {}) {
         }));
     };
 
-    const syncAuxiliaryWorldbookEntry = async (methodName, scopeId, {
-        scopeSession = null, bookName = '', allowTransition = false, enabled, content,
-    }) => runActiveWorldbookMutation(scopeId, (activeSession) => projectionService[methodName]({
-        scopeId, scopeSession: activeSession, bookName, enabled, content,
-    }), { scopeSession, allowTransition }).catch(() => ({ status: 'skipped' }));
+    const getStoryTime = () => asText(safeRead(() => host.readStoryTime(), ''), 128);
+    const getUserName = () => asText(safeRead(() => host.readUserIdentity()?.name, ''), 256);
 
-    const syncLiveStatusForScope = async (scopeId, {
-        scopeSession = null, currentFloor = getCurrentStoryFloor(), storyTime = '', forceCleanup = false, bookName = '',
-    } = {}) => {
-        if (typeof projectionService.syncLiveStatusEntry !== 'function') return { status: 'skipped' };
-        const uxNow = getGlobalUxSettings();
-        if (!uxNow.liveStatusWorldbookEnabled && !forceCleanup) return { status: 'skipped' };
-        const wbSettings = await resolveWorldbookSettings(scopeId, { scopeSession }).catch(() => null);
-        if (!uxNow.liveStatusWorldbookEnabled || wbSettings?.enabled !== true) {
-            return syncAuxiliaryWorldbookEntry('syncLiveStatusEntry', scopeId, { scopeSession, bookName, enabled: false, content: '' });
-        }
-        const conversations = await repository.listConversations(scopeId, { includeTitles: true }).catch(() => []);
-        // 旧仓储不返回标题时，仍按人物真名或群名补齐。
-        const enriched = conversations.every((conv) => typeof conv.title === 'string') ? conversations
-            : await Promise.all(conversations.map(async (conv) => {
-                const name = conv.kind === 'group'
-                    ? (await repository.getGroup(scopeId, conv.groupId).catch(() => null))?.name
-                    : (await repository.getPerson(scopeId, conv.personId).catch(() => null))?.formalName;
-                return { ...conv, title: asText(name, 120) };
-            }));
-        const presenceByConv = {};
-        const convPrefsByConv = {};
-        for (const c of enriched) {
-            if (uxNow.pacingEnabled === true) presenceByConv[c.conversationId] = getConversationPresence(scopeId, c.conversationId);
-            convPrefsByConv[c.conversationId] = getConvPrefs(scopeId, c.conversationId);
-        }
-        const content = buildLiveStatusWorldbookContent({
-            conversations: enriched,
-            presenceByConv,
-            activityByConv: listConversationActivities(scopeId),
-            convPrefsByConv,
-            callRecords: listCallRecords(scopeId),
-            currentFloor,
-            currentStoryTime: storyTime || getStoryTime(),
-            quietTurns: uxNow.liveStatusQuietTurns,
-            dndMuted: uxNow.dndMuted,
-            pacingEnabled: uxNow.pacingEnabled === true,
-            fallbackChannelName: wbSettings?.channelName || 'QQ',
-        });
-        return syncAuxiliaryWorldbookEntry('syncLiveStatusEntry', scopeId, { scopeSession, bookName, enabled: true, content });
-    };
-
-    const syncSocialFeedForScope = async (scopeId, {
-        scopeSession = null, forceCleanup = false, bookName = '', allowTransition = false,
-    } = {}) => {
-        if (typeof projectionService.syncSocialFeedEntry !== 'function') return { status: 'skipped' };
-        const uxNow = getGlobalUxSettings();
-        const syncActive = uxNow.socialFeedEnabled === true && uxNow.socialFeedSyncWorldbook === true;
-        if (!syncActive && !forceCleanup) return { status: 'skipped' };
-        const wbSettings = await resolveWorldbookSettings(scopeId, { scopeSession }).catch(() => null);
-        if (!syncActive || wbSettings?.enabled !== true) {
-            return syncAuxiliaryWorldbookEntry('syncSocialFeedEntry', scopeId, { scopeSession, bookName, allowTransition, enabled: false, content: '' });
-        }
-        const projection = buildSocialFeedWorldbookProjection(scopeId);
-        return syncAuxiliaryWorldbookEntry('syncSocialFeedEntry', scopeId, {
-            scopeSession, bookName, allowTransition, enabled: projection.enabled === true && Boolean(projection.content), content: projection.content,
-        });
-    };
+    const {
+        syncAuxiliaryWorldbookEntry, syncLiveStatusForScope, syncSocialFeedForScope,
+    } = createAuxiliaryWorldbookSync({
+        projectionService, repository, resolveWorldbookSettings, runActiveWorldbookMutation, getStoryTime,
+    });
 
     const notifyProactiveMessageSubscribers = async (details = {}) => {
         const scopeId = asText(details.scopeId, 512);
@@ -570,82 +512,14 @@ export function createQQV2ProductionRuntime(options = {}) {
         return globallyCleared + locallyCleared;
     };
 
-    const getStoryTime = () => asText(safeRead(() => host.readStoryTime(), ''), 128);
-    const getUserName = () => asText(safeRead(() => host.readUserIdentity()?.name, ''), 256);
-    const composeCharacterImagePrompt = typeof options.composeCharacterImagePrompt === 'function'
-        ? options.composeCharacterImagePrompt
-        : typeof options.promptComposer?.composeCharacterImagePrompt === 'function'
-            ? options.promptComposer.composeCharacterImagePrompt.bind(options.promptComposer)
-            : null;
-    const imageGenerationService = options.imageGenerationService;
-    const now = typeof options.now === 'function' ? options.now : Date.now;
-    const imageGenerationOrchestrator = typeof options.imageGenerationOrchestrator?.generate === 'function'
-        ? options.imageGenerationOrchestrator
-        : createImageGenerationOrchestrator({
-            translateImagePrompt: resolveImagePromptTranslation,
-            generateAndStore: typeof imageGenerationService?.generateAndStore === 'function'
-                ? imageGenerationService.generateAndStore.bind(imageGenerationService)
-                : null,
-            now,
-        });
-    const getPersonaName = async (input) => (
-        typeof options.getPersonaName === 'function'
-            ? asText(await options.getPersonaName(input), 256) || getUserName()
-            : getUserName()
-    );
-    const deleteStoredImage = async (path) => {
-        const normalizedPath = asText(path, 2048);
-        if (!normalizedPath || typeof imageGenerationService?.deleteStoredImage !== 'function') return;
-        try {
-            await imageGenerationService.deleteStoredImage({ path: normalizedPath });
-        } catch (error) {
-            options.logger?.warn?.('[QQ v2] 清理生成图片失败', { path: normalizedPath, error });
-        }
-    };
-    const deleteStoredImages = async (paths) => {
-        for (const path of [...new Set(asArray(paths).map((item) => asText(item, 2048)).filter(Boolean))]) {
-            await deleteStoredImage(path);
-        }
-    };
-
-    const runGeneratedImagePipeline = async ({ scopeSession, explicitNames, description, filenamePrefix, commit }) => {
-        const promptResult = await composeCharacterImagePrompt({ explicitNames, description, scanDescription: true });
-        const naturalPrompt = asText(typeof promptResult === 'string' ? promptResult : promptResult?.prompt);
-        if (!naturalPrompt) throw imageGenerationError('最终生图提示词为空', 'image_prompt_empty');
-        assertReadyScopeSession(scopeSession);
-
-        const cfg = normalizeImageGenerationSettings(safeRead(getImageGenerationConfig, {}));
-        let generatedPath = '';
-        let committed = false;
-        try {
-            const generated = asObject(await imageGenerationOrchestrator.generate({
-                naturalPrompt,
-                timeoutMs: cfg.timeoutMs,
-                ...(cfg.promptTranslationEnabled ? {
-                    translation: { apiPresetId: cfg.promptTranslationApiPresetId, imageGenerationPresetId: cfg.promptTranslationPresetId },
-                } : {}),
-                filterSettings: cfg,
-                width: null,
-                height: null,
-                folder: 'yuzi-phone-generated',
-                filename: `${filenamePrefix}-${Math.trunc(Number(now()) || Date.now())}`,
-                signal: scopeSession.signal,
-            }));
-            generatedPath = asText(generated.path, 2048);
-            if (generated.ok === false || !generatedPath) {
-                throw imageGenerationError(
-                    asText(generated.error?.message || generated.message, 1000) || '图片生成失败',
-                    asText(generated.error?.code || generated.status, 128) || 'image_generation_failed',
-                );
-            }
-            const out = await commit(generated, generatedPath);
-            committed = true;
-            return out;
-        } catch (error) {
-            if (generatedPath && !committed) await deleteStoredImage(generatedPath);
-            throw error;
-        }
-    };
+    const failureLog = options.failureLog || qqFailureLog;
+    const mediaPipeline = createRuntimeMediaPipeline({
+        options, host, repository, resources, renderLeases, getVoiceRuntime: () => voiceRuntime, failureLog,
+        getImageGenerationConfig, resolveImagePromptTranslation, getUserName,
+        withWritableConversation, findConversationMessage, assertReadyScopeSession,
+        notifySubscribers, queryExistingScope,
+    });
+    const { deleteStoredImage, deleteStoredImages, getPersonaName, runGeneratedImagePipeline } = mediaPipeline;
 
     const listStickers = () => resources.listStickers();
     const resolveMemoryPeople = (scope, seedPersonIds, messages) => {
@@ -826,7 +700,6 @@ export function createQQV2ProductionRuntime(options = {}) {
         return Promise.all(increments);
     };
 
-    const failureLog = options.failureLog || qqFailureLog;
     const requestService = options.requestService || createQQV2RequestService({
         failureLog,
         repository,
@@ -1005,128 +878,25 @@ export function createQQV2ProductionRuntime(options = {}) {
         },
     });
 
-    const runProactiveStoryTask = (scopeId, operation) => {
-        const task = (proactiveStoryTasks.get(scopeId) || Promise.resolve()).catch(() => {}).then(operation);
-        proactiveStoryTasks.set(scopeId, task);
-        const clearTask = () => { if (proactiveStoryTasks.get(scopeId) === task) proactiveStoryTasks.delete(scopeId); };
-        task.then(clearTask, clearTask);
-        return task;
-    };
+    const proactiveScheduler = createProactiveStoryScheduler({
+        repository, proactiveService, requestService, syncLiveStatusForScope,
+        getStoryTime, captureScopeSession, scopeSessionIsReady,
+        random: options.random, logger: options.logger,
+    });
+    const { runProactiveStoryTask, enqueuePersistedDueProactive, scheduleProactiveStoryReply } = proactiveScheduler;
 
-    const schedulePendingProactiveRetry = (scopeId) => {
-        if (proactiveRetryTasks.has(scopeId) || typeof requestService.waitForIdle !== 'function') return;
-        const retryToken = {};
-        const retryTask = Promise.resolve().then(async () => {
-            await requestService.waitForIdle();
-            if (proactiveRetryTasks.get(scopeId)?.token !== retryToken) return;
-            proactiveRetryTasks.delete(scopeId);
-            const scopeSession = captureScopeSession(scopeId);
-            if (!scopeSessionIsReady(scopeSession)) return;
-            await runProactiveStoryTask(scopeId, () => enqueuePersistedDueProactive(scopeId, scopeSession, { retryWhenBusy: false }));
-        }).catch((error) => {
-            if (proactiveRetryTasks.get(scopeId)?.token === retryToken) proactiveRetryTasks.delete(scopeId);
-            options.logger?.warn?.({ action: 'proactive.retry.failed', message: 'QQ 主动回复等待请求队列空闲后补跑失败', error, context: { scopeId } });
-        });
-        proactiveRetryTasks.set(scopeId, { token: retryToken, task: retryTask });
-    };
-
-    const proactiveRandom = typeof options.random === 'function' ? options.random : Math.random;
-    const pickProactiveTargetTurns = (minTurns, maxTurns) => (
-        minTurns >= maxTurns ? minTurns : minTurns + Math.floor(Math.min(0.999999, Math.max(0, Number(proactiveRandom()) || 0)) * (maxTurns - minTurns + 1))
-    );
-    const resolveActiveProactiveTarget = (settings, progress) => {
-        const turns = resolveProactiveTurnsFields(settings);
-        const minTurns = turns.minTurns ?? turns.everyTurns;
-        const maxTurns = turns.maxTurns ?? turns.everyTurns;
-        if (minTurns >= maxTurns) return { minTurns, maxTurns, activeTarget: minTurns, hasRange: false };
-        const savedTarget = Number(progress?.targetTurns);
-        const activeTarget = Number.isInteger(savedTarget) && savedTarget >= minTurns && savedTarget <= maxTurns
-            ? savedTarget
-            : pickProactiveTargetTurns(minTurns, maxTurns);
-        return { minTurns, maxTurns, activeTarget, hasRange: true };
-    };
-
-    async function enqueuePersistedDueProactive(scopeId, scopeSession, { retryWhenBusy = true } = {}) {
-        if (!scopeSessionIsReady(scopeSession)) return;
-        const [progress, settings] = await Promise.all([
-            repository.getProactiveProgress(scopeId),
-            proactiveService.getState(scopeId, { scopeSession }),
-        ]);
-        if (!scopeSessionIsReady(scopeSession)) return;
-        const { minTurns, maxTurns, activeTarget, hasRange } = resolveActiveProactiveTarget(settings, progress);
-        const counter = Number.isInteger(Number(progress?.counter)) ? Math.max(0, Number(progress.counter)) : 0;
-        if (settings?.enabled !== true || !Number.isInteger(activeTarget) || activeTarget <= 0 || counter < activeTarget) return;
-
-        const enqueueResult = await proactiveService.enqueueProactiveCycle({ scopeId, scopeSession });
-        if (!scopeSessionIsReady(scopeSession)) return;
-        options.logger?.debug?.({
-            action: 'proactive.enqueue.result',
-            message: enqueueResult?.queued === true ? 'QQ 主动回复已进入请求队列' : 'QQ 主动回复暂未进入请求队列',
-            context: { scopeId, counter, everyTurns: activeTarget, minTurns, maxTurns, queued: enqueueResult?.queued === true, skipped: asText(enqueueResult?.skipped, 80) },
-        });
-        if (enqueueResult?.queued !== true) {
-            if (retryWhenBusy && ['manual-pending', 'proactive-pending'].includes(asText(enqueueResult?.skipped, 80))) {
-                schedulePendingProactiveRetry(scopeId);
-            }
-            return;
-        }
-        const remainingCounter = Math.max(0, counter - activeTarget);
-        const nextTarget = hasRange ? pickProactiveTargetTurns(minTurns, maxTurns) : null;
-        await repository.updateProactiveProgress(scopeId, { counter: remainingCounter, targetTurns: nextTarget }, { scopeSession });
-        if (remainingCounter >= (nextTarget || minTurns)) schedulePendingProactiveRetry(scopeId);
-    }
-
-    const scheduleProactiveStoryReply = (facts) => {
-        const scopeId = asText(facts?.scope?.scopeId, 512);
-        const scopeSession = facts?.scopeSession;
-        if (!scopeId || scopeSession?.isReady?.() !== true) return Promise.resolve();
-        const storyMessages = asArray(facts?.storyMessages);
-        const messageId = asText(facts?.messageId, 180);
-        if (!isEligibleStoryReply(storyMessages.find((m) => asText(m?.messageId, 180) === messageId))) return Promise.resolve();
-        const eligibleFloors = storyMessages.reduce((count, message) => count + Number(isEligibleStoryReply(message)), 0);
-        const storyMessageKey = [messageId, storyMessages.length, eligibleFloors].join(':');
-        return runProactiveStoryTask(scopeId, async () => {
-            if (!scopeSessionIsReady(scopeSession)) return;
-            const progress = await repository.getProactiveProgress(scopeId);
-            if (!scopeSessionIsReady(scopeSession) || asText(progress?.lastStoryMessageKey, 512) === storyMessageKey) return;
-            const uxNow = getGlobalUxSettings();
-            const storyFloorNow = (uxNow.pacingEnabled === true || uxNow.liveStatusWorldbookEnabled === true)
-                ? (getCurrentStoryFloor() || eligibleFloors)
-                : 0;
-            if (uxNow.pacingEnabled === true) {
-                for (const item of listDeferredConversations(scopeId).filter((i) => storyFloorNow >= Number(i.presence?.deferred?.unlockAtFloor || 0))) {
-                    patchConversationPresence(scopeId, item.conversationId, { status: 'online', statusText: '刚刚上线', deferred: null });
-                    if (uxNow.liveStatusWorldbookEnabled === true) patchConversationActivity(scopeId, item.conversationId, { deferredFloor: null });
-                    try { await requestService.retry({ scopeId, conversationId: item.conversationId }); } catch { /* ignore if nothing pending */ }
-                }
-            }
-            if (uxNow.liveStatusWorldbookEnabled === true) {
-                await syncLiveStatusForScope(scopeId, { scopeSession, currentFloor: storyFloorNow, storyTime: getStoryTime() });
-            }
-            if (!scopeSessionIsReady(scopeSession)) return;
-            const settings = await proactiveService.getState(scopeId, { scopeSession });
-            if (!scopeSessionIsReady(scopeSession)) return;
-            if (settings?.enabled !== true) {
-                await repository.updateProactiveProgress(scopeId, { lastStoryMessageKey: storyMessageKey }, { scopeSession });
-                return;
-            }
-            const { minTurns, maxTurns, activeTarget, hasRange } = resolveActiveProactiveTarget(settings, progress);
-            if (!Number.isInteger(activeTarget) || activeTarget <= 0) return;
-            const nextCounter = (Number.isInteger(Number(progress?.counter)) ? Math.max(0, Number(progress.counter)) : 0) + 1;
-            await repository.updateProactiveProgress(scopeId, {
-                counter: nextCounter, lastStoryMessageKey: storyMessageKey, targetTurns: hasRange ? activeTarget : null,
-            }, { scopeSession });
-            options.logger?.debug?.({
-                action: 'proactive.counter.advanced', message: 'QQ 主动回复轮次已推进',
-                context: { scopeId, messageId, counter: nextCounter, everyTurns: activeTarget, minTurns, maxTurns, due: nextCounter >= activeTarget },
-            });
-            if (scopeSessionIsReady(scopeSession) && nextCounter >= activeTarget) await enqueuePersistedDueProactive(scopeId, scopeSession);
-        });
-    };
+    const callSocialService = createCallAndSocialService({
+        host, repository, backend, failureLog, ensureScope, withReadyScope,
+        captureReadyScopeSession, assertReadyScopeSession, scopeSessionIsCurrent, scopeInactiveError,
+        resolveRuntimeSettings, resolveApiPreset, resolvePromptContext, resolveWorldbookContent,
+        formatWorldbookHistory, getUserName, getStoryTime, getPersonaName,
+        runGeneratedImagePipeline, deleteStoredImage,
+        hasImageComposer: mediaPipeline.hasImageComposer,
+        hasImageStore: mediaPipeline.hasImageStore,
+    });
 
     const clearScopeRuntimeState = (scopeId) => {
-        proactiveStoryTasks.delete(scopeId);
-        proactiveRetryTasks.delete(scopeId);
+        proactiveScheduler.clearScope(scopeId);
         openedConversationByScope.delete(scopeId);
         renderLeases.revokeMediaLeasesForScope(scopeId);
     };
@@ -1212,8 +982,7 @@ export function createQQV2ProductionRuntime(options = {}) {
                 requestService.cancelScope?.({ scopeId, reason: 'destroyed' });
                 proactiveService.cancelScope?.({ scopeId });
             }
-            proactiveStoryTasks.clear();
-            proactiveRetryTasks.clear();
+            proactiveScheduler.clearAll();
             openedConversationByScope.clear();
             proactiveMessageSubscribers.clear();
             inactiveProjectionScopeIds.clear();
@@ -1788,44 +1557,7 @@ export function createQQV2ProductionRuntime(options = {}) {
             await notifySubscribers(scopeId, { reason: 'manual-send-accepted', conversationId });
             return result;
         },
-        runCallTurn: ({ scopeId, conversationId = '', mode = 'voice', phase = 'ring', statusHint = '', transcript = [], userLine = '', cameraOn = true } = {}) => (
-            withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
-                const scope = await repository.getScope(id, { contextOnly: true });
-                const conversation = await repository.getConversation(id, asText(conversationId, 256));
-                if (!conversation || conversation.kind !== 'private' || conversation.assistantCharacterId) {
-                    throw new Error(t('当前会话不支持发起通话'));
-                }
-                const settings = await resolveRuntimeSettings(id, scope, { scopeSession });
-                const apiPreset = await resolveApiPreset(settings.activeApiPresetId);
-                if (!apiPreset) throw new Error(t('请先在设置中配置聊天 API'));
-                const history = await repository.listMessages(id, conversation.conversationId);
-                const promptContext = await resolvePromptContext({ scopeId: id, scopeSession, scope, conversation, history, runtimeSettings: settings });
-                assertReadyScopeSession(scopeSession);
-                const person = await repository.getPerson(id, conversation.personId);
-                const recentChatHistory = asArray(promptContext.history).slice(-16)
-                    .map((item) => (typeof item === 'string' ? item : item?.content || '')).filter(Boolean).join('\n');
-                const commonInput = {
-                    contactName: asText(person?.formalName || conversation.title, 120) || '联系人',
-                    userName: getUserName() || '用户',
-                    platformName: promptContext.variables?.platformName || 'QQ',
-                    mode: mode === 'video' ? 'video' : 'voice',
-                    storyTime: promptContext.variables?.storyTime || getStoryTime(),
-                    worldbookContent: promptContext.variables?.worldbookContent || '',
-                    storyContext: promptContext.variables?.storyContext || '',
-                    groupMemory: promptContext.variables?.groupMemory || '',
-                    recentChatHistory,
-                };
-                const messages = phase === 'turn'
-                    ? buildCallTurnMessages({ ...commonInput, transcript, userLine, cameraOn })
-                    : buildCallRingMessages({ ...commonInput, statusHint });
-                const response = await backend.generate({ preset: apiPreset, messages, signal: scopeSession.signal });
-                assertReadyScopeSession(scopeSession);
-                const rawText = asText(response?.content ?? response, 4000);
-                const parsed = phase === 'turn' ? parseCallTurnResponse(rawText) : parseCallRingResponse(rawText);
-                if (!parsed) throw new Error(phase === 'turn' ? t('对方通话响应为空，请重试') : t('通话接听响应为空，请重试'));
-                return { ok: true, ...parsed };
-            })
-        ),
+        runCallTurn: callSocialService.runCallTurn,
         syncLiveStatusWorldbook: ({ scopeId, reconcileConversations = false } = {}) => withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
             if (reconcileConversations) {
                 await runActiveWorldbookMutation(id, (activeSession) => projectionService.reconcileScope({
@@ -1837,241 +1569,20 @@ export function createQQV2ProductionRuntime(options = {}) {
         syncSocialFeedWorldbook: ({ scopeId, forceCleanup = false } = {}) => withReadyScope(scopeId, ({ scopeId: id, scopeSession }) => (
             syncSocialFeedForScope(id, { scopeSession, forceCleanup: forceCleanup === true })
         )),
-        async runSocialFeedPrompt({ scopeId, platform = 'wechat', candidateConversationIds = [], userPrompt = '', purpose = 'social-feed' } = {}) {
-            if (getGlobalUxSettings().socialFeedEnabled !== true) throw new Error('请先开启社交动态功能');
-            const normalizedPlatform = normalizeMessagingPlatform(platform);
-            const platformLabel = resolveMessagingPlatformLabel(normalizedPlatform);
-            const attempt = failureLog.begin({
-                scopeId: asText(scopeId, 512),
-                source: `${platformLabel} · 社交动态(${asText(purpose, 32) || 'social-feed'})`,
-                kind: 'qq',
-            });
-            try {
-                const promptText = asText(userPrompt, 12000);
-                if (!promptText) throw codedError('社交动态提示词不能为空', 'messages_missing');
-                const scopeSession = captureReadyScopeSession(scopeId);
-                const id = await ensureScope(scopeId, null, { scopeSession });
-                attempt.scopeId = id;
-                const scope = await repository.getScope(id, { contextOnly: true });
-                assertReadyScopeSession(scopeSession);
-                const settings = await resolveRuntimeSettings(id, scope, { scopeSession });
-                assertReadyScopeSession(scopeSession);
-                const activeApiPresetId = asText(settings.activeApiPresetId, 256);
-                const apiPreset = activeApiPresetId ? await resolveApiPreset(activeApiPresetId) : null;
-                if (!apiPreset) throw codedError('请先在「QQ、微信设置」中选择 AI API 预设', 'preset_missing');
-                attempt.model = asText(apiPreset.model, 240);
-                attempt.apiKey = asText(apiPreset.apiKey, 8192);
-
-                const requestedIds = new Set(asArray(candidateConversationIds).map((cid) => asText(cid, 256)).filter(Boolean));
-                const platformPrivateConvs = Object.values(asObject(scope?.conversations))
-                    .filter((c) => c && c.kind === 'private' && !c.assistantCharacterId && c.status === 'active'
-                        && normalizeMessagingPlatform(c.platform) === normalizedPlatform)
-                    .sort((a, b) => (Number(b.lastSequence) || 0) - (Number(a.lastSequence) || 0));
-                const selectedConvs = (requestedIds.size > 0 ? platformPrivateConvs.filter((c) => requestedIds.has(c.conversationId)) : platformPrivateConvs).slice(0, 6);
-
-                const userName = getUserName() || '用户';
-                const resolvePersonName = (pid) => asText(scope?.people?.[pid]?.formalName, 120);
-                const candidateContexts = [];
-                const histories = await readConversationHistories(repository, id, selectedConvs.map(c => c.conversationId), {
-                    limit: 12, optional: true,
-                });
-                for (const conv of selectedConvs) {
-                    const person = scope?.people?.[conv.personId] || null;
-                    const formalName = asText(person?.formalName, 120);
-                    if (!person || !formalName) continue;
-                    const visibleMessages = asArray(histories[conv.conversationId])
-                        .filter((m) => m && ['text', 'voice', 'image'].includes(m.type) && m.senderType !== 'system' && m.senderId !== '__system__' && m.isTimeSeparator !== true)
-                        .slice(-3);
-                    const summaries = visibleMessages.map((msg) => {
-                        const who = (msg.senderId === SELF_ID || msg.senderType === 'self') ? userName : formalName;
-                        const body = formatQQV2MessageSemantic(msg, {
-                            selfName: userName, resolvePersonName, resolveCallSummary: (callId) => summarizeCallRecordById(id, callId),
-                        });
-                        const compact = String(body ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-                        return compact ? `${who}：${compact}` : '';
-                    }).filter(Boolean);
-                    candidateContexts.push({ person, formalName, recentMessages: visibleMessages, summaries });
-                }
-                assertReadyScopeSession(scopeSession);
-
-                const storyMessages = safeRead(() => host.readStoryMessages(), []);
-                const worldbookContent = await resolveWorldbookContent({
-                    scopeId: id, scopeSession, hostMessages: storyMessages,
-                    people: candidateContexts.map((item) => item.formalName),
-                    conversations: candidateContexts.map((item) => ({
-                        messages: formatWorldbookHistory(item.recentMessages, new Map([[item.person.personId, item.person]])),
-                    })),
-                });
-                assertReadyScopeSession(scopeSession);
-
-                const storyContext = buildQQV2StoryContext(storyMessages, settings.hostContextTurns, {
-                    extractTag: settings.hostContextExtractTag, excludeTags: settings.hostContextExcludeTags,
-                });
-                const storyTime = getStoryTime();
-                const candidateSection = candidateContexts.length > 0
-                    ? candidateContexts.map((item) => {
-                        const sig = asText(item.person.signature, 80);
-                        const header = sig ? `- ${item.formalName}（签名：${sig}）` : `- ${item.formalName}`;
-                        return item.summaries.length > 0 ? `${header}｜近期私聊：${item.summaries.join(' / ')}` : header;
-                    }).join('\n')
-                    : '无';
-
-                const systemParts = [
-                    `你是手机「${platformLabel}」的社交动态引擎。严格遵守当前故事的世界观设定、角色人设、关系状态与平台信息隔离；仅限从提供的本软件候选好友中取材，严禁编造名单外角色。`,
-                    `【当前主角】${userName}`,
-                    storyTime ? `【当前故事时间】${storyTime}` : '',
-                    `【本软件（${platformLabel}）候选好友与近期私聊摘要】\n${candidateSection}`,
-                    worldbookContent && worldbookContent !== '无' ? `【世界书与人物设定】\n${worldbookContent}` : '',
-                    storyContext && storyContext !== '无' ? `【近期正文上下文】\n${storyContext}` : '',
-                ].filter(Boolean);
-
-                attempt.stage = 'request';
-                const response = await backend.generate({
-                    preset: apiPreset,
-                    messages: Object.freeze([
-                        Object.freeze({ role: 'system', content: systemParts.join('\n\n') }),
-                        Object.freeze({ role: 'user', content: promptText }),
-                    ]),
-                    signal: scopeSession.signal,
-                });
-                if (!scopeSessionIsCurrent(scopeSession)) throw scopeInactiveError();
-
-                const rawText = asText(response?.content ?? response, 8000);
-                attempt.response = rawText;
-                attempt.finishReason = asText(response?.finishReason, 128);
-                if (!rawText) {
-                    const emptyError = codedError('AI 未返回社交动态内容', 'empty_response');
-                    emptyError.failureKind = 'empty';
-                    throw emptyError;
-                }
-                attempt.stage = 'completed';
-                return { ok: true, text: rawText, content: rawText, platform: normalizedPlatform, storyTime };
-            } catch (error) {
-                failureLog.record(attempt, error);
-                throw error;
-            }
-        },
-        async generateSocialPostImage({ scopeId, postId, authorName = '', isSelf = false, description = '' } = {}) {
-            if (!composeCharacterImagePrompt) throw imageGenerationError('QQ 人物提示词服务不可用', 'image_prompt_composer_unavailable');
-            if (typeof imageGenerationService?.generateAndStore !== 'function') throw imageGenerationError('生图服务不可用', 'image_generation_unavailable');
-            return withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
-                const pid = asText(postId, 128);
-                const desc = asText(description, 1000);
-                if (!pid) throw imageGenerationError('动态 ID 不能为空', 'social_post_required');
-                if (!desc) throw imageGenerationError('配图描述不能为空', 'image_description_empty');
-                const resolvedAuthor = isSelf === true
-                    ? (await getPersonaName({ scopeId: id, postId: pid })) || asText(authorName, 120)
-                    : asText(authorName, 120);
-                assertReadyScopeSession(scopeSession);
-                return runGeneratedImagePipeline({
-                    scopeSession, explicitNames: resolvedAuthor ? [resolvedAuthor] : [], description: desc, filenamePrefix: `social-${pid}`,
-                    async commit(_generated, generatedPath) {
-                        if (!scopeSessionIsCurrent(scopeSession)) throw scopeInactiveError();
-                        const existingPost = getSocialPost(id, pid);
-                        const previousImagePath = asText(existingPost?.generatedImagePath, 2048);
-                        const updatedPost = existingPost ? updateSocialPostImage(id, pid, generatedPath) : null;
-                        if (previousImagePath && previousImagePath !== generatedPath) await deleteStoredImage(previousImagePath);
-                        return { postId: pid, path: generatedPath, generatedImagePath: generatedPath, previousImagePath, post: updatedPost };
-                    },
-                });
-            });
-        },
+        runSocialFeedPrompt: callSocialService.runSocialFeedPrompt,
+        generateSocialPostImage: callSocialService.generateSocialPostImage,
         translateImagePrompt: (input = {}) => resolveImagePromptTranslation(input),
-        async generateMessageImage({ scopeId, conversationId, messageId }) {
-            if (!composeCharacterImagePrompt) throw imageGenerationError('QQ 人物提示词服务不可用', 'image_prompt_composer_unavailable');
-            if (typeof imageGenerationService?.generateAndStore !== 'function') throw imageGenerationError('生图服务不可用', 'image_generation_unavailable');
-            return withWritableConversation(scopeId, conversationId, async ({ scopeId: id, scopeSession, conversationId: cid, conversation }) => {
-                const mid = asText(messageId, 256);
-                if (!conversation) throw imageGenerationError('QQ 会话不存在', 'conversation_not_found');
-                const message = await findConversationMessage(id, cid, mid);
-                if (!message) throw imageGenerationError('QQ 消息不存在', 'message_not_found');
-                if (message.type !== 'image') throw imageGenerationError('只有图片消息可以生成图片', 'message_type_invalid');
-                const senderName = message.senderId === SELF_ID
-                    ? await getPersonaName({ scopeId: id, conversationId: cid, messageId: mid })
-                    : asText((await repository.getPerson(id, message.senderId))?.formalName, 256);
-                if (!senderName) throw imageGenerationError('无法确定图片消息发送者', 'image_sender_not_found');
-                assertReadyScopeSession(scopeSession);
-                return runGeneratedImagePipeline({
-                    scopeSession, explicitNames: [senderName], description: String(message.content ?? ''), filenamePrefix: `qq-${mid}`,
-                    async commit(generated, generatedPath) {
-                        assertReadyScopeSession(scopeSession);
-                        const generatedAtValue = Number(generated.generatedAt);
-                        const result = await repository.replaceGeneratedMessageImage(id, cid, mid, {
-                            path: generatedPath,
-                            generatedAt: Number.isFinite(generatedAtValue) && generatedAtValue > 0 ? Math.trunc(generatedAtValue) : Math.trunc(Number(now()) || Date.now()),
-                        }, { scopeSession });
-                        await notifySubscribers(id, { reason: 'message-image-generated', conversationId: cid });
-                        await deleteStoredImages(result.releasedGeneratedImagePaths);
-                        return result;
-                    },
-                });
-            });
-        },
-        async synthesizeVoice({ scopeId, conversationId, messageId }) {
-            const attempt = failureLog.begin({ scopeId, source: t('TTS · 语音消息'), kind: 'tts' });
-            try {
-                return await withWritableConversation(scopeId, conversationId, async ({ scopeId: id, scopeSession, conversationId: cid, conversation }) => {
-                    const mid = asText(messageId, 256);
-                    if (!conversation) throw voiceSynthesisError('QQ 会话不存在', 'conversation_not_found');
-                    const message = await findConversationMessage(id, cid, mid);
-                    if (!message) throw voiceSynthesisError('QQ 消息不存在', 'message_not_found');
-                    if (message.type !== 'voice') throw voiceSynthesisError('只有语音消息可以生成语音', 'message_type_invalid');
-                    if (message.voice?.assetId) return { message, durationMs: message.voice.durationMs, voiceId: message.voice.voiceId };
-                    const profile = message.senderId !== SELF_ID
-                        ? await repository.getPerson(id, message.senderId)
-                        : typeof repository.getCurrentProfile === 'function'
-                            ? await repository.getCurrentProfile(id)
-                            : (await repository.getScope(id))?.selfProfile;
-                    const { synthesized, durationMs, voiceId, model, tags } = await voiceRuntime.synthesizeMessage({
-                        message, profile, scopeSession, attempt,
-                    });
-                    assertReadyScopeSession(scopeSession);
-                    attempt.stage = 'save';
-                    const result = await repository.saveMessageVoice(id, cid, mid, {
-                        blob: synthesized.blob, mimeType: synthesized.mimeType, size: synthesized.byteLength,
-                        durationMs, voiceId, model, generatedAt: Math.trunc(Number(now()) || Date.now()),
-                    }, { scopeSession });
-                    await notifySubscribers(id, { reason: 'message-voice-synthesized', conversationId: cid });
-                    attempt.stage = 'completed';
-                    return { ...result, durationMs, voiceId, tags };
-                });
-            } catch (error) {
-                failureLog.record(attempt, error);
-                throw error;
-            }
-        },
-        async acquireVoiceRender({ scopeId, assetId }) {
-            const normalizedScopeId = asText(scopeId, 512);
-            const normalizedAssetId = asText(assetId, 256);
-            if (!normalizedScopeId || !normalizedAssetId) return null;
-            const record = await queryExistingScope(normalizedScopeId, null, (id) => repository.getVoiceAsset(id, normalizedAssetId));
-            if (!record?.blob) return null;
-            const { leaseId, url } = renderLeases.acquireVoiceLease({ scopeId: normalizedScopeId, assetId: normalizedAssetId, blob: record.blob });
-            return {
-                assetId: normalizedAssetId,
-                conversationId: asText(record.asset?.conversationId, 256),
-                kind: 'voice',
-                mimeType: asText(record.asset?.mimeType, 64),
-                size: Math.max(0, Number(record.asset?.size) || 0),
-                durationMs: Math.max(0, Number(record.asset?.durationMs) || 0),
-                leaseId,
-                url,
-            };
-        },
-        releaseVoiceRender: async ({ scopeId, leaseId }) => renderLeases.releaseMediaLease(leaseId, { scopeId, kind: 'voice' }),
+        generateMessageImage: mediaPipeline.generateMessageImage,
+        synthesizeVoice: mediaPipeline.synthesizeVoice,
+        acquireVoiceRender: mediaPipeline.acquireVoiceRender,
+        releaseVoiceRender: mediaPipeline.releaseVoiceRender,
         ...voiceRuntime.commands,
         updatePersonVoice: ({ scopeId, personId, voiceId }) => withReadyScope(scopeId, async ({ scopeId: id, scopeSession }) => {
             const result = await repository.updatePersonVoice(id, personId, voiceId, { scopeSession });
             await notifySubscribers(id);
             return result;
         }),
-        async listVoiceBindings({ scopeId } = {}) {
-            const data = await queryExistingScope(scopeId, null, id => repository.getVoiceProfiles(id));
-            const library = await safeReadAsync(() => resources.listVoiceEntries(), []);
-            return {
-                bindings: voiceBindingsForRead(data?.selfProfile, data?.people || [], library, currentContext(host, null).user.name),
-            };
-        },
+        listVoiceBindings: mediaPipeline.listVoiceBindings,
         async retryManual({ scopeId, conversationId }) {
             assertConversationWritable(scopeId, conversationId);
             const result = await requestService.retry({ scopeId, conversationId });

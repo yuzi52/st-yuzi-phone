@@ -196,11 +196,12 @@ function testGeneratedImagePathSafety(__test__) {
 async function main() {
     const { __test__ } = await import('../modules/qq-v2/ui/app.js');
     const app = read('modules/qq-v2/ui/app.js');
+    const appEvents = read('modules/qq-v2/ui/app-events.js');
     const css = read('styles/phone-base/12-qq-app.css');
     const stream = read('modules/qq-v2/ui/message-stream.js');
     const mediaViewer = sourceSlice(stream, 'const openMessageMediaViewer =', 'const messageNode =');
     const messageNode = sourceSlice(stream, 'const messageNode =', 'const renderMessageStream =');
-    const clickHandler = sourceSlice(app, 'const handleClick = async', 'const handleEmojiPanelKeyDown =');
+    const clickHandler = sourceSlice(appEvents, 'const handleClick = async', 'const handleSubmit =');
 
     await testConcurrentReverseCompletion(__test__);
     await testFailureRecovery(__test__);

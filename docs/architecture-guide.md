@@ -10,6 +10,10 @@
 | 加载、显隐、启停和切聊 | [`.arch/flow-lifecycle.mmd`](../.arch/flow-lifecycle.mmd) |
 | 表格分流、写入、审核与旁路 | [`.arch/flow-table-pipeline.mmd`](../.arch/flow-table-pipeline.mmd) |
 | 派生写入、切聊屏障与退避 | [`.arch/impl/seq-derived-fields.mmd`](../.arch/impl/seq-derived-fields.mmd) |
+| 工坊内容预设与多画布渲染 | [`.arch/content-presets/context.mmd`](../.arch/content-presets/context.mmd) |
+| 小剧场多场景与安全删除 | [`.arch/phone-theater/context.mmd`](../.arch/phone-theater/context.mmd) |
+| 全屏浮层与弹幕调度 | [`.arch/fullscreen-overlay/context.mmd`](../.arch/fullscreen-overlay/context.mmd) |
+| AI 生图与表格图片归属 | [`.arch/image-generation/context.mmd`](../.arch/image-generation/context.mmd) |
 | 正文气泡、音频与提示词投影 | [`.arch/body-dialogue/flow.mmd`](../.arch/body-dialogue/flow.mmd) |
 | 设置中心和资产 | [`.arch/settings/context.mmd`](../.arch/settings/context.mmd) |
 | QQ 聊天域 | [`.arch/qq-v2/context.mmd`](../.arch/qq-v2/context.mmd) |

@@ -35,6 +35,50 @@ export function pickPaletteColor(name, palette, fallback = 'PF') {
     const colors = asArray(palette);
     return colors.length ? colors[hashSeed(name, fallback) % colors.length] : '';
 }
+export function createPlatformHandleId(prefix, name, id = '', fallbackSeed = 'user', length = 8) {
+    const seed = asText(id) || asText(name) || fallbackSeed;
+    let h = 5381;
+    for (let i = 0; i < seed.length; i += 1) h = ((h << 5) + h) ^ seed.charCodeAt(i);
+    return `${prefix}_${(h >>> 0).toString(36).slice(0, length)}`;
+}
+export function createPlatformDialogUi(prefix, overrides = {}) {
+    const p = `yuzi-${prefix}`;
+    return Object.freeze({
+        layerClass: `${p}-layer`,
+        sheetBackdropClass: `${p}-sheet-backdrop`,
+        actionSheetClass: `${p}-action-sheet`,
+        actionSheetTitleClass: `${p}-action-sheet-title`,
+        actionSheetBtnClass: `${p}-action-sheet-btn`,
+        actionSheetDangerClass: 'is-danger',
+        modalBackdropClass: `${p}-modal-backdrop`,
+        dialogClass: `${p}-dialog`,
+        dialogBodyClass: `${p}-dialog-body`,
+        dialogTitleClass: `${p}-dialog-title`,
+        dialogInputClass: `${p}-dialog-input`,
+        dialogActionsClass: `${p}-dialog-actions`,
+        dialogBtnClass: `${p}-dialog-btn`,
+        dialogPrimaryClass: 'is-confirm',
+        dialogDangerClass: 'is-danger',
+        libraryGridClass: `${p}-library-grid`,
+        libraryItemClass: `${p}-library-item`,
+        ...overrides,
+    });
+}
+export function createPlatformMediaAttrs(prefix) {
+    return Object.freeze({
+        scopePlatform: `data-${prefix}-scope-platform`,
+        scopeShared: `data-${prefix}-scope-shared`,
+        pickLocal: `data-${prefix}-pick-local`,
+        pickLibrary: `data-${prefix}-pick-library`,
+        restoreShared: `data-${prefix}-restore-shared`,
+        clearAsset: `data-${prefix}-clear-asset`,
+    });
+}
+export function estimateVoiceDurationSeconds(msg, displayText = '', { max = 60 } = {}) {
+    const ms = Number(msg?.voice?.durationMs);
+    if (Number.isFinite(ms) && ms > 0) return Math.max(1, Math.min(max, Math.round(ms / 1000)));
+    return Math.max(2, Math.min(59, Math.ceil(String(displayText ?? '').length / 4)));
+}
 export function initialChar(name, fallback = '?') {
     const text = asText(name);
     return text ? Array.from(text)[0].toUpperCase() : Array.from((typeof fallback === 'string' ? asText(fallback) : '') || '?')[0];

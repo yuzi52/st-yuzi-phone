@@ -153,6 +153,7 @@ function assertBuildOutput(filePath, label) {
 const sharedOptions = {
     bundle: true,
     minify: !isDev,
+    charset: 'utf8',
     sourcemap: isDev ? 'inline' : false,
     target: ['es2022'],
     format: 'esm',

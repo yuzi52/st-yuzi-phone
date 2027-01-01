@@ -8,7 +8,7 @@ import { applyAppearanceFontLibrary } from '../settings-app/services/appearance-
 import { applyPhoneThemeMode } from '../settings-app/services/appearance-settings/theme-settings.js';
 import { getReviewState, subscribeReviewState } from '../table-update-review/store.js';
 import { buildTableUpdateReviewContentHtml } from '../table-update-review/templates.js';
-import { buildNavigation, buildTableContent, controls, iconButton } from './view.js';
+import { buildNavigation, buildTableContent, controls, formatDeleteRowButtonMeta, iconButton } from './view.js';
 import { createBottomOptions } from './options.js';
 import { openBottomSettings } from './settings-dialog.js';
 import { bindBottomScrollChain } from './scroll-chain.js';
@@ -238,6 +238,43 @@ export function createBottomVisualization(initialSettings) {
         // 美化加载中，render 会保留旧面板；只在这时单独更新它的位置。
         if (beautify.pending) layout.update(config);
     }
+    function syncDeleteButtonState(button, rowLocks = null) {
+        if (!button) return;
+        const rowIndex = Number(button.dataset.rowIndex);
+        if (!Number.isInteger(rowIndex)) return;
+        const locked = rowLocks ? rowLocks.has(rowIndex) : deletion.locked(rowIndex);
+        const selected = !locked && deletion.has(rowIndex);
+        const label = button.dataset.rowLabel || `#${rowIndex + 1}`;
+        const meta = formatDeleteRowButtonMeta(label, { selected, locked });
+        button.disabled = deletion.deleting || locked;
+        if (button.getAttribute('aria-pressed') !== meta.ariaPressed) button.setAttribute('aria-pressed', meta.ariaPressed);
+        if (button.getAttribute('aria-label') !== meta.ariaLabel) button.setAttribute('aria-label', meta.ariaLabel);
+        if (button.textContent !== meta.text) button.textContent = meta.text;
+    }
+    function patchDeleteSelectionUi(targetButton = null) {
+        if (!deletion.active || renderedMode !== 'delete' || renderedSheet !== active) {
+            render(true);
+            return;
+        }
+        const deleteSelectedBtn = heading.querySelector('[data-action="delete-selected"]');
+        if (!deleteSelectedBtn) {
+            render(true);
+            return;
+        }
+        if (targetButton) {
+            syncDeleteButtonState(targetButton);
+        } else {
+            const rowLocks = deletion.lockedRows();
+            content.querySelectorAll('button[data-action="toggle-delete-row"]').forEach((button) => {
+                syncDeleteButtonState(button, rowLocks);
+            });
+        }
+        const busy = editor.saving || deletion.deleting;
+        deleteSelectedBtn.disabled = busy || !deletion.count;
+        deleteSelectedBtn.textContent = busy ? t('删除中...') : t`删 ${deletion.count}`;
+        lastHeadingHtml = '';
+        lastContentHtml = null;
+    }
     const handleClick = async event => {
         const button = event.target.closest('button');
         if (!button || !event.currentTarget.contains(button)) return;
@@ -247,7 +284,7 @@ export function createBottomVisualization(initialSettings) {
         }
         if (deletion.deleting || button.disabled) return;
         if (deletion.active && button.dataset.action === 'toggle-delete-row' && content.contains(button)) {
-            deletion.toggle(Number(button.dataset.rowIndex)); render(true); return;
+            deletion.toggle(Number(button.dataset.rowIndex)); patchDeleteSelectionUi(button); return;
         }
         if (content.contains(button)) return;
         if (button.dataset.action === 'resize') return;
@@ -263,8 +300,8 @@ export function createBottomVisualization(initialSettings) {
         if (button.dataset.action === 'edit') { readTableData(); editor.begin(raw); }
         if (button.dataset.action === 'delete') { readTableData(); deletion.begin(raw, active); }
         if (button.dataset.action === 'cancel-delete') cancelDelete();
-        if (button.dataset.action === 'select-all-delete') { deletion.selectAll(); render(true); return; }
-        if (button.dataset.action === 'clear-delete') { deletion.clear(); render(true); return; }
+        if (button.dataset.action === 'select-all-delete') { deletion.selectAll(); patchDeleteSelectionUi(); return; }
+        if (button.dataset.action === 'clear-delete') { deletion.clear(); patchDeleteSelectionUi(); return; }
         if (button.dataset.action === 'delete-selected') {
             if (deleteDialog || !deletion.count) return;
             deleteDialog = createRuntimeScope('bottom-delete-confirm');

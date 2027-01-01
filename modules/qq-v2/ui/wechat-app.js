@@ -15,8 +15,9 @@ import {
 } from './media-kit.js';
 import { formatPlatformMoney } from './currency-utils.js';
 import {
-    asArray, asObject, asText, btn, el, formatStoryListTime, formatStoryTimeDivider,
-    shouldShowStoryTimeDivider, svgIcon as baseSvgIcon,
+    asArray, asObject, asText, btn, createPlatformDialogUi, createPlatformHandleId,
+    createPlatformMediaAttrs, el, estimateVoiceDurationSeconds, formatStoryListTime,
+    formatStoryTimeDivider, shouldShowStoryTimeDivider, svgIcon as baseSvgIcon,
 } from './platform-shell-kit.js';
 import {
     buildSelfEntity, createPlatformAppEngine, createPlatformIcons, iconBtn, makeCellRow,
@@ -29,21 +30,12 @@ import {
     openTransferDetailSheet,
 } from './platform-chat-room.js';
 
-const WX_UI = Object.freeze({
-    layerClass: 'yuzi-wx-layer', sheetBackdropClass: 'yuzi-wx-sheet-backdrop', actionSheetAttr: 'data-wx-action-sheet',
-    actionSheetClass: 'yuzi-wx-action-sheet', actionSheetTitleClass: 'yuzi-wx-action-sheet-title',
-    actionSheetBtnClass: 'yuzi-wx-action-sheet-btn', actionSheetDangerClass: 'is-danger',
-    actionSheetGapClass: 'yuzi-wx-action-sheet-gap', sheetDismissMs: 190,
-    modalBackdropClass: 'yuzi-wx-modal-backdrop', dialogClass: 'yuzi-wx-dialog', dialogBodyClass: 'yuzi-wx-dialog-body',
-    dialogTitleClass: 'yuzi-wx-dialog-title', dialogInputClass: 'yuzi-wx-dialog-input',
-    dialogActionsClass: 'yuzi-wx-dialog-actions', dialogBtnClass: 'yuzi-wx-dialog-btn',
-    dialogPrimaryClass: 'is-confirm', dialogDangerClass: 'is-danger',
-    libraryGridClass: 'yuzi-wx-library-grid', libraryItemClass: 'yuzi-wx-library-item',
+const WX_UI = createPlatformDialogUi('wx', {
+    actionSheetAttr: 'data-wx-action-sheet',
+    actionSheetGapClass: 'yuzi-wx-action-sheet-gap',
+    sheetDismissMs: 190,
 });
-const WX_MEDIA_ATTRS = Object.freeze({
-    scopePlatform: 'data-wx-scope-platform', scopeShared: 'data-wx-scope-shared', pickLocal: 'data-wx-pick-local',
-    pickLibrary: 'data-wx-pick-library', restoreShared: 'data-wx-restore-shared', clearAsset: 'data-wx-clear-asset',
-});
+const WX_MEDIA_ATTRS = createPlatformMediaAttrs('wx');
 const CONTACT_SECTION_KEYS = Object.freeze([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']);
 const CONTACT_PINYIN_BOUNDARIES = Object.freeze([
     ['A', '\u963f'], ['B', '\u516b'], ['C', '\u64e6'], ['D', '\u642d'], ['E', '\u86fe'], ['F', '\u53d1'],
@@ -114,12 +106,7 @@ const WX_CELL_BASE = Object.freeze({
 const wxCell = (opts) => makeCellRow({ ...WX_CELL_BASE, iconClass: 'is-sm-icon', extraClass: 'is-flush', ...opts });
 const wxInertPlain = (label, icon) => wxCell({ label, icon, extraClass: 'is-plain', inert: true });
 
-function wxIdFor(name, id = '') {
-    const seed = asText(id) || asText(name) || 'user';
-    let h = 5381;
-    for (let i = 0; i < seed.length; i += 1) h = ((h << 5) + h) ^ seed.charCodeAt(i);
-    return `wxid_${(h >>> 0).toString(36).slice(0, 8)}`;
-}
+const wxIdFor = (name, id = '') => createPlatformHandleId('wxid', name, id, 'user', 8);
 
 function formatBookmarkPreview(msg, stripFn) {
     if (!msg) return '';
@@ -133,11 +120,7 @@ function formatBookmarkPreview(msg, stripFn) {
     return ci ? `[${ci.label} · ${ci.detail}]` : (typeof stripFn === 'function' ? stripFn(raw) : raw);
 }
 
-function voiceSeconds(msg) {
-    const ms = Number(msg?.voice?.durationMs);
-    if (Number.isFinite(ms) && ms > 0) return Math.max(1, Math.min(60, Math.round(ms / 1000)));
-    return Math.max(2, Math.min(59, Math.ceil(parseQQVoiceText(asText(msg?.content)).displayText.length / 4)));
-}
+const voiceSeconds = (msg) => estimateVoiceDurationSeconds(msg, parseQQVoiceText(asText(msg?.content)).displayText, { max: 60 });
 
 function extractGroupMentions(conv, text) {
     if (conv?.kind !== 'group') return { mentionIds: [], mentionAll: false };
@@ -155,7 +138,10 @@ function groupContacts(list) {
         if (/^[A-Z]$/.test(latin)) return latin;
         if (!/[\u3400-\u9fff]/.test(first)) return '#';
         let b = '#';
-        for (const [l, bound] of CONTACT_PINYIN_BOUNDARIES) { if (CONTACT_COLLATOR.compare(first, bound) < 0) break; b = l; }
+        for (const [l, bound] of CONTACT_PINYIN_BOUNDARIES) {
+            if (CONTACT_COLLATOR.compare(first, bound) < 0) break;
+            b = l;
+        }
         return b;
     };
     const map = new Map();
@@ -218,7 +204,10 @@ export function createWeChatApp(opts = {}) {
                 title, defaultNote, amountPlaceholder: '输入金额（如 520）',
                 notePlaceholder: title === '发红包' ? '恭喜发财，大吉大利' : '添加转账说明（选填）',
                 confirmText: title === '发红包' ? '塞钱进红包' : '转账',
-                onSent: async () => { activeDrawer = ''; await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true }); },
+                onSent: async () => {
+                    activeDrawer = '';
+                    await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
+                },
             });
             const openSendVoice = (conv) => ctx.promptSendText(conv, {
                 title: '按住说话 · 发送语音', placeholder: '输入你想说的话（将发送为微信语音气泡）', multiline: true,
@@ -243,7 +232,8 @@ export function createWeChatApp(opts = {}) {
                         try {
                             const saved = await facade.intent.saveMedia({ media: { kind: 'chat-image', conversationId: conv.conversationId, mimeType: sel.file.type || 'image/png', blob: sel.file } });
                             if (!saved?.ok || !saved.media?.assetId) throw new Error(saved?.error?.message || '图片保存失败');
-                            pickedAssetId = saved.media.assetId; pickBtn.textContent = '已附加本地图片（可重新选择）';
+                            pickedAssetId = saved.media.assetId;
+                            pickBtn.textContent = '已附加本地图片（可重新选择）';
                         } catch (err) { ctx.reportError(err); }
                     }, { multiple: false, maxSizeMB: 8, onError: (m) => showToast(m || '图片读取失败') }));
                     wrap.append(pickBtn);
@@ -279,13 +269,17 @@ export function createWeChatApp(opts = {}) {
                 if (!searchActive) {
                     const pill = btn('', 'yuzi-wx-search-pill', { 'data-wx-search-open': '1' });
                     pill.append(WX_ICONS.search(), textEl('span', '', '搜索'));
-                    pill.addEventListener('click', () => { searchActive = true; void ctx.render(); });
+                    pill.addEventListener('click', () => {
+                        searchActive = true;
+                        void ctx.render();
+                    });
                     bar.append(pill);
                     return bar;
                 }
                 const field = el('div', 'yuzi-wx-search-field');
                 const input = el('input', 'yuzi-wx-search-input', { type: 'search', placeholder: '搜索', value: searchQuery, 'data-wx-search-input': '1' });
-                input.addEventListener('input', () => { searchQuery = input.value; onChange?.(); });
+                input.addEventListener('input', () => { searchQuery = input.value;
+                onChange?.(); });
                 field.append(WX_ICONS.search(), input);
                 const cancel = btn('取消', 'yuzi-wx-search-cancel');
                 cancel.addEventListener('click', () => {
@@ -303,7 +297,8 @@ export function createWeChatApp(opts = {}) {
                 if (!ctx.getRoot()) return;
                 ctx.closeOverlays();
                 plusMenuOpen = true;
-                const layer = el('div', 'yuzi-wx-layer'); layer.style.cssText = 'position:absolute;inset:0;z-index:28;';
+                const layer = el('div', 'yuzi-wx-layer');
+                layer.style.cssText = 'position:absolute;inset:0;z-index:28;';
                 const backdrop = el('div', 'yuzi-wx-plus-backdrop'), menu = el('div', 'yuzi-wx-plus-menu', { role: 'menu' });
                 let dispose = () => {};
                 [
@@ -346,9 +341,18 @@ export function createWeChatApp(opts = {}) {
                         renderActions: (conv, clearSwipe) => {
                             const unread = effectiveUnread(conv), acts = el('div', 'yuzi-wx-swipe-actions');
                             const markBtn = btn(unread > 0 ? '标为已读' : '标为未读', 'yuzi-wx-swipe-btn is-read');
-                            markBtn.addEventListener('click', (e) => { e.stopPropagation(); localUnreadOverrides.set(conv.conversationId, unread === 0); clearSwipe(); void ctx.render(); });
+                            markBtn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                localUnreadOverrides.set(conv.conversationId, unread === 0);
+                                clearSwipe();
+                                void ctx.render();
+                            });
                             const delBtn = btn('删除', 'yuzi-wx-swipe-btn is-delete');
-                            delBtn.addEventListener('click', (e) => { e.stopPropagation(); clearSwipe(); ctx.confirmDeleteConv(conv, { title: `删除与“${conv.title}”的聊天？`, confirmText: '删除' }); });
+                            delBtn.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                clearSwipe();
+                                ctx.confirmDeleteConv(conv, { title: `删除与“${conv.title}”的聊天？`, confirmText: '删除' });
+                            });
                             acts.append(markBtn, delBtn);
                             return [acts];
                         },
@@ -356,7 +360,8 @@ export function createWeChatApp(opts = {}) {
                             const unread = effectiveUnread(conv), prefs = getConvPrefs(ctx.getScopeId(), conv.conversationId);
                             const row = btn('', `yuzi-wx-chat-row${prefs.pinned ? ' is-pinned' : ''}`);
                             if (prefs.pinned) row.style.background = 'rgba(0, 0, 0, 0.03)';
-                            const avWrap = el('div', 'yuzi-wx-avatar-wrap'); avWrap.append(renderAvatar(conv));
+                            const avWrap = el('div', 'yuzi-wx-avatar-wrap');
+                            avWrap.append(renderAvatar(conv));
                             if (unread > 0) {
                                 const badge = textEl('span', `yuzi-wx-badge${prefs.muted ? ' is-muted-dot' : ''}`, prefs.muted ? '' : (unread > 99 ? '99+' : String(unread)));
                                 if (prefs.muted) badge.style.cssText = 'min-width:9px;width:9px;height:9px;padding:0;background:#9CA3AF;';
@@ -366,11 +371,18 @@ export function createWeChatApp(opts = {}) {
                             top.append(textEl('span', 'yuzi-wx-chat-row-name', conv.title || conv.formalName || '未命名'), textEl('span', 'yuzi-wx-chat-row-time', formatStoryListTime(conv.lastMessage?.storyTime, stateData.context.storyTime)));
                             const clean = session.formatCleanPreview(conv, ctx.getScopeId());
                             bot.append(textEl('div', 'yuzi-wx-chat-row-preview', clean || (!conv.lastMessage ? (conv.kind === 'group' ? `${asArray(conv.group?.members).length + 1} 人群聊` : '已添加为微信好友') : '')));
-                            if (prefs.muted) { const m = el('span', 'yuzi-wx-muted-icon', { title: '消息免打扰', 'aria-label': '消息免打扰' }); m.append(WX_ICONS.bellOff()); bot.append(m); }
+                            if (prefs.muted) {
+                                const m = el('span', 'yuzi-wx-muted-icon', { title: '消息免打扰', 'aria-label': '消息免打扰' });
+                                m.append(WX_ICONS.bellOff());
+                                bot.append(m);
+                            }
                             main.append(top, bot); row.append(avWrap, main);
                             return row;
                         },
-                        onRowClick: (conv, row) => { row.classList.add('is-tapped'); void ctx.openChat(conv.conversationId); },
+                        onRowClick: (conv, row) => {
+                            row.classList.add('is-tapped');
+                            void ctx.openChat(conv.conversationId);
+                        },
                     });
                 };
                 body.append(renderSearchBar(paintRows), listEl);
@@ -413,7 +425,10 @@ export function createWeChatApp(opts = {}) {
                         contacts.forEach((c) => {
                             const r = btn('', 'yuzi-wx-cell');
                             r.append(renderAvatar(c, 'is-sm'), textEl('span', 'yuzi-wx-cell-label', c.remark || c.formalName || c.title));
-                            r.addEventListener('click', () => { r.classList.add('is-tapped'); ctx.pushPage({ type: 'profile', conversationId: c.conversationId }); });
+                            r.addEventListener('click', () => {
+                                r.classList.add('is-tapped');
+                                ctx.pushPage({ type: 'profile', conversationId: c.conversationId });
+                            });
                             g.append(r);
                         });
                         listArea.append(g);
@@ -430,9 +445,12 @@ export function createWeChatApp(opts = {}) {
                         lb.addEventListener('click', () => {
                             if (letter === '↑') body.scrollTo({ top: 0, behavior: 'smooth' });
                             else sectionNodes.get(letter)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            bar.querySelectorAll('.is-active').forEach((n) => n.classList.remove('is-active')); lb.classList.add('is-active');
-                            shellWrap.querySelector('.yuzi-wx-letter-toast')?.remove(); clearTimeout(letterToastTimer);
-                            const toast = textEl('div', 'yuzi-wx-letter-toast', letter); shellWrap.append(toast);
+                            bar.querySelectorAll('.is-active').forEach((n) => n.classList.remove('is-active'));
+                            lb.classList.add('is-active');
+                            shellWrap.querySelector('.yuzi-wx-letter-toast')?.remove();
+                            clearTimeout(letterToastTimer);
+                            const toast = textEl('div', 'yuzi-wx-letter-toast', letter);
+                            shellWrap.append(toast);
                             letterToastTimer = setTimeout(() => toast.remove(), 600);
                         });
                         bar.append(lb);
@@ -448,7 +466,11 @@ export function createWeChatApp(opts = {}) {
                 const header = el('header', 'yuzi-wx-header');
                 header.append(el('div', 'yuzi-wx-header-left'), textEl('h1', 'yuzi-wx-header-title', '发现'), el('div', 'yuzi-wx-header-right'));
                 const body = ctx.createScrollBody();
-                const grp = (...rows) => { const g = el('section', 'yuzi-wx-cell-group'); g.append(...rows); return g; };
+                const grp = (...rows) => {
+                    const g = el('section', 'yuzi-wx-cell-group');
+                    g.append(...rows);
+                    return g;
+                };
                 body.append(
                     grp(wxCell({ label: '朋友圈', icon: WX_ICONS.moments, extraClass: 'is-plain', attrs: { 'data-wx-open-moments': '1' }, tapFeedback: true, onClick: () => ctx.pushPage({ type: 'moments' }) })),
                     grp(wxInertPlain('视频号', WX_ICONS.channels)),
@@ -469,9 +491,12 @@ export function createWeChatApp(opts = {}) {
                 const meBlock = el('section', 'yuzi-wx-me-block'), meCard = btn('', 'yuzi-wx-me-card');
                 const info = el('div', 'yuzi-wx-me-info'), wxid = el('p', 'yuzi-wx-me-wxid'), qrWrap = el('span');
                 qrWrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
-                const qr = WX_ICONS.qr(); qr.style.cssText = 'width:18px;height:18px;flex-shrink:0;';
-                const ch = WX_ICONS.chevronRight(); ch.style.cssText = 'width:16px;height:16px;flex-shrink:0;';
-                qrWrap.append(qr, ch); wxid.append(textEl('span', '', `微信号：${wxIdFor(selfName, 'self')}`), qrWrap);
+                const qr = WX_ICONS.qr();
+                qr.style.cssText = 'width:18px;height:18px;flex-shrink:0;';
+                const ch = WX_ICONS.chevronRight();
+                ch.style.cssText = 'width:16px;height:16px;flex-shrink:0;';
+                qrWrap.append(qr, ch);
+                wxid.append(textEl('span', '', `微信号：${wxIdFor(selfName, 'self')}`), qrWrap);
                 info.append(textEl('h2', 'yuzi-wx-me-name', selfName), wxid);
                 meCard.append(renderAvatar(selfEntity, 'is-lg'), info);
                 meCard.addEventListener('click', () => ctx.pushPage({ type: 'me-edit' }));
@@ -503,7 +528,11 @@ export function createWeChatApp(opts = {}) {
 
                 const row = (label, icon, onClick, value = '') => wxCell({ label, icon, extraClass: 'is-plain', value: value || null, tapFeedback: true, onClick });
                 const favCount = listBookmarks(ctx.getScopeId(), WECHAT_PLATFORM_ID).length;
-                const grp = (...rows) => { const g = el('section', 'yuzi-wx-cell-group'); g.append(...rows); return g; };
+                const grp = (...rows) => {
+                    const g = el('section', 'yuzi-wx-cell-group');
+                    g.append(...rows);
+                    return g;
+                };
                 body.append(
                     meBlock,
                     grp(wxInertPlain('服务', WX_ICONS.pay)),
@@ -511,7 +540,10 @@ export function createWeChatApp(opts = {}) {
                         row('收藏', WX_ICONS.favorites, () => ctx.pushPage({ type: 'favorites' }), favCount ? String(favCount) : ''),
                         row('朋友圈', WX_ICONS.album, () => ctx.pushPage({ type: 'moments' })),
                         wxInertPlain('卡包', WX_ICONS.cards),
-                        row('表情', WX_ICONS.yellowEmoji, () => void openPlatformStickerSheet({ facade, container: ctx.getRoot(), onSendSticker: () => showToast('请在聊天界面中点击发送表情'), onChanged: () => { mediaCache.invalidateStickers(); void ctx.render(); }, onToast: showToast })),
+                        row('表情', WX_ICONS.yellowEmoji, () => void openPlatformStickerSheet({ facade, container: ctx.getRoot(), onSendSticker: () => showToast('请在聊天界面中点击发送表情'), onChanged: () => {
+                            mediaCache.invalidateStickers();
+                            void ctx.render();
+                        }, onToast: showToast })),
                     ),
                     grp(row('设置', WX_ICONS.gear, () => ctx.pushPage({ type: 'settings' }))),
                 );
@@ -541,7 +573,10 @@ export function createWeChatApp(opts = {}) {
                                 const otherUnread = sd.conversations.filter((c) => c.conversationId !== api.cid && !getConvPrefs(ctx.getScopeId(), c.conversationId).muted).reduce((s, c) => s + effectiveUnread(c), 0);
                                 let pill = backBtn?.querySelector('.yuzi-wx-back-unread');
                                 if (otherUnread > 0 && backBtn) {
-                                    if (!pill) { pill = el('span', 'yuzi-wx-back-unread'); backBtn.append(pill); }
+                                    if (!pill) {
+                                        pill = el('span', 'yuzi-wx-back-unread');
+                                        backBtn.append(pill);
+                                    }
                                     pill.textContent = otherUnread > 99 ? '99+' : String(otherUnread);
                                 } else pill?.remove();
                             },
@@ -552,9 +587,16 @@ export function createWeChatApp(opts = {}) {
                         const { conv, isGroup, stateData: sd, selfName, resolvePersonName } = api.view;
                         const selfIdentity = buildSelfEntity(sd).entity;
                         const triggerTickle = (targetName, avEl) => {
-                            if (avEl) { avEl.classList.remove('is-tickled'); void avEl.offsetWidth; avEl.classList.add('is-tickled'); }
+                            if (avEl) {
+                                avEl.classList.remove('is-tickled');
+                                void avEl.offsetWidth;
+                                avEl.classList.add('is-tickled');
+                            }
                             const tipText = `你拍了拍${targetName}`;
-                            if (api.stream.isConnected) { api.stream.append(textEl('div', 'yuzi-wx-system-tip', tipText)); api.stream.scrollTop = api.stream.scrollHeight; }
+                            if (api.stream.isConnected) {
+                                api.stream.append(textEl('div', 'yuzi-wx-system-tip', tipText));
+                                api.stream.scrollTop = api.stream.scrollHeight;
+                            }
                             const prep = !isGroup ? prepareOutgoingSend(ctx.getScopeId(), api.cid, { isPoke: true }) : { silent: false };
                             void session.sendText(api.cid, `[拍一拍] ${tipText}`, { isGroup, ...(prep.silent ? { silent: true } : {}) }).then((r) => (r?.ok ? ctx.reloadChat(api.cid, { retain: true, scrollBottom: true }) : undefined)).catch(() => {});
                         };
@@ -585,7 +627,8 @@ export function createWeChatApp(opts = {}) {
                             const isSelf = msg.senderType === 'self';
                             const row = el('div', `yuzi-wx-msg-row${isSelf ? ' is-self' : ''}`, { 'data-wx-msg-id': msg.messageId });
                             const senderPerson = isSelf ? selfIdentity : isGroup ? (asArray(conv.group?.members).find((m) => m.personId === msg.senderId) || { formalName: msg.senderName || '群成员', avatarAssetId: msg.senderAvatarAssetId }) : conv;
-                            const avNode = renderAvatar(senderPerson, 'is-chat'); avNode.style.cursor = 'pointer';
+                            const avNode = renderAvatar(senderPerson, 'is-chat');
+                            avNode.style.cursor = 'pointer';
                             let clickTimer = null;
                             avNode.addEventListener('click', () => {
                                 if (clickTimer) {
@@ -606,9 +649,15 @@ export function createWeChatApp(opts = {}) {
 
                             const bindMenu = (target) => api.bindLongPress(target, () => openAnchoredMessageMenu(ctx, {
                                 conversation: conv, message: msg, anchorEl: target, visibleMessages: visibleMsgs, selfName, resolvePersonName,
-                                onQuote: async (m) => { quoteDrafts.set(api.cid, m); await ctx.render(); },
+                                onQuote: async (m) => {
+                                    quoteDrafts.set(api.cid, m);
+                                    await ctx.render();
+                                },
                                 isTranscriptExpanded: expandedTranscripts.has(msg.messageId),
-                                onToggleTranscript: async (m) => { expandedTranscripts.has(m.messageId) ? expandedTranscripts.delete(m.messageId) : expandedTranscripts.add(m.messageId); await ctx.render(); },
+                                onToggleTranscript: async (m) => {
+                                    expandedTranscripts.has(m.messageId) ? expandedTranscripts.delete(m.messageId) : expandedTranscripts.add(m.messageId);
+                                    await ctx.render();
+                                },
                                 isBookmarked: isMessageBookmarked(ctx.getScopeId(), msg.messageId, WECHAT_PLATFORM_ID),
                                 onBookmarkToggle: (m) => {
                                     const res = toggleMessageBookmark(ctx.getScopeId(), {
@@ -632,7 +681,8 @@ export function createWeChatApp(opts = {}) {
                                 ti.append(tr.status === 'accepted' ? WX_ICONS.check() : WX_ICONS.transferArrows());
                                 tc.append(textEl('div', 'yuzi-wx-transfer-amount', formatPlatformMoney(tr.amount, tr.currency, '人民币')),
                                     textEl('div', 'yuzi-wx-transfer-note', tr.status === 'accepted' ? (isSelf ? '已被接收' : '已收款') : (tr.status === 'returned' || tr.status === 'rejected') ? '已退还' : (asText(tr.note) || '请收款')));
-                                tb.append(ti, tc); card.append(tb, textEl('div', 'yuzi-wx-transfer-foot', '微信转账'));
+                                tb.append(ti, tc);
+                                card.append(tb, textEl('div', 'yuzi-wx-transfer-foot', '微信转账'));
                                 card.addEventListener('click', () => openTransferDetailSheet(ctx, conv, msg, {
                                     sheetClass: 'yuzi-wx-transfer-sheet', headerClass: 'yuzi-wx-header is-white-header', bodyClass: 'yuzi-wx-transfer-sheet-body',
                                     closeIcon: WX_ICONS.close, closeBtnClass: 'yuzi-wx-header-btn', defaultCurrency: '人民币', defaultNote: '微信转账',
@@ -641,7 +691,8 @@ export function createWeChatApp(opts = {}) {
                                     renderStatusVisual: (status, stLabel) => {
                                         const circle = el('div', `yuzi-wx-transfer-status-circle is-${status}`);
                                         circle.append(status === 'accepted' ? WX_ICONS.check() : WX_ICONS.transferArrows());
-                                        const stTitle = textEl('div', '', stLabel); stTitle.style.cssText = 'font-size:16px;font-weight:500;';
+                                        const stTitle = textEl('div', '', stLabel);
+                                        stTitle.style.cssText = 'font-size:16px;font-weight:500;';
                                         return [circle, stTitle];
                                     },
                                 }));
@@ -651,13 +702,21 @@ export function createWeChatApp(opts = {}) {
                                 const wrap = el('div', 'yuzi-wx-voice-wrap');
                                 const bubble = btn('', `yuzi-wx-bubble yuzi-wx-voice-bubble${playing ? ' is-playing' : ''}${loading ? ' is-voice-loading' : ''}`, { 'data-wx-voice-play': msg.messageId });
                                 bubble.style.minWidth = `${Math.min(205, 76 + secs * 3)}px`;
-                                const wave = WX_ICONS.voiceWave(); wave.classList.add('yuzi-wx-voice-wave');
+                                const wave = WX_ICONS.voiceWave();
+                                wave.classList.add('yuzi-wx-voice-wave');
                                 bubble.append(wave, textEl('span', '', loading ? '合成中…' : `${secs}"`));
                                 bubble.addEventListener('click', () => {
                                     listenedVoiceIds.add(msg.messageId);
-                                    void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => { expandedTranscripts.add(msg.messageId); void ctx.render(); } });
+                                    void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => {
+                                        expandedTranscripts.add(msg.messageId);
+                                        void ctx.render();
+                                    } });
                                 });
-                                bindMenu(bubble); wrap.append(bubble, buildVoiceTranscriptBtn(expandedTranscripts.has(msg.messageId), () => { expandedTranscripts.has(msg.messageId) ? expandedTranscripts.delete(msg.messageId) : expandedTranscripts.add(msg.messageId); void ctx.render(); }));
+                                bindMenu(bubble);
+                                wrap.append(bubble, buildVoiceTranscriptBtn(expandedTranscripts.has(msg.messageId), () => {
+                                    expandedTranscripts.has(msg.messageId) ? expandedTranscripts.delete(msg.messageId) : expandedTranscripts.add(msg.messageId);
+                                    void ctx.render();
+                                }));
                                 if (!isSelf && !listenedVoiceIds.has(msg.messageId)) wrap.append(el('span', 'yuzi-wx-voice-unread-dot', { 'aria-label': '未读语音' }));
                                 col.append(wrap);
                                 if (expandedTranscripts.has(msg.messageId)) col.append(textEl('div', 'yuzi-wx-voice-transcript', parseQQVoiceText(msg.content).displayText));
@@ -693,19 +752,28 @@ export function createWeChatApp(opts = {}) {
 
                     createComposer: (api) => {
                         const composerWrap = el('div', 'yuzi-wx-composer-wrap', { 'data-phone-bottom-bar': '' });
-                        const mentionBar = el('div', 'yuzi-wx-mention-bar'); mentionBar.hidden = true;
+                        const mentionBar = el('div', 'yuzi-wx-mention-bar');
+                        mentionBar.hidden = true;
                         if (api.isGroup) composerWrap.append(mentionBar);
 
                         const row = el('div', 'yuzi-wx-composer-row');
                         const voiceToggle = iconBtn(renderedVoiceMode ? WX_ICONS.keyboardBtn() : WX_ICONS.voiceBtn(), 'yuzi-wx-composer-icon',
-                            renderedVoiceMode ? '切换到键盘输入' : '切换到语音输入', () => { voiceInputMode = !voiceInputMode; activeDrawer = ''; void ctx.render(); }, { 'data-wx-voice-toggle': '1' });
+                            renderedVoiceMode ? '切换到键盘输入' : '切换到语音输入', () => {
+                                voiceInputMode = !voiceInputMode;
+                                activeDrawer = '';
+                                void ctx.render();
+                            }, { 'data-wx-voice-toggle': '1' });
                         row.append(voiceToggle);
 
                         let inputNode = null, holdBtn = null, quoteBarEl = null, renderedQuoteKey = '', drawerEl = null, renderTilesFn = null;
                         let lastRightSig = '';
                         const setComposerText = (t) => {
                             drafts.set(api.cid, t);
-                            if (inputNode) { inputNode.value = t; if (!t) inputNode.style.height = ''; ctx.composerAutoHeight.schedule(inputNode); }
+                            if (inputNode) {
+                                inputNode.value = t;
+                                if (!t) inputNode.style.height = '';
+                                ctx.composerAutoHeight.schedule(inputNode);
+                            }
                         };
                         const dispatchSend = () => {
                             if (!inputNode || !api.view.canSend) return;
@@ -713,7 +781,11 @@ export function createWeChatApp(opts = {}) {
                             if (!asText(raw)) return;
                             void api.submitText(raw, {
                                 drafts, quoteMap: quoteDrafts, getExtraSendOpts: (c) => extractGroupMentions(api.view.conv, c),
-                            }).catch((err) => { setComposerText(raw); syncRight(); ctx.reportError(err); });
+                            }).catch((err) => {
+                                setComposerText(raw);
+                                syncRight();
+                                ctx.reportError(err);
+                            });
                         };
 
                         if (renderedVoiceMode) {
@@ -723,19 +795,28 @@ export function createWeChatApp(opts = {}) {
                         } else {
                             inputNode = api.wireTextarea(el('textarea', 'yuzi-wx-input', { rows: '1', 'aria-label': '微信消息输入框', 'data-wx-input': '1' }), {
                                 drafts, onSubmit: dispatchSend,
-                                onFocus: () => { if (activeDrawer) { activeDrawer = ''; syncDrawer(); } },
+                                onFocus: () => { if (activeDrawer) {
+                                    activeDrawer = '';
+                                    syncDrawer();
+                                } },
                                 onInputExtra: () => {
                                     syncRight();
                                     if (!api.isGroup) return;
                                     const m = inputNode.value.slice(0, inputNode.selectionStart).match(/@([^\s@]*)$/u);
-                                    if (!m) { mentionBar.hidden = true; mentionBar.replaceChildren(); return; }
+                                    if (!m) {
+                                        mentionBar.hidden = true;
+                                        mentionBar.replaceChildren();
+                                        return;
+                                    }
                                     const q = m[1].toLowerCase(), list = asArray(api.view.conv.group?.members).filter((mb) => asText(mb.formalName).toLowerCase().includes(q));
                                     mentionBar.replaceChildren(...list.map((mb) => {
                                         const chip = btn(`@${mb.formalName}`, 'yuzi-wx-mention-chip');
                                         chip.addEventListener('click', () => {
                                             const before = inputNode.value.slice(0, inputNode.selectionStart).replace(/@[^\s@]*$/u, `@${mb.formalName} `);
                                             setComposerText(before + inputNode.value.slice(inputNode.selectionStart));
-                                            mentionBar.hidden = true; inputNode.focus(); syncRight();
+                                            mentionBar.hidden = true;
+                                            inputNode.focus();
+                                            syncRight();
                                         });
                                         return chip;
                                     }));
@@ -749,7 +830,8 @@ export function createWeChatApp(opts = {}) {
                             voiceInputMode = false; activeDrawer = '';
                             ctx.openStickerSheet(api.view.conv);
                         }, { 'data-wx-emoji-toggle': '1' });
-                        const rightSlot = el('div'); rightSlot.style.cssText = 'display:inline-flex;align-items:flex-end;gap:6px;';
+                        const rightSlot = el('div');
+                        rightSlot.style.cssText = 'display:inline-flex;align-items:flex-end;gap:6px;';
                         row.append(emojiBtn, rightSlot);
                         composerWrap.append(row);
 
@@ -794,20 +876,35 @@ export function createWeChatApp(opts = {}) {
 
                         const syncQuote = () => {
                             const q = quoteDrafts.get(api.cid);
-                            if (!q) { quoteBarEl?.remove(); quoteBarEl = null; renderedQuoteKey = ''; return; }
+                            if (!q) {
+                                quoteBarEl?.remove();
+                                quoteBarEl = null;
+                                renderedQuoteKey = '';
+                                return;
+                            }
                             const txt = `${q.senderName || '消息'}：${formatBookmarkPreview(q, session.stripCallIdSuffix)}`;
                             const k = `${asText(q.messageId)}|${txt}`;
                             if (quoteBarEl && renderedQuoteKey === k) return;
                             quoteBarEl?.remove();
                             const bar = el('div', 'yuzi-wx-quote-bar');
-                            bar.append(textEl('div', 'yuzi-wx-quote-bar-pill', txt), iconBtn(WX_ICONS.close(), 'yuzi-wx-header-btn', '取消引用', () => { quoteDrafts.delete(api.cid); void ctx.render(); }));
+                            bar.append(textEl('div', 'yuzi-wx-quote-bar-pill', txt), iconBtn(WX_ICONS.close(), 'yuzi-wx-header-btn', '取消引用', () => {
+                                quoteDrafts.delete(api.cid);
+                                void ctx.render();
+                            }));
                             composerWrap.insertBefore(bar, api.isGroup ? mentionBar : row);
                             quoteBarEl = bar; renderedQuoteKey = k;
                         };
 
                         const syncDrawer = () => {
-                            if (activeDrawer !== 'plus') { drawerEl?.remove(); drawerEl = renderTilesFn = null; return; }
-                            if (drawerEl && drawerEl.parentNode === composerWrap) { renderTilesFn?.(); return; }
+                            if (activeDrawer !== 'plus') {
+                                drawerEl?.remove();
+                                drawerEl = renderTilesFn = null;
+                                return;
+                            }
+                            if (drawerEl && drawerEl.parentNode === composerWrap) {
+                                renderTilesFn?.();
+                                return;
+                            }
                             const drawer = el('div', `yuzi-wx-drawer${animateDrawerNext ? ' is-animating' : ''}`, { 'data-wx-plus-drawer': '1' });
                             animateDrawerNext = false;
                             const grid = el('div', 'yuzi-wx-plus-grid');
@@ -815,23 +912,41 @@ export function createWeChatApp(opts = {}) {
                                 [
                                     { label: '相册', icon: WX_ICONS.gallery, onClick: () => openSendMedia(api.view.conv, 'image') },
                                     { label: '拍摄', icon: WX_ICONS.camera, onClick: () => openSendMedia(api.view.conv, 'video') },
-                                    { label: '视频通话', icon: WX_ICONS.video, onClick: () => { activeDrawer = ''; ctx.openCallChoiceSheet(api.view.conv, api.view.stateData, { title: '发起通话' }); } },
+                                    { label: '视频通话', icon: WX_ICONS.video, onClick: () => {
+                                        activeDrawer = '';
+                                        ctx.openCallChoiceSheet(api.view.conv, api.view.stateData, { title: '发起通话' });
+                                    } },
                                     { label: '位置', icon: WX_ICONS.location, onClick: () => openSendLocation(api.view.conv) },
                                     { label: '红包', icon: WX_ICONS.redPacket, onClick: () => openTransfer(api.view.conv, '发红包', '恭喜发财，大吉大利') },
                                     { label: '转账', icon: WX_ICONS.transferArrows, onClick: () => openTransfer(api.view.conv) },
                                     { label: '语音输入', icon: WX_ICONS.voiceBtn, onClick: () => openSendVoice(api.view.conv) },
-                                    { label: '收藏', icon: WX_ICONS.favoritesPlain, allowReadOnly: true, onClick: () => { activeDrawer = ''; ctx.pushPage({ type: 'favorites' }); } },
+                                    { label: '收藏', icon: WX_ICONS.favoritesPlain, allowReadOnly: true, onClick: () => {
+                                        activeDrawer = '';
+                                        ctx.pushPage({ type: 'favorites' });
+                                    } },
                                 ],
                                 [
-                                    { label: '语音通话', icon: WX_ICONS.phone, onClick: () => { activeDrawer = ''; ctx.startCall(api.view.conv, 'voice', api.view.stateData); } },
-                                    { label: '表情', icon: WX_ICONS.emojiBtn, onClick: () => { activeDrawer = ''; ctx.openStickerSheet(api.view.conv); } },
-                                    { label: '请求回复', icon: WX_ICONS.refresh, allowReadOnly: true, onClick: async () => { activeDrawer = ''; await api.triggerRetry(); } },
+                                    { label: '语音通话', icon: WX_ICONS.phone, onClick: () => {
+                                        activeDrawer = '';
+                                        ctx.startCall(api.view.conv, 'voice', api.view.stateData);
+                                    } },
+                                    { label: '表情', icon: WX_ICONS.emojiBtn, onClick: () => {
+                                        activeDrawer = '';
+                                        ctx.openStickerSheet(api.view.conv);
+                                    } },
+                                    { label: '请求回复', icon: WX_ICONS.refresh, allowReadOnly: true, onClick: async () => {
+                                        activeDrawer = '';
+                                        await api.triggerRetry();
+                                    } },
                                 ],
                             ];
                             renderTilesFn = () => grid.replaceChildren(...(tilePages[plusDrawerPage] || tilePages[0]).map((t) => {
                                 const b = btn('', 'yuzi-wx-plus-tile', { 'data-wx-tile': t.label }), box = el('span', 'yuzi-wx-plus-tile-box');
-                                box.append(t.icon()); b.append(box, textEl('span', '', t.label));
-                                b.disabled = !api.view.canSend && !t.allowReadOnly; b.addEventListener('click', t.onClick); return b;
+                                box.append(t.icon());
+                                b.append(box, textEl('span', '', t.label));
+                                b.disabled = !api.view.canSend && !t.allowReadOnly;
+                                b.addEventListener('click', t.onClick);
+                                return b;
                             }));
                             renderTilesFn();
                             const dots = el('div', 'yuzi-wx-drawer-dots');
@@ -845,14 +960,19 @@ export function createWeChatApp(opts = {}) {
                                 });
                                 dots.append(d);
                             });
-                            drawer.append(grid, dots); composerWrap.append(drawer); drawerEl = drawer;
+                            drawer.append(grid, dots);
+                            composerWrap.append(drawer);
+                            drawerEl = drawer;
                         };
 
                         return {
                             el: composerWrap, getInput: () => inputNode,
                             sync: () => {
                                 const canSend = api.view.canSend;
-                                if (inputNode) { inputNode.disabled = !canSend; inputNode.setAttribute('placeholder', canSend ? '' : '当前会话只读'); }
+                                if (inputNode) {
+                                    inputNode.disabled = !canSend;
+                                    inputNode.setAttribute('placeholder', canSend ? '' : '当前会话只读');
+                                }
                                 if (holdBtn) holdBtn.disabled = !canSend;
                                 emojiBtn.disabled = !canSend;
                                 syncRight(); syncQuote(); syncDrawer();
@@ -869,7 +989,10 @@ export function createWeChatApp(opts = {}) {
                 const frag = document.createDocumentFragment();
                 frag.append(renderSubHeader('', { rightBtn: iconBtn(WX_ICONS.moreDots(), 'yuzi-wx-header-btn', '资料设置', () => ctx.pushPage({ type: 'chat-info', conversationId: conv.conversationId })), white: true }));
                 const body = ctx.createScrollBody(), block = el('section', 'yuzi-wx-me-block'), card = el('div', 'yuzi-wx-me-card');
-                const av = renderAvatar(conv, 'is-lg'); av.style.cursor = 'pointer'; av.title = '点击更换或查看头像'; av.addEventListener('click', () => openFriendAvatar(conv));
+                const av = renderAvatar(conv, 'is-lg');
+                av.style.cursor = 'pointer';
+                av.title = '点击更换或查看头像';
+                av.addEventListener('click', () => openFriendAvatar(conv));
                 const info = el('div', 'yuzi-wx-me-info');
                 info.append(textEl('h2', 'yuzi-wx-me-name', conv.remark || conv.formalName || conv.title), textEl('p', 'yuzi-wx-me-wxid', `微信号：${wxIdFor(conv.formalName, conv.personId)}`));
                 if (conv.remark && conv.formalName && conv.remark !== conv.formalName) info.append(textEl('p', 'yuzi-wx-me-wxid', `昵称：${conv.formalName}`));
@@ -884,7 +1007,8 @@ export function createWeChatApp(opts = {}) {
                 if (conv.personId) g1.append(wxCell({ label: '联系人音色', value: conv.voice?.name || (conv.voiceId ? '已配置' : '未配置'), attrs: { 'data-wx-contact-voice': conv.personId }, onClick: () => void ctx.openContactVoice(conv.personId, conv.voiceId, conv.voice) }));
 
                 const g2 = el('section', 'yuzi-wx-cell-group');
-                const sendBtn = btn('', 'yuzi-wx-profile-action'); sendBtn.append(WX_ICONS.tabChat(false), textEl('span', '', conv.status === 'readonly' ? '查看聊天记录' : '发消息'));
+                const sendBtn = btn('', 'yuzi-wx-profile-action');
+                sendBtn.append(WX_ICONS.tabChat(false), textEl('span', '', conv.status === 'readonly' ? '查看聊天记录' : '发消息'));
                 sendBtn.addEventListener('click', async () => {
                     if (conv.status === 'contact' && typeof facade.intent.activatePrivateContact === 'function') {
                         const r = await facade.intent.activatePrivateContact({ conversationId: conv.conversationId });
@@ -892,7 +1016,8 @@ export function createWeChatApp(opts = {}) {
                     }
                     ctx.pageStack.pop(); void ctx.openChat(conv.conversationId);
                 });
-                const callBtn = btn('', 'yuzi-wx-profile-action'); callBtn.append(WX_ICONS.video(), textEl('span', '', '音视频通话'));
+                const callBtn = btn('', 'yuzi-wx-profile-action');
+                callBtn.append(WX_ICONS.video(), textEl('span', '', '音视频通话'));
                 callBtn.addEventListener('click', () => ctx.openCallChoiceSheet(conv, stateData));
                 g2.append(sendBtn, callBtn);
                 if (conv.status !== 'readonly') {
@@ -902,7 +1027,9 @@ export function createWeChatApp(opts = {}) {
                         onConfirm: async () => {
                             const r = await facade.intent.removePrivateFriend?.({ conversationId: conv.conversationId });
                             if (!r?.ok) throw new Error(r?.error?.message || '删除失败');
-                            session.resetMessages(conv.conversationId); ctx.pageStack.pop(); await ctx.render();
+                            session.resetMessages(conv.conversationId);
+                            ctx.pageStack.pop();
+                            await ctx.render();
                         },
                     }));
                     g2.append(rm);
@@ -925,7 +1052,8 @@ export function createWeChatApp(opts = {}) {
                     tile.addEventListener('click', () => (isGroup ? ctx.openGroupManage(conv, stateData) : ctx.pushPage({ type: 'profile', conversationId: conv.conversationId })));
                     grid.append(tile);
                 });
-                const addTile = btn('', 'yuzi-wx-member-tile'), addBox = el('span', 'yuzi-wx-member-add-box'); addBox.append(WX_ICONS.plus());
+                const addTile = btn('', 'yuzi-wx-member-tile'), addBox = el('span', 'yuzi-wx-member-add-box');
+                addBox.append(WX_ICONS.plus());
                 addTile.append(addBox, textEl('span', 'yuzi-wx-member-tile-name', isGroup ? '群管理' : '拉人建群'));
                 addTile.addEventListener('click', () => (isGroup ? ctx.openGroupManage(conv, stateData) : openCreateGroup(stateData.conversations)));
                 grid.append(addTile);
@@ -967,8 +1095,13 @@ export function createWeChatApp(opts = {}) {
                 else {
                     const g = el('section', 'yuzi-wx-cell-group');
                     groups.forEach((c) => {
-                        const r = btn('', 'yuzi-wx-cell'); r.append(renderAvatar(c, 'is-sm'), textEl('span', 'yuzi-wx-cell-label', `${c.title} (${asArray(c.group?.members).length + 1})`));
-                        r.addEventListener('click', () => { ctx.pageStack.pop(); r.classList.add('is-tapped'); void ctx.openChat(c.conversationId); });
+                        const r = btn('', 'yuzi-wx-cell');
+                        r.append(renderAvatar(c, 'is-sm'), textEl('span', 'yuzi-wx-cell-label', `${c.title} (${asArray(c.group?.members).length + 1})`));
+                        r.addEventListener('click', () => {
+                            ctx.pageStack.pop();
+                            r.classList.add('is-tapped');
+                            void ctx.openChat(c.conversationId);
+                        });
                         g.append(r);
                     });
                     body.append(g);
@@ -989,7 +1122,8 @@ export function createWeChatApp(opts = {}) {
                     mediaKind: 'profile-background', library: 'profile-background', currentAssetId: coverId,
                     hasOverride: hasPlatformCoverOverride(stateData.selfProfile, WECHAT_PLATFORM_ID),
                 }));
-                const me = el('div', 'yuzi-wx-moments-me'); me.append(textEl('span', 'yuzi-wx-moments-me-name', selfName), renderAvatar(selfProfile, 'is-lg'));
+                const me = el('div', 'yuzi-wx-moments-me');
+                me.append(textEl('span', 'yuzi-wx-moments-me-name', selfName), renderAvatar(selfProfile, 'is-lg'));
                 cover.append(me);
                 body.append(cover, buildSocialFeedStreamNode({
                     platform: WECHAT_PLATFORM_ID, scopeId: ctx.getScopeId(), facade, friends: stateData.conversations,
@@ -1002,7 +1136,8 @@ export function createWeChatApp(opts = {}) {
             }
 
             function renderMeEditPage(stateData) {
-                const frag = document.createDocumentFragment(); frag.append(renderSubHeader('个人信息'));
+                const frag = document.createDocumentFragment();
+                frag.append(renderSubHeader('个人信息'));
                 const body = ctx.createScrollBody(), { selfName, entity: selfEntity } = buildSelfEntity(stateData);
                 const g = el('section', 'yuzi-wx-cell-group');
                 const avRow = wxCell({
@@ -1044,7 +1179,8 @@ export function createWeChatApp(opts = {}) {
                     if (page.type === 'moments') return renderMomentsPage(sd);
                     if (page.type === 'favorites') return renderPlatformBookmarksPage(ctx, { header: renderSubHeader('收藏'), emptyClass: 'yuzi-wx-empty', emptyText: '暂无收藏内容\n聊天中长按或右键任意消息选择「收藏」即可保存', itemAttr: 'data-wx-bookmark-id', delClass: 'yuzi-ux-post-act is-danger' });
                     if (page.type === 'settings') {
-                        const frag = document.createDocumentFragment(); frag.append(renderSubHeader('设置'));
+                        const frag = document.createDocumentFragment();
+                        frag.append(renderSubHeader('设置'));
                         const b = ctx.createScrollBody(), g = el('section', 'yuzi-wx-cell-group');
                         g.append(wxCell({ label: '前往 QQ、微信设置', attrs: { 'data-wx-open-comm-settings': '1' }, onClick: () => openSettingsEntry('comm') }));
                         b.append(g, textEl('div', 'yuzi-wx-contacts-footer', 'AI 接口、发送键模式、拟真节奏、世界书、图片与表情库已统一收拢至手机「设置 → QQ、微信设置」，五端共用、改一处即同步。'));

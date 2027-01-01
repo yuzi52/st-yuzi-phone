@@ -51,42 +51,36 @@ const PLATFORM_BY_ID = Object.freeze(Object.fromEntries(
     MESSAGING_PLATFORMS.map((platform) => [platform.id, platform]),
 ));
 
-export function normalizeMessagingPlatform(value) {
-    const raw = String(value ?? '').trim().toLowerCase();
-    if (raw === WECHAT_PLATFORM_ID || raw === 'weixin' || raw === 'wx' || raw === '微信') {
-        return WECHAT_PLATFORM_ID;
-    }
-    if (raw === LINE_PLATFORM_ID || raw === '连我' || raw === 'ライン') {
-        return LINE_PLATFORM_ID;
-    }
-    if (raw === WHATSAPP_PLATFORM_ID || raw === 'wa' || raw === 'whats app' || raw === '瓦萨普' || raw === 'ワッツアップ') {
-        return WHATSAPP_PLATFORM_ID;
-    }
-    if (raw === KAKAOTALK_PLATFORM_ID || raw === 'kakao' || raw === 'kt' || raw === '카톡' || raw === '카카오톡' || raw === 'カカオ' || raw === 'カカオトーク') {
-        return KAKAOTALK_PLATFORM_ID;
-    }
-    return QQ_PLATFORM_ID;
-}
+const PLATFORM_ALIAS_MAP = Object.freeze(Object.assign(Object.create(null), {
+    [QQ_PLATFORM_ID]: QQ_PLATFORM_ID,
+    [WECHAT_PLATFORM_ID]: WECHAT_PLATFORM_ID,
+    weixin: WECHAT_PLATFORM_ID,
+    wx: WECHAT_PLATFORM_ID,
+    '微信': WECHAT_PLATFORM_ID,
+    [LINE_PLATFORM_ID]: LINE_PLATFORM_ID,
+    '连我': LINE_PLATFORM_ID,
+    'ライン': LINE_PLATFORM_ID,
+    [WHATSAPP_PLATFORM_ID]: WHATSAPP_PLATFORM_ID,
+    wa: WHATSAPP_PLATFORM_ID,
+    'whats app': WHATSAPP_PLATFORM_ID,
+    '瓦萨普': WHATSAPP_PLATFORM_ID,
+    'ワッツアップ': WHATSAPP_PLATFORM_ID,
+    [KAKAOTALK_PLATFORM_ID]: KAKAOTALK_PLATFORM_ID,
+    kakao: KAKAOTALK_PLATFORM_ID,
+    kt: KAKAOTALK_PLATFORM_ID,
+    '카톡': KAKAOTALK_PLATFORM_ID,
+    '카카오톡': KAKAOTALK_PLATFORM_ID,
+    'カカオ': KAKAOTALK_PLATFORM_ID,
+    'カカオトーク': KAKAOTALK_PLATFORM_ID,
+}));
 
 export function tryParseMessagingPlatform(value) {
     const raw = String(value ?? '').trim().toLowerCase();
-    if (!raw) return '';
-    if (raw === WECHAT_PLATFORM_ID || raw === 'weixin' || raw === 'wx' || raw === '微信') {
-        return WECHAT_PLATFORM_ID;
-    }
-    if (raw === LINE_PLATFORM_ID || raw === '连我' || raw === 'ライン') {
-        return LINE_PLATFORM_ID;
-    }
-    if (raw === WHATSAPP_PLATFORM_ID || raw === 'wa' || raw === 'whats app' || raw === '瓦萨普' || raw === 'ワッツアップ') {
-        return WHATSAPP_PLATFORM_ID;
-    }
-    if (raw === KAKAOTALK_PLATFORM_ID || raw === 'kakao' || raw === 'kt' || raw === '카톡' || raw === '카카오톡' || raw === 'カカオ' || raw === 'カカオトーク') {
-        return KAKAOTALK_PLATFORM_ID;
-    }
-    if (raw === QQ_PLATFORM_ID) {
-        return QQ_PLATFORM_ID;
-    }
-    return '';
+    return raw ? (PLATFORM_ALIAS_MAP[raw] || '') : '';
+}
+
+export function normalizeMessagingPlatform(value) {
+    return tryParseMessagingPlatform(value) || QQ_PLATFORM_ID;
 }
 
 export function getMessagingPlatformDefinition(platform) {
@@ -95,10 +89,9 @@ export function getMessagingPlatformDefinition(platform) {
 
 export function resolveMessagingPlatformLabel(platform, fallbackChannelName = 'QQ') {
     const normalized = normalizeMessagingPlatform(platform);
-    if (normalized === WECHAT_PLATFORM_ID) return '微信';
-    if (normalized === LINE_PLATFORM_ID) return 'LINE';
-    if (normalized === WHATSAPP_PLATFORM_ID) return 'WhatsApp';
-    if (normalized === KAKAOTALK_PLATFORM_ID) return 'KakaoTalk';
+    if (normalized !== QQ_PLATFORM_ID) {
+        return PLATFORM_BY_ID[normalized]?.name || 'QQ';
+    }
     return String(fallbackChannelName ?? '').trim() || 'QQ';
 }
 

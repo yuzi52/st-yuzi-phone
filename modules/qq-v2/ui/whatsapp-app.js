@@ -7,15 +7,17 @@ import {
     listBookmarks, listSocialPosts, toggleMessageBookmark, toggleMessageReaction,
     toggleSocialPostLike, updateGlobalUxSettings, updateSocialPostImage,
 } from './client-store.js';
-import { getPresenceUiForPlatform, getSelfMessageReceiptState, isPacingTyping } from './pacing-engine.js';
+import {
+    getLatestNonSelfMessageSequence, getPresenceUiForPlatform, getSelfMessageReceiptState, isPacingTyping,
+} from './pacing-engine.js';
 import { formatPlatformMoney } from './currency-utils.js';
 import { formatCallDuration, openCallTranscriptModal, parseCallBubbleMessage } from './call-overlay.js';
 import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
 import { buildImageGenButton, hasPlatformAvatarOverride, resolvePlatformAvatarAssetId } from './media-kit.js';
 import { buildPlatformMessageActions, openPlatformReactionContextOverlay } from './platform-dialogs-kit.js';
 import {
-    asArray, asObject, asText, btn, el, formatStoryListTime, formatStoryTimeDivider,
-    hashSeed, parseStoryTime, pickPaletteColor, svgIcon,
+    asArray, asObject, asText, btn, createPlatformDialogUi, el, formatStoryListTime,
+    formatStoryTimeDivider, hashSeed, parseStoryTime, pickPaletteColor, svgIcon,
 } from './platform-shell-kit.js';
 import {
     buildSelfEntity, createPlatformAppEngine, createPlatformIcons, iconBtn, makeCellRow,
@@ -34,16 +36,18 @@ import {
 
 const generatingStatusPostIds = new Set();
 const SELF_ID = '__self__';
-const WA_UI = Object.freeze({
-    layerClass: 'yuzi-wa-layer', sheetBackdropClass: 'yuzi-wa-sheet-backdrop', actionSheetClass: 'yuzi-wa-sheet-card',
-    actionSheetCancelCardClass: 'yuzi-wa-sheet-card', actionSheetTitleClass: 'yuzi-wa-sheet-title',
-    actionSheetBtnClass: 'yuzi-wa-sheet-btn', actionSheetDangerClass: 'is-danger', actionSheetCancelBtnClass: 'is-cancel',
-    modalBackdropClass: 'yuzi-wa-dialog-backdrop', dialogClass: 'yuzi-wa-dialog', dialogBodyClass: 'yuzi-wa-dialog-body',
-    dialogTitleClass: 'yuzi-wa-dialog-title', dialogInputClass: 'yuzi-wa-dialog-input',
-    dialogActionsClass: 'yuzi-wa-dialog-actions', dialogBtnClass: 'yuzi-wa-dialog-btn',
-    dialogPrimaryClass: 'is-primary', dialogDangerClass: 'is-danger',
-    libraryGridClass: 'yuzi-wa-library-grid', libraryItemClass: 'yuzi-wa-library-item',
-    pickLocalLabel: '从相册上传图片', pickLibraryLabel: '从图片资料库选择', clearBgLabel: '恢复默认', clearBgToast: '已恢复默认',
+const WA_UI = createPlatformDialogUi('wa', {
+    actionSheetClass: 'yuzi-wa-sheet-card',
+    actionSheetCancelCardClass: 'yuzi-wa-sheet-card',
+    actionSheetTitleClass: 'yuzi-wa-sheet-title',
+    actionSheetBtnClass: 'yuzi-wa-sheet-btn',
+    actionSheetCancelBtnClass: 'is-cancel',
+    modalBackdropClass: 'yuzi-wa-dialog-backdrop',
+    dialogPrimaryClass: 'is-primary',
+    pickLocalLabel: '从相册上传图片',
+    pickLibraryLabel: '从图片资料库选择',
+    clearBgLabel: '恢复默认',
+    clearBgToast: '已恢复默认',
 });
 const AVATAR_PALETTE = ['#1DAA61', '#00A884', '#0284C7', '#7F66FF', '#FF7A59', '#E11D48', '#D97706', '#2563EB', '#0F766E'];
 const GROUP_NAME_COLORS = ['#C084FC', '#2DD4BF', '#FB923C', '#38BDF8', '#F472B6', '#34D399', '#FBBF24'];
@@ -122,14 +126,20 @@ function formatListTime(st, cur) {
 
 function formatBubbleTime(st) {
     const ts = parseStoryTime(st);
-    if (ts !== null) { const d = new Date(ts); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; }
+    if (ts !== null) {
+        const d = new Date(ts);
+        return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+    }
     const m = asText(st).match(/(\d{1,2}:\d{2})/);
     return m ? m[1] : asText(st).slice(-5);
 }
 
 function generateWaveformHeights(seedText, count = 24) {
     let s = hashSeed(seedText, 'WA') || 1337;
-    return Array.from({ length: count }, () => { s = Math.imul(s ^ (s >>> 13), 1597334677) >>> 0; return 22 + (s % 74); });
+    return Array.from({ length: count }, () => {
+        s = Math.imul(s ^ (s >>> 13), 1597334677) >>> 0;
+        return 22 + (s % 74);
+    });
 }
 
 function messagePreviewText(msg, stripFn) {
@@ -154,15 +164,21 @@ export function createWhatsAppApp(opts = {}) {
         onBeforePop: () => { openDrawer = ''; },
         onTabSwitch: () => { searchQuery = ''; openDrawer = ''; },
         onOpenChat: () => { openDrawer = ''; },
-        onReset: () => { activeFilter = 'all'; searchQuery = ''; openDrawer = ''; },
+        onReset: () => {
+            activeFilter = 'all';
+            searchQuery = '';
+            openDrawer = '';
+        },
 
         setup(ctx) {
             const { facade, session, voiceController, imageGenController, modalKit, renderAvatar, showToast } = ctx;
             const tabBar = (u) => ctx.renderTabBar(WA_TABS, u);
             const createBody = (grouped = false) => ctx.createScrollBody(grouped ? 'is-grouped' : '', grouped ? '8px 16px 28px' : '0');
             const buildTabHeader = (title, { grouped = false, left = el('div'), right = el('div') } = {}) => {
-                const top = el('div', grouped ? 'yuzi-wa-top-bar is-grouped' : 'yuzi-wa-top-bar'); top.append(left, right);
-                const tw = el('div', grouped ? 'yuzi-wa-large-title-wrap is-grouped' : 'yuzi-wa-large-title-wrap'); tw.append(textEl('h1', 'yuzi-wa-large-title', title));
+                const top = el('div', grouped ? 'yuzi-wa-top-bar is-grouped' : 'yuzi-wa-top-bar');
+                top.append(left, right);
+                const tw = el('div', grouped ? 'yuzi-wa-large-title-wrap is-grouped' : 'yuzi-wa-large-title-wrap');
+                tw.append(textEl('h1', 'yuzi-wa-large-title', title));
                 return [top, tw];
             };
             const buildSubHeader = (title, rightEl = el('div')) => {
@@ -192,7 +208,10 @@ export function createWhatsAppApp(opts = {}) {
             const openTransfer = (conv, { title = 'WhatsApp Pay 转账', onSent } = {}) => ctx.openTransfer(conv, {
                 title, defaultNote: 'WhatsApp Pay', amountPlaceholder: '输入金额（如 100）', notePlaceholder: '备注（选填）',
                 confirmText: '确认转账', emptyGroupText: '当前群组暂无可选收款成员', recipientFirst: true, recipientAttr: 'data-wa-transfer-recipient',
-                onSent: async () => { openDrawer = ''; if (onSent) await onSent(); else await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true }); },
+                onSent: async () => {
+                    openDrawer = '';
+                    if (onSent) await onSent(); else await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
+                },
             });
 
             // ---------- TAB: 对话 ----------
@@ -232,16 +251,28 @@ export function createWhatsAppApp(opts = {}) {
 
                 const searchWrap = el('div', 'yuzi-wa-search-wrap'), searchBox = el('div', 'yuzi-wa-search-box');
                 const searchInput = el('input', 'yuzi-wa-search-input', { type: 'search', placeholder: '搜索', value: searchQuery });
-                const clearBtn = btn('清除', 'yuzi-wa-search-clear'); clearBtn.hidden = !searchQuery;
-                searchInput.addEventListener('input', () => { searchQuery = searchInput.value; clearBtn.hidden = !searchQuery; paintList(); });
-                clearBtn.addEventListener('click', () => { searchQuery = ''; searchInput.value = ''; clearBtn.hidden = true; paintList(); });
-                searchBox.append(WA_ICONS.search(), searchInput, clearBtn); searchWrap.append(searchBox);
+                const clearBtn = btn('清除', 'yuzi-wa-search-clear');
+                clearBtn.hidden = !searchQuery;
+                searchInput.addEventListener('input', () => {
+                    searchQuery = searchInput.value;
+                    clearBtn.hidden = !searchQuery;
+                    paintList();
+                });
+                clearBtn.addEventListener('click', () => {
+                    searchQuery = '';
+                    searchInput.value = '';
+                    clearBtn.hidden = true;
+                    paintList();
+                });
+                searchBox.append(WA_ICONS.search(), searchInput, clearBtn);
+                searchWrap.append(searchBox);
 
                 const unreadCount = stateData.conversations.filter((c) => (Number(c.unreadCount) || 0) > 0).length;
                 const filterBar = el('div', 'yuzi-wa-filter-bar');
                 [['all', '全部'], ['unread', unreadCount ? `未读 ${unreadCount}` : '未读'], ['favs', '收藏'], ['groups', '群组']].forEach(([id, label]) => {
                     const p = btn(label, `yuzi-wa-filter-pill${activeFilter === id ? ' is-active' : ''}`, { 'data-wa-filter': id });
-                    p.addEventListener('click', () => { activeFilter = id; void ctx.render(); });
+                    p.addEventListener('click', () => { activeFilter = id;
+                    void ctx.render(); });
                     filterBar.append(p);
                 });
 
@@ -261,12 +292,25 @@ export function createWhatsAppApp(opts = {}) {
                         renderActions: (conv, clearSwipe) => {
                             const prefs = getConvPrefs(ctx.getScopeId(), conv.conversationId);
                             const leftA = el('div', 'yuzi-wa-swipe-actions-left'), rightA = el('div', 'yuzi-wa-swipe-actions-right');
-                            const pinB = btn('', 'yuzi-wa-swipe-btn is-pin'); pinB.append(WA_ICONS.pin(), document.createTextNode(prefs.pinned ? '取消置顶' : '置顶'));
-                            pinB.addEventListener('click', () => { clearSwipe(); ctx.togglePinPref(conv.conversationId, !prefs.pinned); }); leftA.append(pinB);
-                            const muteB = btn('', 'yuzi-wa-swipe-btn is-mute'); muteB.append(WA_ICONS.bellOff(), document.createTextNode(prefs.muted ? '取消静音' : '静音'));
-                            muteB.addEventListener('click', () => { clearSwipe(); ctx.toggleMutePref(conv.conversationId, !prefs.muted); });
-                            const delB = btn('', 'yuzi-wa-swipe-btn is-delete'); delB.append(WA_ICONS.trash(), document.createTextNode('删除'));
-                            delB.addEventListener('click', () => { clearSwipe(); ctx.confirmDeleteConv(conv); });
+                            const pinB = btn('', 'yuzi-wa-swipe-btn is-pin');
+                            pinB.append(WA_ICONS.pin(), document.createTextNode(prefs.pinned ? '取消置顶' : '置顶'));
+                            pinB.addEventListener('click', () => {
+                                clearSwipe();
+                                ctx.togglePinPref(conv.conversationId, !prefs.pinned);
+                            });
+                            leftA.append(pinB);
+                            const muteB = btn('', 'yuzi-wa-swipe-btn is-mute');
+                            muteB.append(WA_ICONS.bellOff(), document.createTextNode(prefs.muted ? '取消静音' : '静音'));
+                            muteB.addEventListener('click', () => {
+                                clearSwipe();
+                                ctx.toggleMutePref(conv.conversationId, !prefs.muted);
+                            });
+                            const delB = btn('', 'yuzi-wa-swipe-btn is-delete');
+                            delB.append(WA_ICONS.trash(), document.createTextNode('删除'));
+                            delB.addEventListener('click', () => {
+                                clearSwipe();
+                                ctx.confirmDeleteConv(conv);
+                            });
                             rightA.append(muteB, delB);
                             return [leftA, rightA];
                         },
@@ -287,13 +331,26 @@ export function createWhatsAppApp(opts = {}) {
                                 prev.append(textEl('span', 'yuzi-wa-chat-row-preview-text', clean || '点击开始对话'));
                             }
                             const badges = el('span', 'yuzi-wa-row-badges');
-                            if (prefs.muted) { const mi = WA_ICONS.bellOff(); mi.classList.add('yuzi-wa-mute-icon'); badges.append(mi); }
-                            if (prefs.pinned) { const pi = WA_ICONS.pin(); pi.classList.add('yuzi-wa-pin-icon'); badges.append(pi); }
+                            if (prefs.muted) {
+                                const mi = WA_ICONS.bellOff();
+                                mi.classList.add('yuzi-wa-mute-icon');
+                                badges.append(mi);
+                            }
+                            if (prefs.pinned) {
+                                const pi = WA_ICONS.pin();
+                                pi.classList.add('yuzi-wa-pin-icon');
+                                badges.append(pi);
+                            }
                             if (unread > 0) badges.append(textEl('span', 'yuzi-wa-unread-badge', unread > 99 ? '99+' : String(unread)));
-                            bot.append(prev, badges); main.append(top, bot); row.append(renderAvatar(conv), main);
+                            bot.append(prev, badges);
+                            main.append(top, bot);
+                            row.append(renderAvatar(conv), main);
                             return row;
                         },
-                        onRowClick: (conv, row) => { row.style.transform = ''; void ctx.openChat(conv.conversationId); },
+                        onRowClick: (conv, row) => {
+                            row.style.transform = '';
+                            void ctx.openChat(conv.conversationId);
+                        },
                     });
                     if (list.length) {
                         const foot = el('div', 'yuzi-wa-e2e-footer-note');
@@ -318,12 +375,21 @@ export function createWhatsAppApp(opts = {}) {
                 overlay.style.background = grads[hashSeed(cur.authorName || cur.postId, 'WA') % grads.length];
                 let closeViewer = () => {};
 
-                const prog = el('div', 'yuzi-wa-story-progress'), bar = el('div', 'yuzi-wa-story-bar'); bar.append(el('div', 'yuzi-wa-story-bar-fill')); prog.append(bar);
-                const head = el('div', 'yuzi-wa-story-head'), meta = el('div'); meta.style.cssText = 'flex:1;min-width:0;';
-                const nm = textEl('div', '', cur.isSelf ? `${cur.authorName || selfName}（我）` : (cur.authorName || '好友')); nm.style.cssText = 'font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-                const tm = textEl('div', '', formatListTime(cur.storyTime, stateData?.context?.storyTime) || '刚刚'); tm.style.cssText = 'font-size:12px;opacity:.82;';
+                const prog = el('div', 'yuzi-wa-story-progress'), bar = el('div', 'yuzi-wa-story-bar');
+                bar.append(el('div', 'yuzi-wa-story-bar-fill'));
+                prog.append(bar);
+                const head = el('div', 'yuzi-wa-story-head'), meta = el('div');
+                meta.style.cssText = 'flex:1;min-width:0;';
+                const nm = textEl('div', '', cur.isSelf ? `${cur.authorName || selfName}（我）` : (cur.authorName || '好友'));
+                nm.style.cssText = 'font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                const tm = textEl('div', '', formatListTime(cur.storyTime, stateData?.context?.storyTime) || '刚刚');
+                tm.style.cssText = 'font-size:12px;opacity:.82;';
                 meta.append(nm, tm);
-                const closeB = iconBtn(WA_ICONS.close(), 'yuzi-wa-icon-btn', '关闭动态', () => { closeViewer(); void ctx.render(); }, { 'data-wa-story-close': '1' }); closeB.style.color = '#FFFFFF';
+                const closeB = iconBtn(WA_ICONS.close(), 'yuzi-wa-icon-btn', '关闭动态', () => {
+                    closeViewer();
+                    void ctx.render();
+                }, { 'data-wa-story-close': '1' });
+                closeB.style.color = '#FFFFFF';
                 head.append(renderAvatar(author, 'is-nav'), meta, closeB);
 
                 const body = el('div', 'yuzi-wa-story-body');
@@ -332,14 +398,19 @@ export function createWhatsAppApp(opts = {}) {
                     img.style.cssText = 'max-block-size:260px;max-inline-size:100%;';
                     img.addEventListener('click', () => ctx.openMediaViewer({ url: cur.generatedImagePath, title: asText(cur.imageDesc) || asText(cur.text) || '动态配图', kind: 'image' }));
                     body.append(img);
-                    if (asText(cur.text)) { const cap = textEl('div', 'yuzi-wa-story-caption', cur.text); cap.style.fontSize = '16px'; body.append(cap); }
+                    if (asText(cur.text)) {
+                        const cap = textEl('div', 'yuzi-wa-story-caption', cur.text);
+                        cap.style.fontSize = '16px';
+                        body.append(cap);
+                    }
                 } else {
                     const cap = el('div', 'yuzi-wa-story-caption');
                     if (asText(cur.text)) cap.append(textEl('div', '', asText(cur.text)));
                     if (asText(cur.imageDesc)) {
                         const row = el('div', 'yuzi-wa-story-desc-row'), ico = el('span', 'yuzi-wa-story-desc-ico', { 'aria-hidden': 'true' });
                         ico.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6-3-3-4 4"/></svg>';
-                        row.append(ico, textEl('span', '', asText(cur.imageDesc))); cap.append(row);
+                        row.append(ico, textEl('span', '', asText(cur.imageDesc)));
+                        cap.append(row);
                     }
                     if (!cap.childNodes.length) cap.textContent = '（无文字动态）';
                     body.append(cap);
@@ -388,14 +459,19 @@ export function createWhatsAppApp(opts = {}) {
                 }
 
                 const acts = el('div', 'yuzi-wa-story-actions'), likeB = btn('', 'yuzi-wa-story-act-btn', { 'data-wa-story-like': cur.postId });
-                const syncLike = () => { const ls = asArray(cur.likes), liked = ls.includes(selfName) || ls.includes('我'); likeB.textContent = `${liked ? '♥ 已赞' : '♡ 赞'}${ls.length ? ` (${ls.length})` : ''}`; };
+                const syncLike = () => {
+                    const ls = asArray(cur.likes), liked = ls.includes(selfName) || ls.includes('我');
+                    likeB.textContent = `${liked ? '♥ 已赞' : '♡ 赞'}${ls.length ? ` (${ls.length})` : ''}`;
+                };
                 syncLike();
                 likeB.addEventListener('click', async () => {
                     likeB.disabled = true;
                     try {
                         const t = toggleSocialPostLike(ctx.getScopeId(), cur.postId, selfName, ['我']);
                         cur = t?.post ? { ...cur, likes: [...asArray(t.post.likes)] } : (listSocialPosts(ctx.getScopeId(), WHATSAPP_PLATFORM_ID).find((p) => p.postId === cur.postId) || cur);
-                        syncLike(); await syncSocialFeedWorldbookNow(ctx.getScopeId(), facade); ctx.scheduleRefresh();
+                        syncLike();
+                        await syncSocialFeedWorldbookNow(ctx.getScopeId(), facade);
+                        ctx.scheduleRefresh();
                     } finally { if (likeB.isConnected) likeB.disabled = false; }
                 });
                 const showB = btn('👁 给正文看', 'yuzi-wa-story-act-btn', { 'data-wa-story-show': cur.postId });
@@ -423,12 +499,24 @@ export function createWhatsAppApp(opts = {}) {
                         try {
                             const snip = asText(cur.text).slice(0, 28) || asText(cur.imageDesc).slice(0, 28) || '动态';
                             const r = await session.sendText(cur.conversationId, `回复你的动态「${snip}」：${txt}`, { isGroup: false });
-                            if (!r?.ok) { showToast(r?.error?.message || '回复动态失败', true); sending = false; sBtn.disabled = rInp.disabled = false; return; }
+                            if (!r?.ok) {
+                                showToast(r?.error?.message || '回复动态失败', true);
+                                sending = false;
+                                sBtn.disabled = rInp.disabled = false;
+                                return;
+                            }
                             closeViewer(); showToast('已回复动态'); await ctx.render();
-                        } catch (e) { sending = false; sBtn.disabled = rInp.disabled = false; ctx.reportError(e, true); }
+                        } catch (e) {
+                            sending = false;
+                            sBtn.disabled = rInp.disabled = false;
+                            ctx.reportError(e, true);
+                        }
                     };
                     const sBtn = iconBtn(WA_ICONS.sendPlane(), 'yuzi-wa-send-circle', '发送动态回复', () => void sendR(), { 'data-wa-story-reply-send': '1' });
-                    rInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void sendR(); } });
+                    rInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void sendR();
+                    } });
                     rBar.append(rInp, sBtn); overlay.append(rBar);
                 }
                 closeViewer = ctx.mountTrackedOverlay(overlay, { statusBarTone: 'light', closeOnEscape: true });
@@ -439,9 +527,16 @@ export function createWhatsAppApp(opts = {}) {
                 const { selfName, entity: selfObj } = buildSelfEntity(stateData), activeFriends = filterActiveSocialFriends(stateData.conversations, WHATSAPP_PLATFORM_ID);
                 if (!getGlobalUxSettings().socialFeedEnabled) {
                     const off = el('div', 'yuzi-ux-feed-disabled', { 'data-wa-feed-disabled': '1' }), en = btn('开启社交动态', 'yuzi-ux-btn is-primary', { 'data-ux-enable-feed': '1' });
-                    en.addEventListener('click', async () => { en.disabled = true; updateGlobalUxSettings({ socialFeedEnabled: true }); await syncSocialFeedWorldbookNow(ctx.getScopeId(), facade); await ctx.render(); });
+                    en.addEventListener('click', async () => {
+                        en.disabled = true;
+                        updateGlobalUxSettings({ socialFeedEnabled: true });
+                        await syncSocialFeedWorldbookNow(ctx.getScopeId(), facade);
+                        await ctx.render();
+                    });
                     off.append(textEl('p', '', '社交动态默认关闭（0 token 消耗），开启后可刷好友动态或发布你的 WhatsApp 动态。'), en);
-                    body.append(off); frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal)); return frag;
+                    body.append(off);
+                    frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal));
+                    return frag;
                 }
                 const myRow = btn('', 'yuzi-wa-status-row', { 'data-wa-my-status': '1' }), myRing = el('span', 'yuzi-wa-status-ring'), myCopy = el('div', 'yuzi-wa-chat-row-body');
                 myRing.append(renderAvatar(selfObj, 'is-status'), textEl('span', 'yuzi-wa-status-add-badge', '+'));
@@ -449,7 +544,8 @@ export function createWhatsAppApp(opts = {}) {
                 myRow.append(myRing, myCopy);
                 myRow.addEventListener('click', () => openComposeSocialPostModal({ hostEl: ctx.getRoot(), scopeId: ctx.getScopeId(), platform: WHATSAPP_PLATFORM_ID, selfName, selfProfile: selfObj, friends: activeFriends, facade, storyTime: stateData.context.storyTime, onToast: showToast, onPublished: () => void ctx.render() }));
 
-                const tools = el('div', 'yuzi-ux-feed-toolbar'); tools.style.padding = '8px 16px 6px';
+                const tools = el('div', 'yuzi-ux-feed-toolbar');
+                tools.style.padding = '8px 16px 6px';
                 const refB = btn('↻ 刷新好友动态', 'yuzi-ux-chip-btn', { 'data-wa-status-refresh': '1' });
                 refB.addEventListener('click', async () => {
                     if (refB.disabled) return;
@@ -458,31 +554,42 @@ export function createWhatsAppApp(opts = {}) {
                         const r = await refreshPlatformSocialFeed({ scopeId: ctx.getScopeId(), platform: WHATSAPP_PLATFORM_ID, friends: activeFriends, facade, storyTime: stateData.context.storyTime });
                         showToast(!r?.ok ? (r?.error || r?.message || '刷新失败') : (asArray(r.posts).length > 0 ? `已刷新 ${asArray(r.posts).length} 条好友动态` : '刷新完成'), !r?.ok);
                         await ctx.render();
-                    } finally { if (refB.isConnected) { refB.disabled = false; refB.textContent = '↻ 刷新好友动态'; } }
+                    } finally { if (refB.isConnected) {
+                        refB.disabled = false;
+                        refB.textContent = '↻ 刷新好友动态';
+                    } }
                 });
-                const cfgB = btn('⚙ 同步设置', 'yuzi-ux-chip-btn', { 'data-wa-status-settings': '1' }); cfgB.addEventListener('click', () => openSettingsEntry('comm_worldbook', { returnOnBack: true }));
+                const cfgB = btn('⚙ 同步设置', 'yuzi-ux-chip-btn', { 'data-wa-status-settings': '1' });
+                cfgB.addEventListener('click', () => openSettingsEntry('comm_worldbook', { returnOnBack: true }));
                 tools.append(refB, cfgB); body.append(myRow, tools);
 
                 const posts = listSocialPosts(ctx.getScopeId(), WHATSAPP_PLATFORM_ID);
                 if (posts.length) {
-                    const sub = textEl('div', 'yuzi-wa-section-sub', '最近更新'); sub.style.marginTop = '8px'; body.append(sub);
+                    const sub = textEl('div', 'yuzi-wa-section-sub', '最近更新');
+                    sub.style.marginTop = '8px';
+                    body.append(sub);
                     posts.forEach((post) => {
                         const matched = post.isSelf ? selfObj : (stateData.conversations.find((c) => c.conversationId === post.conversationId) || stateData.allFriends.find((f) => f.conversationId === post.conversationId) || { conversationId: post.conversationId || '', title: post.authorName, formalName: post.authorName, avatarAssetId: post.authorAvatarAssetId || '' });
                         const row = btn('', 'yuzi-wa-status-row', { 'data-wa-status-item': post.postId }), ring = el('span', `yuzi-wa-status-ring${viewedStatusIds.has(post.postId) ? ' is-viewed' : ''}`), cp = el('div', 'yuzi-wa-chat-row-body');
                         ring.append(renderAvatar(matched, 'is-status'));
                         const ts = formatListTime(post.storyTime, stateData.context.storyTime), snip = asText(post.text).slice(0, 36) || (asText(post.imageDesc) ? `[配图] ${asText(post.imageDesc).slice(0, 28)}` : '点击查看动态');
                         cp.append(textEl('div', 'yuzi-wa-chat-row-name', post.isSelf ? `${post.authorName || selfName}（我）` : post.authorName), textEl('div', 'yuzi-wa-chat-row-preview', ts ? `${ts} · ${snip}` : snip));
-                        row.append(ring, cp); row.addEventListener('click', () => openStatusStoryViewer(post, stateData)); body.append(row);
+                        row.append(ring, cp);
+                        row.addEventListener('click', () => openStatusStoryViewer(post, stateData));
+                        body.append(row);
                     });
                 } else body.append(textEl('div', 'yuzi-wa-empty', '暂无好友动态，点上方「刷新好友动态」或发布你的动态', { 'data-wa-status-empty': '1' }));
-                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal)); return frag;
+                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal));
+                return frag;
             }
 
             // ---------- TAB: 通话 & 设置 ----------
             function renderCallsTab(stateData) {
                 const frag = document.createDocumentFragment(), [topBar, titleWrap] = buildTabHeader('通话'), body = createBody(false);
                 const friends = stateData.conversations.filter((c) => c.kind !== 'group'), calls = listCallRecords(ctx.getScopeId(), WHATSAPP_PLATFORM_ID);
-                const sec = textEl('div', 'yuzi-wa-section-sub', '最近通话'); sec.style.marginTop = '8px'; body.append(sec);
+                const sec = textEl('div', 'yuzi-wa-section-sub', '最近通话');
+                sec.style.marginTop = '8px';
+                body.append(sec);
                 if (!calls.length) body.append(textEl('div', 'yuzi-wa-empty', '暂无通话记录\n在私聊对话顶部点击语音或视频图标即可发起加密通话'));
                 else calls.forEach((rec) => {
                     const matched = friends.find((f) => f.conversationId === rec.conversationId) || null, entity = matched || { conversationId: rec.conversationId, title: rec.contactName, formalName: rec.contactName };
@@ -491,26 +598,38 @@ export function createWhatsAppApp(opts = {}) {
                     const meta = el('div', 'yuzi-wa-call-meta'), nm = textEl('div', 'yuzi-wa-chat-row-name', rec.contactName || entity.title);
                     if (missed) nm.style.color = 'var(--yuzi-wa-danger)';
                     meta.append(nm, textEl('div', `yuzi-wa-call-sub${missed ? ' is-missed' : ''}`, `${lbl} · ${missed ? '未接听' : formatCallDuration(rec.durationSec)}`));
-                    const redial = iconBtn(rec.mode === 'video' ? WA_ICONS.video() : WA_ICONS.phone(), 'yuzi-wa-icon-btn', rec.mode === 'video' ? '重拨视频通话' : '重拨语音通话', (e) => { e.stopPropagation(); if (!matched) { showToast('该联系人对话已不存在'); return; } ctx.startCall(matched, rec.mode, stateData); });
+                    const redial = iconBtn(rec.mode === 'video' ? WA_ICONS.video() : WA_ICONS.phone(), 'yuzi-wa-icon-btn', rec.mode === 'video' ? '重拨视频通话' : '重拨语音通话', (e) => {
+                        e.stopPropagation();
+                        if (!matched) { showToast('该联系人对话已不存在'); return; }
+                        ctx.startCall(matched, rec.mode, stateData);
+                    });
                     redial.style.color = 'var(--yuzi-wa-green)';
                     row.append(renderAvatar(entity), meta, textEl('span', 'yuzi-wa-chat-row-time', formatListTime(rec.storyTime, stateData.context.storyTime) || (missed ? '未接' : formatCallDuration(rec.durationSec))), redial);
                     row.addEventListener('click', () => openCallTranscriptModal({ hostEl: ctx.getRoot(), scopeId: ctx.getScopeId(), callId: rec.callId, fallbackLabel: `${lbl} · ${rec.contactName || ''}` }));
                     body.append(row);
                 });
-                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal)); return frag;
+                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal));
+                return frag;
             }
 
             function renderSettingsTab(stateData) {
                 const frag = document.createDocumentFragment(), [topBar, titleWrap] = buildTabHeader('设置', { grouped: true }), body = createBody(true);
                 const { selfName, entity: selfObj } = buildSelfEntity(stateData);
-                const selfG = el('section', 'yuzi-wa-card-group'), selfC = btn('', 'yuzi-wa-cell', { 'data-wa-edit-self': '1' }); selfC.style.padding = '12px 14px';
-                const cp = el('div', 'yuzi-wa-chat-row-body'), nm = textEl('div', 'yuzi-wa-chat-row-name', selfName); nm.style.fontSize = '18px';
+                const selfG = el('section', 'yuzi-wa-card-group'), selfC = btn('', 'yuzi-wa-cell', { 'data-wa-edit-self': '1' });
+                selfC.style.padding = '12px 14px';
+                const cp = el('div', 'yuzi-wa-chat-row-body'), nm = textEl('div', 'yuzi-wa-chat-row-name', selfName);
+                nm.style.fontSize = '18px';
                 cp.append(nm, textEl('div', 'yuzi-wa-chat-row-preview', selfAbout));
-                const arr = el('span', 'yuzi-wa-cell-arrow'); arr.append(WA_ICONS.chevronRight());
-                selfC.append(renderAvatar(selfObj, 'is-settings'), cp, arr); selfC.addEventListener('click', () => ctx.pushPage({ type: 'profile' })); selfG.append(selfC);
+                const arr = el('span', 'yuzi-wa-cell-arrow');
+                arr.append(WA_ICONS.chevronRight());
+                selfC.append(renderAvatar(selfObj, 'is-settings'), cp, arr);
+                selfC.addEventListener('click', () => ctx.pushPage({ type: 'profile' }));
+                selfG.append(selfC);
 
                 const mkIconRow = (label, bg, icon, value, onClick, attrs = {}) => {
-                    const ic = el('span', 'yuzi-wa-cell-icon'); ic.style.background = bg; ic.append(icon);
+                    const ic = el('span', 'yuzi-wa-cell-icon');
+                    ic.style.background = bg;
+                    ic.append(icon);
                     return waCell({ label, leading: ic, value: value || null, attrs, onClick });
                 };
                 const starCount = listBookmarks(ctx.getScopeId(), WHATSAPP_PLATFORM_ID).length;
@@ -520,15 +639,24 @@ export function createWhatsAppApp(opts = {}) {
                     mkIconRow('编辑关于签名', '#1DAA61', WA_ICONS.edit(), '', () => modalKit.openActionSheet({
                         title: '选择“关于”状态',
                         items: [
-                            ...WA_ABOUT_PRESETS.map((pr) => ({ label: pr, onSelect: () => { selfAbout = pr; showToast('已更新关于状态'); void ctx.render(); } })),
-                            { label: '自定义签名…', onSelect: () => modalKit.openPromptDialog({ title: '编辑“关于”', placeholder: '输入关于状态', initialValue: selfAbout, confirmText: '保存', onConfirm: (v) => { if (v) { selfAbout = v; showToast('已更新关于状态'); void ctx.render(); } } }) },
+                            ...WA_ABOUT_PRESETS.map((pr) => ({ label: pr, onSelect: () => {
+                                selfAbout = pr;
+                                showToast('已更新关于状态');
+                                void ctx.render();
+                            } })),
+                            { label: '自定义签名…', onSelect: () => modalKit.openPromptDialog({ title: '编辑“关于”', placeholder: '输入关于状态', initialValue: selfAbout, confirmText: '保存', onConfirm: (v) => { if (v) {
+                                selfAbout = v;
+                                showToast('已更新关于状态');
+                                void ctx.render();
+                            } } }) },
                         ],
                     })),
                 );
                 g2.append(mkIconRow('前往 QQ、微信设置', '#00A884', WA_ICONS.spark(), '', () => openSettingsEntry('comm'), { 'data-wa-open-comm-settings': '1' }));
                 const note = textEl('div', 'yuzi-wa-empty', 'AI 接口、主动消息、拟真节奏、世界书、音色与图片表情库已统一收拢至手机「设置 → QQ、微信设置」，五端共用、改一处即同步。');
                 note.style.padding = '10px 8px'; body.append(selfG, g1, g2, note);
-                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal)); return frag;
+                frag.append(topBar, titleWrap, body, tabBar(stateData.unreadTotal));
+                return frag;
             }
 
             // ---------- CHAT ROOM ----------
@@ -603,9 +731,13 @@ export function createWhatsAppApp(opts = {}) {
                     renderMessages: (api, visibleMsgs) => {
                         const { conv, isGroup, convPresence, stateData: sd, selfName, memberMap, resolvePersonName } = api.view;
                         api.stream.append(textEl('div', 'yuzi-wa-e2e-banner', '🔒 消息和通话均已进行端到端加密。此对话外的任何人都无法读取或收听。'));
-                        if (!visibleMsgs.length) { api.stream.append(textEl('div', 'yuzi-wa-date-pill', '今天')); return; }
+                        if (!visibleMsgs.length) {
+                            api.stream.append(textEl('div', 'yuzi-wa-date-pill', '今天'));
+                            return;
+                        }
 
-                        const makeReceipt = (msg) => renderReceiptTicks(isGroup ? 'double-blue' : getSelfMessageReceiptState(WHATSAPP_PLATFORM_ID, msg, convPresence, visibleMsgs).ticks);
+                        const latestNpcSeq = isGroup ? Number.NEGATIVE_INFINITY : getLatestNonSelfMessageSequence(visibleMsgs);
+                        const makeReceipt = (msg) => renderReceiptTicks(isGroup ? 'double-blue' : getSelfMessageReceiptState(WHATSAPP_PLATFORM_ID, msg, convPresence, latestNpcSeq).ticks);
                         const openCtxMenu = (msg) => {
                             const own = msg.senderType === 'self' || msg.senderId === SELF_ID;
                             const isSys = msg.senderType === 'system' || msg.type === 'system', isRec = msg.type === 'recalled';
@@ -614,11 +746,15 @@ export function createWhatsAppApp(opts = {}) {
                                 conversation: conv, message: msg, visibleMessages: visibleMsgs, selfName, resolvePersonName,
                                 getRoot: ctx.getRoot, showToast, reportError: ctx.reportError, modalKit,
                                 onReload: () => ctx.reloadChat(api.cid, { retain: true }),
-                                onQuote: () => { replyTargetByConv.set(api.cid, msg); void ctx.render(); },
+                                onQuote: () => {
+                                    replyTargetByConv.set(api.cid, msg);
+                                    void ctx.render();
+                                },
                                 isBookmarked: isMessageBookmarked(ctx.getScopeId(), msg.messageId, WHATSAPP_PLATFORM_ID),
                                 onBookmarkToggle: () => {
                                     const res = toggleMessageBookmark(ctx.getScopeId(), { platform: WHATSAPP_PLATFORM_ID, conversationId: api.cid, conversationTitle: conv.title, messageId: msg.messageId, senderName: own ? selfName : (msg.senderName || conv.title), content: messagePreviewText(msg, session.stripCallIdSuffix), storyTime: msg.storyTime });
-                                    showToast(res.saved ? '已添加星标 ⭐' : '已取消星标'); void ctx.render();
+                                    showToast(res.saved ? '已添加星标 ⭐' : '已取消星标');
+                                    void ctx.render();
                                 },
                                 icons: WA_ACTION_ICONS, labels: WA_ACTION_LABELS, confirmDelete: true,
                             });
@@ -628,7 +764,10 @@ export function createWhatsAppApp(opts = {}) {
                                 reactAttr: 'data-wa-react', activeReactBg: 'var(--yuzi-wa-pill-active-bg)',
                                 menuClass: 'yuzi-wa-context-menu', itemClass: 'yuzi-wa-context-item',
                                 reactions: (!isSys && !isRec) ? WA_REACTIONS : [], activeReactions: (!isSys && !isRec) ? getMessageReactions(ctx.getScopeId(), msg.messageId) : [],
-                                actions, onToggleReaction: (em) => { toggleMessageReaction(ctx.getScopeId(), msg.messageId, em); void ctx.render(); },
+                                actions, onToggleReaction: (em) => {
+                                    toggleMessageReaction(ctx.getScopeId(), msg.messageId, em);
+                                    void ctx.render();
+                                },
                                 closeOverlays: ctx.closeOverlays, mountOverlay: ctx.mountTrackedOverlay, reportError: ctx.reportError,
                             });
                         };
@@ -636,10 +775,19 @@ export function createWhatsAppApp(opts = {}) {
                         let lastDate = '';
                         visibleMsgs.forEach((msg, idx) => {
                             const dateLabel = formatStoryTimeDivider(msg.storyTime, sd.context.storyTime, WA_DATE_DIVIDER_OPTS) || '今天';
-                            if (dateLabel !== lastDate) { lastDate = dateLabel; api.stream.append(textEl('div', 'yuzi-wa-date-pill', dateLabel)); }
-                            if (msg.senderType === 'system' || msg.type === 'system') { api.stream.append(textEl('div', 'yuzi-wa-system-pill', asText(msg.content))); return; }
+                            if (dateLabel !== lastDate) {
+                                lastDate = dateLabel;
+                                api.stream.append(textEl('div', 'yuzi-wa-date-pill', dateLabel));
+                            }
+                            if (msg.senderType === 'system' || msg.type === 'system') {
+                                api.stream.append(textEl('div', 'yuzi-wa-system-pill', asText(msg.content)));
+                                return;
+                            }
                             const own = msg.senderType === 'self' || msg.senderId === SELF_ID;
-                            if (msg.type === 'recalled') { api.stream.append(textEl('div', 'yuzi-wa-system-pill', own ? '你撤回了一条消息' : `${asText(msg.senderName) || conv.title} 撤回了一条消息`)); return; }
+                            if (msg.type === 'recalled') {
+                                api.stream.append(textEl('div', 'yuzi-wa-system-pill', own ? '你撤回了一条消息' : `${asText(msg.senderName) || conv.title} 撤回了一条消息`));
+                                return;
+                            }
 
                             const { samePrev, isTail } = computeMessageCluster(visibleMsgs, idx, { checkSameDay: true });
                             const reacts = getMessageReactions(ctx.getScopeId(), msg.messageId);
@@ -665,7 +813,11 @@ export function createWhatsAppApp(opts = {}) {
                             } else {
                                 const kindCls = msg.type === 'voice' ? ' yuzi-wa-voice-bubble' : msg.type === 'transfer' ? ' yuzi-wa-pay-card' : (msg.type === 'image' || msg.type === 'video') ? ' yuzi-wa-media-card' : '';
                                 const bubble = el('div', `yuzi-wa-bubble${kindCls}`);
-                                if (isGroup && !own && !samePrev) { const lb = asText(msg.senderName) || '群成员', sn = textEl('span', 'yuzi-wa-sender-name', lb); sn.style.color = pickPaletteColor(lb, GROUP_NAME_COLORS, 'WA'); bubble.append(sn); }
+                                if (isGroup && !own && !samePrev) {
+                                    const lb = asText(msg.senderName) || '群成员', sn = textEl('span', 'yuzi-wa-sender-name', lb);
+                                    sn.style.color = pickPaletteColor(lb, GROUP_NAME_COLORS, 'WA');
+                                    bubble.append(sn);
+                                }
                                 if (msg.quote) {
                                     const qb = el('div', 'yuzi-wa-inline-quote');
                                     qb.append(textEl('div', 'yuzi-wa-inline-quote-author', asText(msg.quote.senderName) || '回复'), textEl('div', 'yuzi-wa-inline-quote-text', parseQQVoiceText(session.stripCallIdSuffix(msg.quote.content)).displayText));
@@ -678,23 +830,37 @@ export function createWhatsAppApp(opts = {}) {
                                     const vRow = el('div', `yuzi-wa-voice-row${loading ? ' is-voice-loading' : ''}`);
                                     const playB = iconBtn(playing ? WA_ICONS.pause() : WA_ICONS.play(), 'yuzi-wa-voice-play', playing ? '暂停语音' : '播放语音', (e) => {
                                         e.stopPropagation();
-                                        void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => { voiceTranscriptIds.add(msg.messageId); void ctx.render(); } });
+                                        void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => {
+                                            voiceTranscriptIds.add(msg.messageId);
+                                            void ctx.render();
+                                        } });
                                     }, { 'data-wa-voice-play': msg.messageId }); playB.disabled = loading;
-                                    const mid = el('div', 'yuzi-wa-voice-mid'), wave = el('div', 'yuzi-wa-waveform'); wave.append(el('span', 'yuzi-wa-wave-dot'));
-                                    generateWaveformHeights(msg.messageId || txt, 24).forEach((pct, i) => { const b = el('span', `yuzi-wa-wave-bar${playing && i < 11 ? ' is-played' : ''}`); b.style.blockSize = `${pct}%`; wave.append(b); });
-                                    const foot = el('div', 'yuzi-wa-voice-foot'), tmR = el('span'); tmR.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
-                                    tmR.append(buildVoiceTranscriptBtn(showTr, () => { showTr ? voiceTranscriptIds.delete(msg.messageId) : voiceTranscriptIds.add(msg.messageId); void ctx.render(); }), document.createTextNode(formatBubbleTime(msg.storyTime)));
+                                    const mid = el('div', 'yuzi-wa-voice-mid'), wave = el('div', 'yuzi-wa-waveform');
+                                    wave.append(el('span', 'yuzi-wa-wave-dot'));
+                                    generateWaveformHeights(msg.messageId || txt, 24).forEach((pct, i) => {
+                                        const b = el('span', `yuzi-wa-wave-bar${playing && i < 11 ? ' is-played' : ''}`);
+                                        b.style.blockSize = `${pct}%`;
+                                        wave.append(b);
+                                    });
+                                    const foot = el('div', 'yuzi-wa-voice-foot'), tmR = el('span');
+                                    tmR.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
+                                    tmR.append(buildVoiceTranscriptBtn(showTr, () => {
+                                        showTr ? voiceTranscriptIds.delete(msg.messageId) : voiceTranscriptIds.add(msg.messageId);
+                                        void ctx.render();
+                                    }), document.createTextNode(formatBubbleTime(msg.storyTime)));
                                     if (own) tmR.append(makeReceipt(msg));
                                     foot.append(textEl('span', '', loading ? '合成中…' : `0:${String(Math.max(2, Math.min(59, Math.ceil(txt.length / 4)))).padStart(2, '0')}`), tmR);
                                     mid.append(wave, foot);
-                                    const avW = el('div', 'yuzi-wa-voice-avatar-wrap'), mb = el('span', 'yuzi-wa-voice-mic-badge'); mb.append(WA_ICONS.mic());
+                                    const avW = el('div', 'yuzi-wa-voice-avatar-wrap'), mb = el('span', 'yuzi-wa-voice-mic-badge');
+                                    mb.append(WA_ICONS.mic());
                                     avW.append(renderAvatar(own ? buildSelfEntity(sd).entity : (isGroup ? (memberMap.get(msg.senderId) || { formalName: msg.senderName }) : conv), 'is-voice'), mb);
                                     vRow.append(playB, mid, avW); bubble.append(vRow);
                                     if (showTr && txt) bubble.append(textEl('div', 'yuzi-wa-voice-transcript', txt));
                                 } else if (msg.type === 'transfer') {
                                     const tr = asObject(msg.transfer), status = asText(tr.status) || 'pending', recId = asText(tr.recipientId);
                                     const recName = isGroup && recId ? (recId === SELF_ID ? selfName : (asText(memberMap.get(recId)?.formalName) || recId)) : '';
-                                    const hd = el('div', 'yuzi-wa-pay-head'), ic = el('span', 'yuzi-wa-pay-icon'), aw = el('div'); ic.append(WA_ICONS.wallet());
+                                    const hd = el('div', 'yuzi-wa-pay-head'), ic = el('span', 'yuzi-wa-pay-icon'), aw = el('div');
+                                    ic.append(WA_ICONS.wallet());
                                     aw.append(textEl('div', 'yuzi-wa-pay-amount', formatPlatformMoney(tr.amount, tr.currency, '美元')), textEl('div', 'yuzi-wa-pay-note', recName ? `致 ${recName} · ${asText(tr.note) || 'WhatsApp Pay'}` : (asText(tr.note) || 'WhatsApp Pay')));
                                     hd.append(ic, aw);
                                     bubble.append(hd, textEl('div', 'yuzi-wa-pay-status', status === 'accepted' ? '已完成收款' : (status === 'returned' || status === 'rejected') ? '已退还' : '待确认收款'));
@@ -706,7 +872,11 @@ export function createWhatsAppApp(opts = {}) {
                                     const isVid = msg.type === 'video';
                                     const { wrap: mWrap } = buildMediaBubbleNode(ctx, conv, msg, {
                                         cardClass: '', fallbackClass: 'yuzi-wa-media-box', imggenAttr: isVid ? '' : 'data-wa-imggen', isVideo: isVid,
-                                        customEmptyBox: () => { const b = el('div', 'yuzi-wa-media-box', { 'data-wa-media-open': msg.type }); b.append(isVid ? WA_ICONS.video() : WA_ICONS.gallery(), textEl('span', '', isVid ? '视频消息 · 点击查看' : '高清照片 · 点击查看')); return b; },
+                                        customEmptyBox: () => {
+                                            const b = el('div', 'yuzi-wa-media-box', { 'data-wa-media-open': msg.type });
+                                            b.append(isVid ? WA_ICONS.video() : WA_ICONS.gallery(), textEl('span', '', isVid ? '视频消息 · 点击查看' : '高清照片 · 点击查看'));
+                                            return b;
+                                        },
                                     });
                                     bubble.append(mWrap, textEl('div', 'yuzi-wa-media-caption', raw || (isVid ? '[视频]' : '[照片]')), makeMeta());
                                 } else if (raw.startsWith('[位置] ')) {
@@ -716,8 +886,13 @@ export function createWhatsAppApp(opts = {}) {
                                 } else {
                                     bubble.append(textEl('span', 'yuzi-wa-text-body', parseQQVoiceText(session.stripCallIdSuffix(raw)).displayText), el('span', 'yuzi-wa-meta-spacer'), makeMeta());
                                 }
-                                if (isTail) { const tail = el('span', 'yuzi-wa-bubble-tail'); tail.append(own ? WA_ICONS.tailRight() : WA_ICONS.tailLeft()); bubble.append(tail); }
-                                api.bindLongPress(bubble, () => openCtxMenu(msg)); wrap.append(bubble);
+                                if (isTail) {
+                                    const tail = el('span', 'yuzi-wa-bubble-tail');
+                                    tail.append(own ? WA_ICONS.tailRight() : WA_ICONS.tailLeft());
+                                    bubble.append(tail);
+                                }
+                                api.bindLongPress(bubble, () => openCtxMenu(msg));
+                                wrap.append(bubble);
                             }
                             if (reacts.length) wrap.append(textEl('span', 'yuzi-wa-reaction-pill', reacts.join(' ')));
                             row.append(wrap); api.stream.append(row);
@@ -733,12 +908,19 @@ export function createWhatsAppApp(opts = {}) {
                         const composer = el('form', 'yuzi-wa-composer', { 'data-wa-composer': api.cid });
                         composer.addEventListener('submit', (e) => e.preventDefault());
 
-                        const plusBtn = iconBtn(WA_ICONS.plus(), 'yuzi-wa-composer-icon', '附件', () => { if (!api.view.canSend) return; openDrawer = openDrawer === 'attach' ? '' : 'attach'; void ctx.render(); }, { 'data-wa-attach-btn': '1' });
+                        const plusBtn = iconBtn(WA_ICONS.plus(), 'yuzi-wa-composer-icon', '附件', () => {
+                            if (!api.view.canSend) return;
+                            openDrawer = openDrawer === 'attach' ? '' : 'attach';
+                            void ctx.render();
+                        }, { 'data-wa-attach-btn': '1' });
                         const inputPill = el('div', 'yuzi-wa-input-pill');
                         const setDraft = (val = '', quoted = null) => {
                             val ? drafts.set(api.cid, val) : drafts.delete(api.cid);
                             quoted ? replyTargetByConv.set(api.cid, quoted) : replyTargetByConv.delete(api.cid);
-                            input.value = val; syncReply(); ctx.composerAutoHeight.schedule(input); syncRight();
+                            input.value = val;
+                            syncReply();
+                            ctx.composerAutoHeight.schedule(input);
+                            syncRight();
                         };
                         const doSend = async () => {
                             if (!api.view.canSend || !asText(input.value)) return;
@@ -748,10 +930,15 @@ export function createWhatsAppApp(opts = {}) {
                             catch (err) { setDraft(raw, quoted); ctx.reportError(err); }
                         };
                         const input = api.wireTextarea(el('textarea', 'yuzi-wa-composer-input', { rows: '1', 'data-wa-input': '1' }), { drafts, onInputExtra: () => syncRight(), onSubmit: () => void doSend() });
-                        const stickerBtn = iconBtn(WA_ICONS.stickerFold(), 'yuzi-wa-sticker-toggle', '表情包', () => { if (!api.view.canSend) return; openDrawer = openDrawer === 'sticker' ? '' : 'sticker'; void ctx.render(); }, { 'data-wa-sticker-btn': '1' });
+                        const stickerBtn = iconBtn(WA_ICONS.stickerFold(), 'yuzi-wa-sticker-toggle', '表情包', () => {
+                            if (!api.view.canSend) return;
+                            openDrawer = openDrawer === 'sticker' ? '' : 'sticker';
+                            void ctx.render();
+                        }, { 'data-wa-sticker-btn': '1' });
                         inputPill.append(input, stickerBtn);
 
-                        const rightSlot = el('div'); rightSlot.style.cssText = 'display:flex;align-items:center;gap:4px;flex:0 0 auto;';
+                        const rightSlot = el('div');
+                        rightSlot.style.cssText = 'display:flex;align-items:center;gap:4px;flex:0 0 auto;';
                         const camBtn = iconBtn(WA_ICONS.camera(), 'yuzi-wa-composer-icon', '发送照片', () => { if (api.view.canSend) promptSend('发送照片描述', '描述你拍下的画面…', '发送', (v) => session.sendImage(api.cid, v, { isGroup: api.isGroup })); });
                         const micBtn = iconBtn(WA_ICONS.mic(), 'yuzi-wa-composer-icon', '发送语音', () => { if (api.view.canSend) promptSend('发送语音消息', '输入语音内容台词…', '发送语音', (v) => session.sendVoice(api.cid, v, { isGroup: api.isGroup })); });
                         const sendBtn = iconBtn(WA_ICONS.sendPlane(), 'yuzi-wa-send-circle', '发送', () => void doSend(), { 'data-wa-send-btn': '1' });
@@ -769,7 +956,10 @@ export function createWhatsAppApp(opts = {}) {
                             const mode = api.view.isRunning ? 'stop' : api.view.batchMode ? 'batch' : asText(input.value).length > 0 ? 'send' : 'media';
                             if (mode === lastRightMode) return;
                             lastRightMode = mode; rightSlot.replaceChildren();
-                            if (mode === 'stop') { stopBtn.disabled = false; rightSlot.append(stopBtn); }
+                            if (mode === 'stop') {
+                                stopBtn.disabled = false;
+                                rightSlot.append(stopBtn);
+                            }
                             else if (mode === 'batch') rightSlot.append(batchBtn);
                             else if (mode === 'send') rightSlot.append(sendBtn);
                             else rightSlot.append(camBtn, micBtn);
@@ -778,17 +968,27 @@ export function createWhatsAppApp(opts = {}) {
                             const rt = replyTargetByConv.get(api.cid) || null;
                             if (rt) {
                                 if (!replyBannerEl) {
-                                    replyBannerEl = el('div', 'yuzi-wa-reply-banner'); const rb = el('div', 'yuzi-wa-reply-banner-body');
-                                    replyNameEl = el('div', 'yuzi-wa-reply-banner-name'); replyTextEl = el('div', 'yuzi-wa-reply-banner-text'); rb.append(replyNameEl, replyTextEl);
-                                    replyBannerEl.append(rb, iconBtn(WA_ICONS.close(), 'yuzi-wa-icon-btn', '取消回复', () => { replyTargetByConv.delete(api.cid); syncReply(); }));
+                                    replyBannerEl = el('div', 'yuzi-wa-reply-banner');
+                                    const rb = el('div', 'yuzi-wa-reply-banner-body');
+                                    replyNameEl = el('div', 'yuzi-wa-reply-banner-name');
+                                    replyTextEl = el('div', 'yuzi-wa-reply-banner-text');
+                                    rb.append(replyNameEl, replyTextEl);
+                                    replyBannerEl.append(rb, iconBtn(WA_ICONS.close(), 'yuzi-wa-icon-btn', '取消回复', () => {
+                                        replyTargetByConv.delete(api.cid);
+                                        syncReply();
+                                    }));
                                     api.room.append(replyBannerEl);
                                 }
                                 replyNameEl.textContent = rt.senderType === 'self' ? '你' : (asText(rt.senderName) || api.view.conv.title);
                                 replyTextEl.textContent = messagePreviewText(rt, session.stripCallIdSuffix);
-                            } else if (replyBannerEl) { replyBannerEl.remove(); replyBannerEl = replyNameEl = replyTextEl = null; }
+                            } else if (replyBannerEl) {
+                                replyBannerEl.remove();
+                                replyBannerEl = replyNameEl = replyTextEl = null;
+                            }
                         };
 
-                        composer.append(plusBtn, inputPill, rightSlot); composerWrap.append(composer);
+                        composer.append(plusBtn, inputPill, rightSlot);
+                        composerWrap.append(composer);
                         return {
                             el: composerWrap, getInput: () => input, getDeferredAnchor: () => replyBannerEl,
                             sync: (stickers) => {
@@ -814,7 +1014,10 @@ export function createWhatsAppApp(opts = {}) {
                                             { label: '语音', bg: '#FF5E3A', icon: WA_ICONS.mic, onClick: () => promptSend('发送语音消息', '输入要说的话…', '发送', (v) => session.sendVoice(api.cid, v, { isGroup: api.isGroup })) },
                                             { label: '付款', bg: '#1DAA61', icon: WA_ICONS.wallet, onClick: () => openTransfer(api.view.conv) },
                                             { label: '位置', bg: '#00A884', icon: WA_ICONS.location, onClick: () => promptSend('发送位置', '输入位置名称（如：涩谷十字路口 · 东京）', '发送', (v) => session.sendText(api.cid, `[位置] ${v}`, { isGroup: api.isGroup })) },
-                                            { label: '表情包', bg: '#F59E0B', icon: WA_ICONS.stickerFold, onClick: () => { openDrawer = ''; ctx.openStickerSheet(api.view.conv); } },
+                                            { label: '表情包', bg: '#F59E0B', icon: WA_ICONS.stickerFold, onClick: () => {
+                                                openDrawer = '';
+                                                ctx.openStickerSheet(api.view.conv);
+                                            } },
                                         ],
                                     }));
                                     composerWrap.append(drawerEl);
@@ -825,8 +1028,14 @@ export function createWhatsAppApp(opts = {}) {
                                         cellClass: 'yuzi-pf-sticker-cell', sendAttr: 'data-wa-send-custom-sticker',
                                         manageBtnStyle: 'font-size:13px;font-weight:600;color:var(--yuzi-wa-green);', manageBtnAttr: 'data-wa-sticker-manage-btn',
                                         addTileAttr: 'data-wa-open-sticker-sheet', addTileIcon: WA_ICONS.plus, addTileFirst: true,
-                                        onOpenManage: () => { openDrawer = ''; ctx.openStickerSheet(api.view.conv); },
-                                        onSent: async () => { openDrawer = ''; await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true }); },
+                                        onOpenManage: () => {
+                                            openDrawer = '';
+                                            ctx.openStickerSheet(api.view.conv);
+                                        },
+                                        onSent: async () => {
+                                            openDrawer = '';
+                                            await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true });
+                                        },
                                     });
                                     composerWrap.append(drawerEl);
                                 }
@@ -844,14 +1053,16 @@ export function createWhatsAppApp(opts = {}) {
                 const editBtn = btn(isGroup ? '管理' : '编辑', 'yuzi-wa-sub-right', { 'data-wa-info-edit': '1' });
                 editBtn.addEventListener('click', () => (isGroup ? ctx.openGroupManage(conv, stateData) : ctx.openRemarkPrompt(conv, { title: '修改联系人备注', placeholder: '输入名称' })));
                 const body = createBody(true), hero = el('div', 'yuzi-wa-info-hero');
-                const avBtn = btn('', 'yuzi-wa-avatar-edit-wrap', { 'aria-label': '更换头像', 'data-wa-edit-contact-avatar': conv.conversationId }), cam = el('span', 'yuzi-wa-avatar-cam-badge'); cam.append(WA_ICONS.camera());
+                const avBtn = btn('', 'yuzi-wa-avatar-edit-wrap', { 'aria-label': '更换头像', 'data-wa-edit-contact-avatar': conv.conversationId }), cam = el('span', 'yuzi-wa-avatar-cam-badge');
+                cam.append(WA_ICONS.camera());
                 avBtn.append(renderAvatar(conv, 'is-profile'), cam);
                 avBtn.addEventListener('click', () => openMediaPicker({ title: `更换“${conv.title}”的头像`, owner: isGroup ? 'group' : 'private', conversationId: conv.conversationId, fieldName: 'avatarAssetId', mediaKind: 'avatar', library: 'avatar', currentAssetId: resolvePlatformAvatarAssetId(conv, WHATSAPP_PLATFORM_ID), hasOverride: !isGroup && hasPlatformAvatarOverride(conv, WHATSAPP_PLATFORM_ID) }));
                 const prefs = getConvPrefs(ctx.getScopeId(), conv.conversationId), memberCount = isGroup ? asArray(conv.group?.memberIds).length + (conv.group?.selfExited ? 0 : 1) : 0;
                 const ph = el('p', 'yuzi-wa-info-phone', { 'data-wa-phone-edit': conv.conversationId });
                 if (isGroup) ph.textContent = `群组 · ${memberCount} 位成员`;
                 else {
-                    ph.textContent = `${prefs.customPhone === '__hidden__' ? '点击设置手机号' : (prefs.customPhone || fakePhoneFor(conv.title))} ✎`; ph.style.cursor = 'pointer';
+                    ph.textContent = `${prefs.customPhone === '__hidden__' ? '点击设置手机号' : (prefs.customPhone || fakePhoneFor(conv.title))} ✎`;
+                    ph.style.cursor = 'pointer';
                     ph.addEventListener('click', () => modalKit.openActionSheet({
                         title: '联系人手机号',
                         items: [
@@ -881,18 +1092,32 @@ export function createWhatsAppApp(opts = {}) {
                 }
                 hero.append(avBtn, textEl('h2', 'yuzi-wa-info-name', conv.title), ph);
 
-                const toggleFav = () => { const n = !prefs.favorite; patchConvPrefs(ctx.getScopeId(), conv.conversationId, { favorite: n }); showToast(n ? '已加入收藏对话' : '已取消收藏'); void ctx.render(); };
+                const toggleFav = () => {
+                    const n = !prefs.favorite;
+                    patchConvPrefs(ctx.getScopeId(), conv.conversationId, { favorite: n });
+                    showToast(n ? '已加入收藏对话' : '已取消收藏');
+                    void ctx.render();
+                };
                 const tiles = el('div', 'yuzi-wa-info-actions');
                 (isGroup
                     ? [['群管理', WA_ICONS.user(), () => ctx.openGroupManage(conv, stateData)], ['群转账', WA_ICONS.wallet(), () => openTransfer(conv, { title: `在“${conv.title}”发起群转账`, onSent: () => ctx.popPage() })], [prefs.muted ? '已静音' : '免打扰', prefs.muted ? WA_ICONS.bellOff() : WA_ICONS.bell(), () => ctx.toggleMutePref(conv.conversationId, !prefs.muted)], [prefs.favorite ? '已收藏' : '收藏', WA_ICONS.star(prefs.favorite), toggleFav]]
                     : [['语音', WA_ICONS.phone(), () => ctx.startCall(conv, 'voice', stateData)], ['视频', WA_ICONS.video(), () => ctx.startCall(conv, 'video', stateData)], ['付款', WA_ICONS.wallet(), () => openTransfer(conv, { title: `向 ${conv.title} 转账`, onSent: () => ctx.popPage() })], [prefs.favorite ? '已收藏' : '收藏', WA_ICONS.star(prefs.favorite), toggleFav]]
-                ).forEach(([lbl, ic, fn]) => { const t = btn('', 'yuzi-wa-info-action-tile'); t.append(ic, document.createTextNode(lbl)); t.addEventListener('click', fn); tiles.append(t); });
+                ).forEach(([lbl, ic, fn]) => {
+                    const t = btn('', 'yuzi-wa-info-action-tile');
+                    t.append(ic, document.createTextNode(lbl));
+                    t.addEventListener('click', fn);
+                    tiles.append(t);
+                });
                 body.append(hero, tiles);
 
                 if (!isGroup) {
-                    const ac = el('section', 'yuzi-wa-card-group'), cell = el('div', 'yuzi-wa-cell'); cell.style.cssText = 'flex-direction:column;align-items:flex-start;gap:2px;';
-                    const sub = textEl('div', '', '关于'); sub.style.cssText = 'font-size:12px;color:var(--yuzi-wa-text-secondary);';
-                    cell.append(textEl('div', '', asText(conv.signature) || 'Available'), sub); ac.append(cell); body.append(ac);
+                    const ac = el('section', 'yuzi-wa-card-group'), cell = el('div', 'yuzi-wa-cell');
+                    cell.style.cssText = 'flex-direction:column;align-items:flex-start;gap:2px;';
+                    const sub = textEl('div', '', '关于');
+                    sub.style.cssText = 'font-size:12px;color:var(--yuzi-wa-text-secondary);';
+                    cell.append(textEl('div', '', asText(conv.signature) || 'Available'), sub);
+                    ac.append(cell);
+                    body.append(ac);
                 }
 
                 const g1 = el('section', 'yuzi-wa-card-group'), swBase = { cellClass: 'yuzi-wa-cell', labelClass: 'yuzi-wa-cell-label', switchClass: 'yuzi-wa-switch', trackClass: 'yuzi-wa-switch-track' };
@@ -913,7 +1138,8 @@ export function createWhatsAppApp(opts = {}) {
                 );
                 const g2 = el('section', 'yuzi-wa-card-group');
                 g2.append(waCell({ label: isGroup ? '清空群聊记录' : '清空并删除对话', arrow: false, danger: true, onClick: () => ctx.confirmDeleteConv(conv, { resetStack: true }) }));
-                body.append(g1, g2); frag.append(buildSubHeader(isGroup ? '群组信息' : '联系人信息', editBtn), body);
+                body.append(g1, g2);
+                frag.append(buildSubHeader(isGroup ? '群组信息' : '联系人信息', editBtn), body);
                 return frag;
             }
 
@@ -924,13 +1150,19 @@ export function createWhatsAppApp(opts = {}) {
                     if (page.type === 'info') return renderInfoPage(page, sd);
                     if (page.type === 'profile') {
                         const frag = document.createDocumentFragment(), body = createBody(true), { selfName, entity: selfObj } = buildSelfEntity(sd);
-                        const hero = el('div', 'yuzi-wa-info-hero'), avB = btn('', 'yuzi-wa-avatar-edit-wrap', { 'data-wa-edit-self-avatar': '1' }), cam = el('span', 'yuzi-wa-avatar-cam-badge'); cam.append(WA_ICONS.camera());
+                        const hero = el('div', 'yuzi-wa-info-hero'), avB = btn('', 'yuzi-wa-avatar-edit-wrap', { 'data-wa-edit-self-avatar': '1' }), cam = el('span', 'yuzi-wa-avatar-cam-badge');
+                        cam.append(WA_ICONS.camera());
                         avB.append(renderAvatar(selfObj, 'is-profile'), cam);
                         avB.addEventListener('click', () => openMediaPicker({ title: '更换我的 WhatsApp 头像', owner: 'current', fieldName: 'avatarAssetId', mediaKind: 'avatar', library: 'avatar', currentAssetId: resolvePlatformAvatarAssetId(sd.selfProfile, WHATSAPP_PLATFORM_ID), hasOverride: hasPlatformAvatarOverride(sd.selfProfile, WHATSAPP_PLATFORM_ID) }));
                         hero.append(avB);
                         const g = el('section', 'yuzi-wa-card-group');
-                        g.append(waCell({ label: '姓名', value: selfName, arrow: false }), waCell({ label: '关于', value: selfAbout, onClick: () => modalKit.openPromptDialog({ title: '编辑“关于”', placeholder: '输入关于状态', initialValue: selfAbout, confirmText: '保存', onConfirm: (v) => { if (v) selfAbout = v; void ctx.render(); } }) }));
-                        body.append(hero, g); frag.append(buildSubHeader('个人资料'), body); return frag;
+                        g.append(waCell({ label: '姓名', value: selfName, arrow: false }), waCell({ label: '关于', value: selfAbout, onClick: () => modalKit.openPromptDialog({ title: '编辑“关于”', placeholder: '输入关于状态', initialValue: selfAbout, confirmText: '保存', onConfirm: (v) => {
+                            if (v) selfAbout = v;
+                            void ctx.render();
+                        } }) }));
+                        body.append(hero, g);
+                        frag.append(buildSubHeader('个人资料'), body);
+                        return frag;
                     }
                     if (page.type === 'starred') {
                         const frag = document.createDocumentFragment();

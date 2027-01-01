@@ -6,7 +6,6 @@ import { createMessageWindow, mergeMessagePage, reconcileMessageScrollAnchor } f
 import { createAssistantUI } from './assistant.js';
 import { fileToDataUrl, loadImage, pickImageFiles } from '../../settings-app/services/media-upload.js';
 import { openAvatarFrameCalibrationDialog } from './avatar-frame-calibration.js';
-import { createPhoneNavIconElement } from '../../phone-core/navigation-ui.js';
 import { isScrollContainerNearBottom } from '../../phone-core/stable-scroll-anchor.js';
 import { createPhoneViewScrollState } from '../../phone-core/view-scroll-state.js';
 import { getPhoneSettings } from '../../settings.js';
@@ -19,8 +18,7 @@ import {
     shouldSubmitComposerKey,
 } from './composer.js';
 import { createQuoteDrafts, createMessageMenuController, submitQuotedTextMessage } from './message-menu.js';
-import { createMessageSelection, deleteSelectedMessages } from './message-selection.js';
-import { handleIncomingTransfer, submitNarrativeMessage, submitTransferMessage } from './narrative-tools.js';
+import { createMessageSelection } from './message-selection.js';
 import { createRenderLeaseCoordinator } from './render-lease-coordinator.js';
 import { createViewSnapshotCache } from './view-snapshot-cache.js';
 import { consumePendingChatOpenTarget, subscribePendingChatOpenTarget } from './notification-navigation.js';
@@ -31,7 +29,7 @@ import { createContactActions } from './contact-actions.js';
 import { asArray, asObject } from '../../utils/value-coercion.js';
 import { asText, asInteger, createElement, createButton, createCancelButton } from './qq-elements.js';
 import {
-    countGraphemes, normalizeContactName, messageContent, needsTimeDivider, chatTitle,
+    countGraphemes, normalizeContactName, needsTimeDivider, chatTitle,
     groupRoleLabel, chatStatusText, groupTransferRecipients, transferRecipientName,
     canCurrentUserHandleTransfer, groupMemberManagementActions, groupLifecycleAction,
     groupFriendCandidates, canCreateUserGroup, shouldRenameGroup, conversationDeletionCopy,
@@ -50,9 +48,12 @@ import { createSettingsPages } from './settings-pages.js';
 import { currentProfileName, createProfilePages } from './profile-pages.js';
 import { createImageLibrary } from './image-library.js';
 import { createMessageStream } from './message-stream.js';
-import { createChatComposer, TOOL_META } from './chat-composer.js';
+import { createChatComposer } from './chat-composer.js';
 import { createProfileImages } from './profile-images.js';
 import { createChatVisuals } from './chat-visuals.js';
+import { createQQAppHeaders } from './app-headers.js';
+import { createQQChatDialogs } from './chat-dialogs.js';
+import { createQQAppEventHandlers } from './app-events.js';
 
 const TABS = Object.freeze([
     ['messages', '消息'],
@@ -156,7 +157,6 @@ export function createQQApp({
     let resolveReady;
     const ready = new Promise(resolve => { resolveReady = resolve; });
     const settleReady = (result) => { resolveReady?.(result); resolveReady = null; };
-    let proactiveTriggerPending = false;
     let tab = 'messages';
     let page = null;
     const syncOpenedChat = createOpenedConversationSync({
@@ -535,150 +535,12 @@ export function createQQApp({
         return pages.load(conversationId, { retain: !!stream && !isScrollContainerNearBottom(stream), ...options });
     };
 
-    const makeHeader = (title, {
-        back = false,
-        actions = [],
-        className = '',
-        titleClassName = '',
-    } = {}) => {
-        const header = createElement('header', `phone-nav-bar is-embedded yuzi-qq-header${className ? ` ${className}` : ''}`);
-        const leading = createElement('div', 'phone-nav-leading');
-        if (back) {
-            const backButton = createButton('', 'phone-nav-icon-button phone-nav-back yuzi-qq-icon-button', {
-                'aria-label': t("返回"), 'data-qq-back': '1', title: t("返回"),
-            });
-            backButton.append(createPhoneNavIconElement('back'));
-            leading.append(backButton);
-        } else {
-            leading.append(createElement('span', 'yuzi-qq-header-spacer'));
-        }
-        const center = createElement('div', 'phone-nav-center');
-        center.append(createElement('h1', `phone-nav-title yuzi-qq-title${titleClassName ? ` ${titleClassName}` : ''}`, title));
-        const actionArea = createElement('div', 'phone-nav-trailing yuzi-qq-header-actions');
-        actions.forEach((action) => actionArea.append(action));
-        header.append(leading, center, actionArea);
-        return header;
-    };
-
-    const makeSecondaryPage = (title, {
-        actions = [],
-        className = '',
-        headerClassName = '',
-        titleClassName = '',
-    } = {}) => {
-        const main = createElement('main', `yuzi-qq-view yuzi-qq-secondary-page${className ? ` ${className}` : ''}`);
-        const top = createElement('div', 'yuzi-qq-secondary-top');
-        top.append(makeHeader(title, {
-            back: true,
-            actions,
-            className: headerClassName,
-            titleClassName,
-        }));
-        const scroll = createElement('div', 'yuzi-qq-secondary-scroll');
-        const content = createElement('div', 'yuzi-qq-secondary-content');
-        scroll.append(content);
-        main.append(top, scroll);
-        return { main, top, scroll, content };
-    };
-
-    const makeProfileTop = () => {
-        const top = createElement('div', 'yuzi-qq-profile-top');
-        const backButton = createButton('', 'phone-nav-icon-button phone-nav-back yuzi-qq-icon-button yuzi-qq-profile-back-control', {
-            'aria-label': t("返回"), 'data-qq-back': '1', title: t("返回"),
-        });
-        backButton.append(createPhoneNavIconElement('back'));
-        top.append(backButton);
-        return top;
-    };
-
-    const makeRootIdentityHeader = async (token, title, {
-        action = null,
-        showPresence = true,
-        className = '',
-        titleClassName = '',
-        statusClassName = '',
-        actionsClassName = '',
-    } = {}) => {
-        const header = createElement('header', `yuzi-qq-identity-header${className ? ` ${className}` : ''}`);
-        const [context, profileResult] = await Promise.all([
-            getCurrentContext(),
-            facade.query.currentProfile?.(),
-        ]);
-        const profile = profileResult?.ok ? asObject(profileResult.profile) : {};
-        const copy = createElement('div', 'yuzi-qq-identity-copy');
-        const heading = createElement('h1', `yuzi-qq-identity-title${titleClassName ? ` ${titleClassName}` : ''}`);
-        heading.textContent = showPresence ? asText(context.user?.name) || title : title;
-        const status = createElement('span', `yuzi-qq-identity-status${statusClassName ? ` ${statusClassName}` : ''}`);
-        const statusDot = createElement('span', 'yuzi-qq-identity-status-dot');
-        statusDot.setAttribute('aria-hidden', 'true');
-        const statusText = createElement('span', '', t("在线 - WIFI"));
-        status.append(statusDot, statusText);
-        copy.append(heading);
-        if (showPresence) copy.append(status);
-        const actions = createElement('div', `yuzi-qq-identity-actions${actionsClassName ? ` ${actionsClassName}` : ''}`);
-        if (action) actions.append(action);
-        header.append(identityAvatar(context, profile, title, token, { showFrame: true }), copy, actions);
-        return header;
-    };
-
-    const makeChatHeader = (conversation) => {
-        const chatKind = conversation?.kind === 'group' ? 'group' : 'private';
-        const header = createElement('header', `phone-nav-bar is-embedded yuzi-qq-chat-header yuzi-qq-${chatKind}-chat-header is-left-aligned`);
-        const leading = createElement('div', 'phone-nav-leading');
-        const backButton = createButton('', 'phone-nav-icon-button phone-nav-back yuzi-qq-icon-button yuzi-qq-chat-back-button yuzi-qq-private-chat-back-button', {
-            'aria-label': t("返回"), 'data-qq-back': '1', title: t("返回"),
-        });
-        backButton.append(createPhoneNavIconElement('back'));
-        leading.append(backButton);
-        const center = createElement('div', 'phone-nav-center');
-        const copy = createElement('div', `yuzi-qq-chat-heading-copy yuzi-qq-${chatKind}-chat-heading-copy`);
-        const heading = createElement('h1', `phone-nav-title yuzi-qq-chat-title yuzi-qq-${chatKind}-chat-title`);
-        heading.textContent = chatTitle(conversation);
-        const status = createElement('span', `yuzi-qq-chat-status yuzi-qq-${chatKind}-chat-status`);
-        const label = createElement('span', '', chatStatusText(conversation));
-        if (chatKind === 'private') {
-            const dot = createElement('span', 'yuzi-qq-chat-status-dot');
-            dot.setAttribute('aria-hidden', 'true');
-            status.append(dot);
-        }
-        status.append(label);
-        copy.append(heading, status);
-        center.append(copy);
-        const actions = createElement('div', `phone-nav-trailing yuzi-qq-chat-header-actions yuzi-qq-${chatKind}-chat-header-actions`);
-        actions.classList.add('phone-nav-inline-actions');
-        if (!conversation.assistantCharacterId) {
-            const proactive = createButton('', 'phone-nav-icon-button yuzi-qq-icon-button yuzi-qq-chat-proactive-button', {
-                'aria-label': t("触发主动消息"), title: t("触发主动消息"),
-                'data-qq-proactive': conversation.conversationId,
-            });
-            proactive.append(createQQFigmaIconElement('hand'));
-            actions.append(proactive);
-        }
-        const detail = createButton('', 'phone-nav-icon-button yuzi-qq-icon-button yuzi-qq-chat-overflow-button', {
-            'aria-label': t("会话详情"), title: t("会话详情"), 'data-qq-conversation-detail': conversation.conversationId,
-        });
-        detail.append(createIcon('bars'));
-        actions.append(detail);
-        header.append(leading, center, actions);
-        return header;
-    };
-
-    const makeNav = () => {
-        const navigation = createElement('nav', 'yuzi-qq-nav yuzi-qq-root-tabbar');
-        navigation.setAttribute('data-phone-bottom-bar', '');
-        navigation.setAttribute('aria-label', t("QQ 主导航"));
-        TABS.forEach(([id, sourceLabel]) => {
-            const label = t(sourceLabel);
-            const item = createButton(label, `yuzi-qq-nav-item yuzi-qq-root-tab${tab === id ? ' is-active' : ''}`, {
-                'data-qq-tab': id,
-            });
-            const icon = createQQFigmaIconElement(TAB_META[id]?.icon || 'message', document, 'yuzi-qq-nav-icon');
-            const labelNode = createElement('span', 'yuzi-qq-nav-label', label);
-            item.replaceChildren(icon, labelNode);
-            navigation.append(item);
-        });
-        return navigation;
-    };
+    const {
+        makeHeader, makeSecondaryPage, makeProfileTop, makeRootIdentityHeader, makeChatHeader, makeNav,
+    } = createQQAppHeaders({
+        tabs: TABS, tabMeta: TAB_META, facade, getTab: () => tab,
+        getCurrentContext, identityAvatar, createIcon,
+    });
 
     const go = (next) => {
         closeEmojiPanel();
@@ -1336,149 +1198,6 @@ export function createQQApp({
         });
     };
 
-    const sendNarrativeMessage = (conversationId, type, content) => withLocalRefresh(conversationId, LOCAL_SEND_REASONS, async () => {
-        const result = await submitNarrativeMessage({ facade, conversationId, type, content });
-        if (!result?.ok) throw new Error(result?.error?.message || t("发送失败"));
-        clearOverlay();
-        return result;
-    });
-
-    const openNarrativeDialog = (conversationId, type) => {
-        const meta = TOOL_META[type];
-        const content = createElement('div', 'yuzi-qq-dialog-form');
-        const input = createElement('textarea');
-        input.rows = 4;
-        input.placeholder = type === 'voice' ? t("输入要说的话") : t`描述${meta.label}内容`;
-        input.setAttribute('aria-label', meta.label);
-        const error = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createCancelButton(clearOverlay);
-        const confirm = createButton(t("发送"), 'yuzi-qq-primary-button');
-        confirm.disabled = true;
-        const toggle = () => { confirm.disabled = !asText(input.value); };
-        input.addEventListener('input', toggle);
-        input.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                if (!confirm.disabled) confirm.click();
-            }
-        });
-        confirm.addEventListener('click', async () => {
-            confirm.disabled = true;
-            try {
-                await sendNarrativeMessage(conversationId, type, input.value);
-            } catch (errorValue) {
-                error.textContent = errorValue.message || t("发送失败，请重试");
-                toggle();
-            }
-        });
-        content.append(input, error);
-        showDialog({ title: meta.label, content, actions: [cancel, confirm] });
-        input.focus();
-    };
-
-    const openTransferDialog = async (conversationId) => {
-        const conversation = conversationSnapshots.get(asText(conversationId))
-            || await getConversation(conversationId);
-        if (!conversation) return;
-        const content = createElement('div', 'yuzi-qq-dialog-form');
-        let recipient = null;
-        if (conversation.kind === 'group') {
-            recipient = createElement('select', 'yuzi-qq-transfer-recipient-select');
-            recipient.dataset.qqTransferRecipient = '1';
-            recipient.setAttribute('aria-label', t("收款人"));
-            const placeholder = createElement('option');
-            placeholder.value = '';
-            placeholder.textContent = t("选择收款人");
-            recipient.append(placeholder, ...groupTransferRecipients(conversation).map((member) => {
-                const option = createElement('option');
-                option.value = member.personId;
-                option.textContent = asText(member.formalName) || member.personId;
-                return option;
-            }));
-        }
-        const amount = createElement('input');
-        amount.placeholder = t("金额");
-        amount.setAttribute('aria-label', t("金额"));
-        const currency = createElement('select');
-        currency.setAttribute('aria-label', t("货币"));
-        currency.append(
-            new Option(t("人民币"), '人民币'),
-            new Option(t("自定义"), 'custom'),
-        );
-        const customCurrency = createElement('input');
-        customCurrency.placeholder = t("自定义货币");
-        customCurrency.setAttribute('aria-label', t("自定义货币"));
-        customCurrency.hidden = true;
-        const selectedCurrency = () => currency.value === 'custom' ? customCurrency.value : currency.value;
-        const note = createElement('textarea');
-        note.rows = 2;
-        note.placeholder = t("备注");
-        note.setAttribute('aria-label', t("备注"));
-        const error = createElement('p', 'yuzi-qq-form-error');
-        const cancel = createCancelButton(clearOverlay);
-        const confirm = createButton(t("转账"), 'yuzi-qq-primary-button');
-        confirm.disabled = true;
-        const toggle = () => {
-            confirm.disabled = !asText(amount.value)
-                || !asText(selectedCurrency())
-                || (conversation.kind === 'group' && !asText(recipient?.value));
-        };
-        amount.addEventListener('input', toggle);
-        currency.addEventListener('change', () => {
-            customCurrency.hidden = currency.value !== 'custom';
-            toggle();
-            if (!customCurrency.hidden) customCurrency.focus();
-        });
-        customCurrency.addEventListener('input', toggle);
-        recipient?.addEventListener('change', toggle);
-        confirm.addEventListener('click', () => withLocalRefresh(conversationId, LOCAL_SEND_REASONS, async () => {
-            confirm.disabled = true;
-            const result = await submitTransferMessage({
-                facade,
-                conversationId,
-                amount: amount.value,
-                currency: selectedCurrency(),
-                note: note.value,
-                recipientId: recipient?.value,
-            });
-            if (!result?.ok) {
-                error.textContent = result?.error?.message || t("转账发送失败，请重试");
-                toggle();
-                return;
-            }
-            clearOverlay();
-            return result;
-        }));
-        if (recipient) content.append(recipient);
-        content.append(amount, currency, customCurrency, note, error);
-        showDialog({ title: t("转账"), content, actions: [cancel, confirm] });
-        amount.focus();
-    };
-
-    const openSelectedMessageDeletion = (conversationId) => {
-        const selectedIds = messageSelection.get(conversationId);
-        if (selectedIds.length === 0) return;
-        const content = createElement('div', 'yuzi-qq-confirm-copy yuzi-qq-delete-message-copy');
-        const text = createElement('p', '', t`确定删除 ${selectedIds.length} 条消息吗？`);
-        const error = createElement('p', 'yuzi-qq-form-error');
-        content.append(text, error);
-        const cancel = createCancelButton(clearOverlay);
-        const confirm = createButton(t("删除"), 'yuzi-qq-danger-button', { 'data-qq-delete-selected': conversationId });
-        confirm.addEventListener('click', () => withLocalRefresh(conversationId, ['messages-deleted'], async () => {
-            confirm.disabled = true;
-            const result = await deleteSelectedMessages({ facade, conversationId, selection: messageSelection });
-            if (!result?.ok) {
-                error.textContent = result?.error?.message || t("删除失败");
-                confirm.disabled = false;
-                return;
-            }
-            messageSelectionConversationId = '';
-            clearOverlay();
-            return result;
-        }));
-        showDialog({ title: t("删除消息"), content, actions: [cancel, confirm], className: 'yuzi-qq-delete-message-dialog' });
-    };
-
     const openMessageEditor = (conversationId, message) => {
         const transfer = message.type === 'transfer';
         const content = createElement('div', 'yuzi-qq-dialog-form');
@@ -1533,96 +1252,21 @@ export function createQQApp({
         return result;
     });
 
-    const openMessageQuickMenu = (conversationId, message) => {
-        const anchor = [...viewport.querySelectorAll('[data-qq-message]')]
-            .find((item) => item.dataset.qqMessage === message.messageId);
-        if (!anchor) return;
-        const menu = createElement('div', 'yuzi-qq-message-quick-menu');
-        const remove = createButton('', 'yuzi-qq-message-quick-action', { role: 'menuitem' });
-        remove.append(createIcon('trash'), document.createTextNode(t("删除")));
-        const select = createButton('', 'yuzi-qq-message-quick-action', { role: 'menuitem' });
-        select.append(createIcon('circle-check'), document.createTextNode(t("多选")));
-        remove.addEventListener('click', async () => {
-            menu.querySelectorAll('button').forEach((button) => { button.disabled = true; });
-            try {
-                await withLocalRefresh(conversationId, ['messages-deleted'], async () => {
-                    const result = await facade.intent.deleteMessages({
-                        conversationId,
-                        messageIds: [message.messageId],
-                    });
-                    if (!result?.ok) throw new Error(result?.error?.message || t("删除失败"));
-                    if (getOverlay() === layer) clearOverlay();
-                    return result;
-                });
-            } catch (error) {
-                menu.querySelectorAll('button').forEach((button) => { button.disabled = false; });
-                report(error);
-            }
-        });
-        select.addEventListener('click', () => enterMessageSelection(conversationId, message.messageId));
-        menu.append(remove, select);
-        if (message.senderType !== 'system' && ['text', 'voice', 'image', 'video', 'sticker', 'transfer'].includes(message.type)) {
-            const edit = createButton('', 'yuzi-qq-message-quick-action', { role: 'menuitem' });
-            edit.append(createIcon('pen-to-square'), document.createTextNode(t("编辑")));
-            edit.addEventListener('click', () => openMessageEditor(conversationId, message));
-            menu.append(edit);
-        }
-        if (message.senderType === 'self' && message.type !== 'system') {
-            const recall = createButton('', 'yuzi-qq-message-quick-action', { role: 'menuitem' });
-            recall.append(createIcon('rotate-left'), document.createTextNode(t("撤回")));
-            recall.addEventListener('click', async () => {
-                menu.querySelectorAll('button').forEach((button) => { button.disabled = true; });
-                try { await recallMessage(conversationId, message.messageId); }
-                catch (error) {
-                    menu.querySelectorAll('button').forEach((button) => { button.disabled = false; });
-                    report(error);
-                }
-            });
-            menu.append(recall);
-        }
-        const { layer } = showAnchoredMenu(anchor, menu);
-        menu.setAttribute('aria-label', t("消息操作"));
-        const bounds = layer.getBoundingClientRect();
-        const target = (anchor.querySelector('[data-qq-message-body], .yuzi-qq-system-message') || anchor).getBoundingClientRect();
-        const scaleX = bounds.width / layer.offsetWidth || 1;
-        const scaleY = bounds.height / layer.offsetHeight || 1;
-        const center = (target.left + target.width / 2 - bounds.left) / scaleX;
-        const left = Math.max(8, Math.min(center - menu.offsetWidth / 2, layer.offsetWidth - menu.offsetWidth - 8));
-        const below = (target.bottom - bounds.top) / scaleY + 8;
-        const above = (target.top - bounds.top) / scaleY - menu.offsetHeight - 8;
-        const top = below + menu.offsetHeight <= layer.offsetHeight - 8 ? below : above;
-        menu.classList.toggle('is-above', top === above);
-        menu.style.left = left + 'px';
-        menu.style.setProperty('--yuzi-qq-message-menu-arrow-left', (center - left) + 'px');
-        menu.style.top = Math.max(8, Math.min(top, layer.offsetHeight - menu.offsetHeight - 8)) + 'px';
-    };
+    const openMessageQuickMenu = (conversationId, message) => chatDialogs.openMessageQuickMenu(conversationId, message);
+
+    const chatDialogs = createQQChatDialogs({
+        facade, localSendReasons: LOCAL_SEND_REASONS, conversationSnapshots, messageSelection,
+        getViewport: () => viewport, getOverlay, getConversation, getMessageState, withLocalRefresh,
+        clearOverlay, showDialog, showAnchoredMenu, createIcon, report,
+        clearSelectionConversation: () => { messageSelectionConversationId = ''; },
+        enterMessageSelection, openMessageEditor, recallMessage,
+    });
 
     const messageMenu = createMessageMenuController({
         longPress: ({ conversationId, message }) => openMessageQuickMenu(conversationId, message),
     });
 
-    const openTransferAction = (conversationId, messageId) => {
-        const message = getMessageState(conversationId).items.find((item) => item.messageId === messageId);
-        const conversation = conversationSnapshots.get(asText(conversationId));
-        if (!message?.transfer || !canCurrentUserHandleTransfer(conversation, message)) return;
-        const content = createElement('p', '', messageContent(message));
-        const returnButton = createButton(t("退还"), 'yuzi-qq-secondary-button');
-        const accept = createButton(t("收下"), 'yuzi-qq-primary-button');
-        const handle = (action, button) => withLocalRefresh(conversationId, ['transfer-handled'], async () => {
-            button.disabled = true;
-            const result = await handleIncomingTransfer({ facade, conversationId, messageId, action });
-            if (!result?.ok) {
-                button.disabled = false;
-                content.textContent = result?.error?.message || t("转账处理失败");
-                return;
-            }
-            clearOverlay();
-            return result;
-        });
-        returnButton.addEventListener('click', () => void handle('return', returnButton));
-        accept.addEventListener('click', () => void handle('accept', accept));
-        showDialog({ title: t("处理转账"), content, actions: [returnButton, accept] });
-    };
+    const { openNarrativeDialog, openTransferDialog, openSelectedMessageDeletion, openTransferAction } = chatDialogs;
 
     const uploadImageLibraryAsset = (library) => {
         pickImageFiles(async (files) => {
@@ -1817,191 +1461,31 @@ export function createQQApp({
         insertGroupMention, submitComposer, submitBatch, openSelectedMessageDeletion, closeEmojiPanel,
     });
 
-    const triggerProactive = async (conversationId) => {
-        if (proactiveTriggerPending) {
-            shell.showToast?.(t("正在处理，请稍后"));
-            return;
-        }
-        proactiveTriggerPending = true;
-        try {
-            const result = await facade.intent.triggerProactive({ conversationId });
-            if (disposed) return;
-            if (!result?.ok) throw new Error(result?.error?.message || t("暂时无法触发主动消息"));
-            if (['request-pending', 'manual-pending', 'proactive-pending'].includes(result.result.skipped)) {
-                shell.showToast?.(t("正在处理，请稍后"));
-            } else if (!result.result.queued && result.result.skipped !== 'assistant-unsupported') {
-                shell.showToast?.(t("暂时无法触发主动消息"), true);
-            }
-        } catch {
-            if (!disposed) shell.showToast?.(t("暂时无法触发主动消息"), true);
-        } finally {
-            proactiveTriggerPending = false;
-        }
-    };
-
-    const handleClick = async (event) => {
-        const target = event.target.closest('button');
-        if (!target || !root?.contains(target)) return;
-        if (target.dataset.qqViewMedia) {
-            if (isMessageSelectionMode(target.dataset.qqMediaConversationId || page?.conversationId)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            openMessageMediaViewer({
-                type: target.dataset.qqViewMedia,
-                imagePath: target.dataset.qqViewMediaImage,
-                description: target.dataset.qqViewMediaDescription,
-            });
-            return;
-        }
-        if (target.dataset.qqGenerateImage) {
-            event.preventDefault();
-            event.stopPropagation();
-            const messageId = asText(target.dataset.qqGenerateImage);
-            const conversationId = asText(target.dataset.qqImageConversationId || page?.conversationId);
-            if (
-                !messageId
-                || !conversationId
-                || !isImageGenerationEnabled()
-                || isMessageSelectionMode(conversationId)
-                || imageGenerationController.isLoading(messageId)
-            ) return;
-
-            await imageGenerationController.generate({ conversationId, messageId });
-            return;
-        }
-        const targetConversationId = target.closest('[data-qq-conversation-id]')?.dataset.qqConversationId || '';
-        const actionConversationId = target.dataset.qqDeleteConversation || '';
-        if (shouldCloseConversationSwipe(openSwipeConversationId, targetConversationId, actionConversationId)) {
-            closeConversationSwipe();
-            return;
-        }
-        if (target.dataset.qqTab) {
+    const { handleClick, handleSubmit, handleChange } = createQQAppEventHandlers({
+        facade, shell, localSendReasons: LOCAL_SEND_REASONS, jumpCounts,
+        getRoot: () => root, getViewport: () => viewport, getPage: () => page,
+        isDisposed: () => disposed, getOpenSwipeConversationId: () => openSwipeConversationId,
+        switchRootTab: (nextTab) => {
             closeOpenedChat();
             closeEmojiPanel();
-            tab = target.dataset.qqTab;
+            tab = nextTab;
             page = null;
             openSwipeConversationId = '';
             return render();
-        }
-        if (target.dataset.qqBack) {
-            const conversation = page?.type === 'conversation-settings' ? await getConversation(page.conversationId) : null;
-            if (conversation?.assistantCharacterId) return assistantUI.leave(conversation.assistantCharacterId, back);
-            return back();
-        }
-        if (target.dataset.qqProactive) return triggerProactive(target.dataset.qqProactive);
-        if (target.dataset.qqAddAssistant) return assistantUI.choose();
-        if (target.dataset.qqAddContact) return contacts.openAddContact(target);
-        if (target.dataset.qqCurrentProfile) return go({ type: 'current-profile' });
-        if (target.dataset.qqCurrentProfileEdit) return go({ type: 'current-profile-edit' });
-        if (target.dataset.qqProfileAssetMenu) return profileImages.openMenu(target);
-        if (target.dataset.qqContactPackMenu) return openContactPackMenu(target);
-        if (target.dataset.qqImageLibraryPackMenu) return openImageLibraryPackMenu(target);
-        if (target.dataset.qqImageLibraryUpload) return uploadImageLibraryAsset(target.dataset.qqImageLibraryUpload);
-        if (target.dataset.qqChat) {
-            if (openSwipeConversationId === target.dataset.qqChat) {
-                closeConversationSwipe();
-                return;
-            }
-            await openChat({ conversationId: target.dataset.qqChat });
-            return;
-        }
-        if (target.dataset.qqDeleteConversation) return confirmConversationDeletion(target.dataset.qqDeleteConversation);
-        const { qqGroupConversation, qqGroupMemberProfile, qqGroupMemberEdit, qqGroupLifecycle, qqGroupMemberAction } = target.dataset;
-        if (qqGroupMemberProfile || qqGroupMemberEdit) {
-            return go({
-                type: qqGroupMemberProfile ? 'group-member-profile' : 'group-member-edit',
-                conversationId: qqGroupConversation, personId: qqGroupMemberProfile || qqGroupMemberEdit,
-            });
-        }
-        if (target.dataset.qqAddGroupMember) return contacts.openAddGroupMemberDialog(target.dataset.qqAddGroupMember);
-        if (qqGroupLifecycle) return contacts.confirmGroupLifecycle(qqGroupConversation, qqGroupLifecycle);
-        if (qqGroupMemberAction) return contacts.openGroupMemberActionDialog(qqGroupConversation, target.dataset.qqGroupPerson, qqGroupMemberAction);
-        if (target.dataset.qqProfile) {
-            const conversation = await getConversation(target.dataset.qqProfile);
-            return go({ type: conversation?.assistantCharacterId ? 'conversation-settings' : 'profile', conversationId: target.dataset.qqProfile });
-        }
-        if (target.dataset.qqEditProfile) return go({ type: 'profile-edit', conversationId: target.dataset.qqEditProfile });
-        if (target.dataset.qqRemoveFriend) return contacts.confirmFriendRemoval(target.dataset.qqRemoveFriend);
-        if (target.dataset.qqRestoreFriend) return contacts.restoreFriend(target.dataset.qqRestoreFriend);
-        if (target.dataset.qqProfileMessage) {
-            const conversation = await getConversation(target.dataset.qqProfileMessage);
-            if (conversation) await openChat(conversation);
-            return;
-        }
-        if (target.dataset.qqPickAvatar) return profileImages.pickAvatar(target.dataset.qqPickAvatar);
-        if (target.dataset.qqPickBackground) return profileImages.pickBackground(target.dataset.qqPickBackground);
-        if (target.dataset.qqConversationDetail) return go({ type: 'conversation-settings', conversationId: target.dataset.qqConversationDetail });
-        if (target.dataset.qqClearChatBackground) {
-            return profileImages.clearBackground(target.dataset.qqClearChatBackground).catch(report);
-        }
-        if (target.dataset.qqConversationInjection) {
-            const conversation = await getConversation(target.dataset.qqConversationInjection);
-            const result = await facade.intent.setConversationInjection({
-                conversationId: target.dataset.qqConversationInjection,
-                injection: { enabled: conversation?.injection?.enabled !== true },
-            });
-            if (!result?.ok) report(new Error(result?.error?.message || t("更新失败")));
-            return render();
-        }
-        if (target.dataset.qqRetry) {
-            return withLocalRefresh(target.dataset.qqRetry, LOCAL_SEND_REASONS, async () => {
-                const result = await facade.intent.retryRequest({ conversationId: target.dataset.qqRetry });
-                if (!result?.ok) report(new Error(result?.error?.message || t("重试失败")));
-                return result;
-            });
-        }
-        if (target.dataset.qqStopGeneration) {
-            const result = await facade.intent.cancelManualRequest({ conversationId: target.dataset.qqStopGeneration });
-            if (!result?.ok) report(new Error(result?.error?.message || t("终止生成失败")));
-            return render();
-        }
-        if (target.dataset.qqJumpLatest) {
-            jumpCounts.delete(target.dataset.qqJumpLatest);
-            const stream = viewport.querySelector(`[data-qq-message-stream="${target.dataset.qqJumpLatest}"]`);
-            if (stream) stream.scrollTop = Math.max(0, stream.scrollHeight - stream.clientHeight);
-            target.remove();
-            return;
-        }
-        if (target.dataset.qqTool) return openChatTool(target.dataset.qqTool);
-        if (target.dataset.qqSticker) return sendSticker(target.dataset.qqSticker, target.dataset.qqStickerText);
-        if (target.dataset.qqStickerUpload) return uploadSticker();
-        if (target.dataset.qqSettings) return go({ type: 'settings', kind: target.dataset.qqSettings });
-        if (target.dataset.qqTransfer) return openTransferAction(page?.conversationId, target.dataset.qqTransfer);
-        if (target.dataset.qqVoice) {
-            await playVoiceMessage(page?.conversationId, target.dataset.qqVoice);
-            return;
-        }
-        if (target.dataset.qqVoiceTranscript) {
-            const bubble = target.closest?.('.yuzi-qq-voice-message');
-            const expanded = bubble?.classList.toggle('is-expanded') === true;
-            target.setAttribute('aria-expanded', String(expanded));
-            return;
-        }
-    };
-
-    const openChatTool = (tool) => {
-        const conversationId = page?.conversationId;
-        if (!conversationId || tool === 'plus') return;
-        if (tool === 'emoji') {
+        },
+        closeConversationSwipe, getConversation, isMessageSelectionMode, isImageGenerationEnabled,
+        imageGenerationController, openMessageMediaViewer, assistantUI, contacts,
+        profiles, profileImages, settingsPages, go, back, openChat,
+        confirmConversationDeletion, openContactPackMenu, openImageLibraryPackMenu,
+        uploadImageLibraryAsset, uploadSticker, openTransferAction, openTransferDialog,
+        openNarrativeDialog, playVoiceMessage, withLocalRefresh,
+        toggleEmojiPanel: () => {
             emojiOpen = !emojiOpen;
             if (emojiOpen) viewport?.querySelector('.yuzi-qq-composer-input')?.blur();
             return render({ preserveEmoji: true });
-        }
-        if (tool === 'transfer') return openTransferDialog(conversationId);
-        return openNarrativeDialog(conversationId, tool);
-    };
-
-    const sendSticker = (stickerId, text) => {
-        const conversationId = page?.conversationId;
-        if (!conversationId) return;
-        return withLocalRefresh(conversationId, LOCAL_SEND_REASONS, async () => {
-            const result = await facade.intent.sendMessage({
-                conversationId, message: { type: 'sticker', content: text || stickerId, stickerId },
-            });
-            if (!result?.ok) report(new Error(result?.error?.message || t("发送失败")));
-            return result;
-        });
-    };
+        },
+        submitComposer, render, report,
+    });
 
     const handleEmojiPanelKeyDown = (event) => {
         emojiPanelController.handleKeyDown(event);
@@ -2009,30 +1493,6 @@ export function createQQApp({
 
     const handleEmojiPanelPointerDown = (event) => {
         emojiPanelController.handlePointerDown(event);
-    };
-
-    const handleSubmit = async (event) => {
-        const form = event.target;
-        if (!(form instanceof HTMLFormElement) || !root?.contains(form)) return;
-        event.preventDefault();
-        if (form.dataset.qqComposer) {
-            await submitComposer(form.dataset.qqComposer, form.elements.message?.value);
-        }
-    };
-
-    const handleChange = (event) => {
-        if (event.target.matches?.('[data-qq-profile-message-text-color]')) {
-            void profiles.persistProfileMessageTextColor(event.target).catch(report);
-            return;
-        }
-        if (event.target.matches?.('[data-qq-profile-field-input]')) {
-            void profiles.persistProfileEditorField(event.target).catch(report);
-            return;
-        }
-        const form = event.target.closest?.('[data-qq-settings-form]');
-        if (!form) return;
-        const field = asText(event.target.name);
-        void settingsPages.save(form, field);
     };
 
     const openNotificationTarget = (target) => {

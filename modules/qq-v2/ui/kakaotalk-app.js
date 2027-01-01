@@ -7,7 +7,7 @@ import { getPhoneSettings } from '../../settings.js';
 import { pickImageFiles } from '../../settings-app/services/media-upload.js';
 import { getConvPrefs } from '../storage/ux-state-store.js';
 import { getMessageReactions, toggleMessageReaction } from './client-store.js';
-import { getSelfMessageReceiptState } from './pacing-engine.js';
+import { getLatestNonSelfMessageSequence, getSelfMessageReceiptState } from './pacing-engine.js';
 import { parseCallBubbleMessage } from './call-overlay.js';
 import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
 import { showSettingsActionSheet } from '../../settings-app/ui/settings-layer.js';
@@ -15,8 +15,8 @@ import { showConfirmDialog } from '../../settings-app/ui/confirm-dialog.js';
 import { hasPlatformAvatarOverride, resolvePlatformAvatarAssetId } from './media-kit.js';
 import { formatPlatformMoney } from './currency-utils.js';
 import {
-    asArray, asObject, asText, btn, el, formatStoryListTime, formatStoryTimeDivider,
-    hashSeed, parseStoryTime, storyDayStart, svgIcon as baseSvgIcon,
+    asArray, asObject, asText, btn, createPlatformDialogUi, el, formatStoryListTime,
+    formatStoryTimeDivider, hashSeed, parseStoryTime, storyDayStart, svgIcon as baseSvgIcon,
 } from './platform-shell-kit.js';
 import {
     buildSelfEntity, createPlatformAppEngine, createPlatformIcons, iconBtn, makeCellRow,
@@ -29,15 +29,14 @@ import {
     createBatchSendButton, createPlatformChatRoom, createStopGenButton,
 } from './platform-chat-room.js';
 
-const KT_UI = Object.freeze({
-    layerClass: 'yuzi-kt-layer', sheetBackdropClass: 'yuzi-kt-sheet-backdrop', actionSheetClass: 'yuzi-kt-sheet-card',
-    actionSheetTitleClass: 'yuzi-kt-sheet-title', actionSheetBtnClass: 'yuzi-kt-sheet-btn', actionSheetDangerClass: 'is-danger',
-    modalBackdropClass: 'yuzi-kt-dialog-backdrop', dialogClass: 'yuzi-kt-dialog', dialogBodyClass: 'yuzi-kt-dialog-body',
-    dialogTitleClass: 'yuzi-kt-dialog-title', dialogInputClass: 'yuzi-kt-dialog-input',
-    dialogActionsClass: 'yuzi-kt-dialog-actions', dialogBtnClass: 'yuzi-kt-dialog-btn',
-    dialogPrimaryClass: 'is-primary', dialogDangerClass: 'is-danger',
-    libraryGridClass: 'yuzi-kt-library-grid', libraryItemClass: 'yuzi-kt-library-item',
-    pickLocalLabel: '从本地相册上传', pickLibraryLabel: '从图片资料库选择',
+const KT_UI = createPlatformDialogUi('kt', {
+    actionSheetClass: 'yuzi-kt-sheet-card',
+    actionSheetTitleClass: 'yuzi-kt-sheet-title',
+    actionSheetBtnClass: 'yuzi-kt-sheet-btn',
+    modalBackdropClass: 'yuzi-kt-dialog-backdrop',
+    dialogPrimaryClass: 'is-primary',
+    pickLocalLabel: '从本地相册上传',
+    pickLibraryLabel: '从图片资料库选择',
 });
 const KT_GIFT_PRESETS = Object.freeze([
     { emoji: '☕', name: '星巴克冰美式兑换券', note: '提提神，别太累啦' },
@@ -132,7 +131,8 @@ function formatInlinePreview(msg) {
     if (!msg) return '';
     if (msg.type === 'recalled') return '撤回了一条消息';
     const g = parseKtGiftMessage(msg.content); if (g) return `[礼物] ${g.title}`;
-    const ci = parseCallBubbleMessage(msg.content); if (ci) return `[${ci.label} · ${ci.detail}]`;
+    const ci = parseCallBubbleMessage(msg.content);
+    if (ci) return `[${ci.label} · ${ci.detail}]`;
     const map = { voice: '[语音]', image: '[照片]', video: '[视频]', sticker: '[表情包]' };
     if (map[msg.type]) return map[msg.type];
     if (msg.type === 'transfer') return `[KakaoPay] ${formatPlatformMoney(msg.transfer?.amount, msg.transfer?.currency, '韩元')}`;
@@ -195,7 +195,10 @@ export function createKakaoTalkApp(opts = {}) {
                 title, defaultNote: 'KakaoPay 转账', step: '1', min: '1', amountPlaceholder: '输入金额（如 35000）',
                 notePlaceholder: '备注（选填）', confirmText: '发送', emptyGroupText: '该群聊暂无其他收款成员',
                 recipientFirst: true, recipientAttr: 'data-kt-transfer-recipient',
-                onSent: async () => { openDrawer = ''; if (onSent) await onSent(); else await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true }); },
+                onSent: async () => {
+                    openDrawer = '';
+                    if (onSent) await onSent(); else await ctx.reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
+                },
             });
             const openGiftPicker = (conv) => {
                 const sendGift = async (emoji, title, note) => {
@@ -226,7 +229,10 @@ export function createKakaoTalkApp(opts = {}) {
                 namePlaceholder: '输入群聊名称（如：首尔周末小队）', confirmText: '创建群聊',
                 listClass: 'phone-ios-group is-scrollable', itemClass: 'phone-ios-row is-tappable',
                 checkClass: 'yuzi-ux-checkbox', avatarRenderer: (f) => renderAvatar(f, 'is-msg'),
-                onCreated: (res) => { const cid = asText(res?.result?.conversation?.conversationId); return cid ? ctx.openChat(cid, { resetStack: true }) : ctx.render(); },
+                onCreated: (res) => {
+                    const cid = asText(res?.result?.conversation?.conversationId);
+                    return cid ? ctx.openChat(cid, { resetStack: true }) : ctx.render();
+                },
             });
             const openNewChat = (sd) => modalKit.openActionSheet({
                 title: '新建 KakaoTalk 聊天',
@@ -251,8 +257,11 @@ export function createKakaoTalkApp(opts = {}) {
                 sheetClass: 'yuzi-kt-profile-sheet', sheetAttr: { 'data-kt-profile-sheet': '1' }, coverElOnSheet: true,
                 buildTopBar: (p) => {
                     const top = el('div', 'yuzi-kt-profile-top');
-                    const cl = iconBtn(KT_ICONS.close(), 'yuzi-kt-icon-btn', '关闭资料卡', p.close, { 'data-kt-profile-close': '1' }); cl.style.color = '#FFFFFF';
-                    const cb = btn('换封面', 'yuzi-kt-profile-music', { 'data-kt-edit-cover': '1' }); cb.style.margin = '0'; cb.addEventListener('click', p.openCoverPicker);
+                    const cl = iconBtn(KT_ICONS.close(), 'yuzi-kt-icon-btn', '关闭资料卡', p.close, { 'data-kt-profile-close': '1' });
+                    cl.style.color = '#FFFFFF';
+                    const cb = btn('换封面', 'yuzi-kt-profile-music', { 'data-kt-edit-cover': '1' });
+                    cb.style.margin = '0';
+                    cb.addEventListener('click', p.openCoverPicker);
                     top.append(cl, cb); return [top];
                 },
                 buildBody: (p) => {
@@ -261,7 +270,8 @@ export function createKakaoTalkApp(opts = {}) {
                     const metaParts = [isSelf ? selfSig : (asText(conv.signature) || '오늘도 좋은 하루 보내세요 💛')];
                     if (!isSelf && conv.remark && conv.formalName && conv.remark !== conv.formalName) metaParts.unshift(`原名：${conv.formalName}`);
                     if (!isSelf && (conv.voice?.name || conv.voiceId)) metaParts.push(`音色：${conv.voice?.name || '已绑定'}`);
-                    const acts = el('div', 'yuzi-kt-profile-actions'); acts.style.rowGap = '14px';
+                    const acts = el('div', 'yuzi-kt-profile-actions');
+                    acts.style.rowGap = '14px';
                     const mkAct = (label, icon, onClick, attrs = {}) => {
                         const b = btn('', 'yuzi-kt-profile-act', attrs);
                         b.append(icon, document.createTextNode(label));
@@ -298,7 +308,10 @@ export function createKakaoTalkApp(opts = {}) {
                             }),
                             mkAct('语音/视频', KT_ICONS.phone(), () => openCallChoice(conv, stateData)),
                             mkAct('改备注', KT_ICONS.edit(), () => ctx.openRemarkPrompt(conv, { title: `修改「${conv.formalName || conv.title}」的备注`, placeholder: '留空则恢复使用原名' }), { 'data-kt-profile-remark': '1' }),
-                            mkAct('绑定音色', KT_ICONS.mic(), () => { p.close(); void ctx.openContactVoice(conv.personId, conv.voiceId, conv.voice); }, { 'data-kt-profile-voice': '1' }),
+                            mkAct('绑定音色', KT_ICONS.mic(), () => {
+                                p.close();
+                                void ctx.openContactVoice(conv.personId, conv.voiceId, conv.voice);
+                            }, { 'data-kt-profile-voice': '1' }),
                             mkAct('换头像', KT_ICONS.gallery(), () => p.openAvatarPicker()),
                             mkAct('送礼物', KT_ICONS.gift(), () => openGiftPicker(conv)),
                         );
@@ -345,15 +358,21 @@ export function createKakaoTalkApp(opts = {}) {
 
                 const sWrap = el('div', 'yuzi-kt-search-wrap'), sBox = el('div', 'yuzi-kt-search-box');
                 const sInp = el('input', 'yuzi-kt-search-input', { type: 'search', placeholder: '搜索聊天室、好友', value: searchQuery });
-                sInp.addEventListener('input', () => { searchQuery = sInp.value; paintList(); });
+                sInp.addEventListener('input', () => { searchQuery = sInp.value;
+                paintList(); });
                 sBox.append(KT_ICONS.search(), sInp); sWrap.append(sBox);
 
                 const vis = stateData.conversations.filter(isVisibleConversation), unreadRooms = vis.filter((c) => (Number(c.unreadCount) || 0) > 0).length;
                 const pillBar = el('div', 'yuzi-kt-pill-bar');
                 [['all', '全部', 0], ['unread', '未读', unreadRooms], ['group', '群聊', 0]].forEach(([id, lbl, cnt]) => {
                     const p = btn('', `yuzi-kt-pill${chatFolder === id ? ' is-active' : ''}`, { 'data-kt-folder': id });
-                    p.append(document.createTextNode(lbl)); if (cnt > 0) p.append(textEl('span', 'yuzi-kt-pill-count', String(cnt)));
-                    p.addEventListener('click', () => { chatFolder = id; void ctx.render(); }); pillBar.append(p);
+                    p.append(document.createTextNode(lbl));
+                    if (cnt > 0) p.append(textEl('span', 'yuzi-kt-pill-count', String(cnt)));
+                    p.addEventListener('click', () => {
+                        chatFolder = id;
+                        void ctx.render();
+                    });
+                    pillBar.append(p);
                 });
 
                 const body = createBody();
@@ -371,9 +390,16 @@ export function createKakaoTalkApp(opts = {}) {
                             const prefs = getConvPrefs(ctx.getScopeId(), conv.conversationId);
                             const left = el('div', 'yuzi-kt-swipe-left'), right = el('div', 'yuzi-kt-swipe-right');
                             const pinB = btn(prefs.pinned ? '取消置顶' : '置顶', 'yuzi-kt-swipe-btn is-pin');
-                            pinB.addEventListener('click', () => { clearSwipe(); ctx.togglePinPref(conv.conversationId, !prefs.pinned); }); left.append(pinB);
+                            pinB.addEventListener('click', () => {
+                                clearSwipe();
+                                ctx.togglePinPref(conv.conversationId, !prefs.pinned);
+                            });
+                            left.append(pinB);
                             const muteB = btn(prefs.muted ? '开启提醒' : '免打扰', 'yuzi-kt-swipe-btn is-mute');
-                            muteB.addEventListener('click', () => { clearSwipe(); ctx.toggleMutePref(conv.conversationId, !prefs.muted); });
+                            muteB.addEventListener('click', () => {
+                                clearSwipe();
+                                ctx.toggleMutePref(conv.conversationId, !prefs.muted);
+                            });
                             const delB = btn('退出', 'yuzi-kt-swipe-btn is-delete');
                             delB.addEventListener('click', () => {
                                 clearSwipe();
@@ -396,18 +422,33 @@ export function createKakaoTalkApp(opts = {}) {
                             const bot = el('div', 'yuzi-kt-row-bottom'), tg = el('span', 'yuzi-kt-row-title-group');
                             tg.append(textEl('span', 'yuzi-kt-row-name', conv.title));
                             if (conv.kind === 'group') tg.append(textEl('span', 'yuzi-kt-row-count', String(asArray(conv.group?.members).length + (conv.group?.selfExited ? 0 : 1))));
-                            if (prefs.pinned) { const pi = KT_ICONS.pin(); pi.classList.add('yuzi-kt-row-icon'); tg.append(pi); }
-                            if (prefs.muted) { const mi = KT_ICONS.bellOff(); mi.classList.add('yuzi-kt-row-icon'); mi.setAttribute('data-kt-muted-icon', '1'); tg.append(mi); }
+                            if (prefs.pinned) {
+                                const pi = KT_ICONS.pin();
+                                pi.classList.add('yuzi-kt-row-icon');
+                                tg.append(pi);
+                            }
+                            if (prefs.muted) {
+                                const mi = KT_ICONS.bellOff();
+                                mi.classList.add('yuzi-kt-row-icon');
+                                mi.setAttribute('data-kt-muted-icon', '1');
+                                tg.append(mi);
+                            }
                             top.append(tg, textEl('span', 'yuzi-kt-row-time', formatKoreanTime(conv.lastMessage?.storyTime)));
                             bot.append(textEl('span', 'yuzi-kt-row-preview', conv.request?.phase === 'running' ? '正在输入…' : (formatKakaoPreview(conv) || '开始聊天')));
                             if (unread > 0) bot.append(textEl('span', 'yuzi-kt-unread-pill', unread > 99 ? '99+' : String(unread)));
-                            main.append(top, bot); row.append(renderAvatar(conv), main); return row;
+                            main.append(top, bot);
+                            row.append(renderAvatar(conv), main);
+                            return row;
                         },
-                        onRowClick: (conv, row) => { row.classList.add('is-tapped'); void ctx.openChat(conv.conversationId); },
+                        onRowClick: (conv, row) => {
+                            row.classList.add('is-tapped');
+                            void ctx.openChat(conv.conversationId);
+                        },
                     });
                 };
                 paintList();
-                frag.append(header, sWrap, pillBar, body, tabBar(stateData.unreadTotal)); return frag;
+                frag.append(header, sWrap, pillBar, body, tabBar(stateData.unreadTotal));
+                return frag;
             }
 
             function renderMoreTab(stateData) {
@@ -426,10 +467,13 @@ export function createKakaoTalkApp(opts = {}) {
 
                 const grid = el('div', 'yuzi-kt-more-grid');
                 [['送礼商店', KT_ICONS.gift()], ['表情商店', KT_ICONS.smiley()], ['购物', KT_ICONS.tabShop(false)], ['日历', KT_ICONS.calendar()]].forEach(([l, ic]) => {
-                    const t = el('div', 'yuzi-kt-more-tile is-inert-decor', { 'aria-disabled': 'true', 'data-kt-more-decor-tile': l }); t.append(ic, document.createTextNode(l)); grid.append(t);
+                    const t = el('div', 'yuzi-kt-more-tile is-inert-decor', { 'aria-disabled': 'true', 'data-kt-more-decor-tile': l });
+                    t.append(ic, document.createTextNode(l));
+                    grid.append(t);
                 });
                 const sw = el('div'); sw.style.padding = '0 16px 24px';
-                const card = el('section', 'yuzi-kt-card-group'); card.style.border = '1px solid var(--yuzi-kt-separator)';
+                const card = el('section', 'yuzi-kt-card-group');
+                card.style.border = '1px solid var(--yuzi-kt-separator)';
                 card.append(
                     ktCell('编辑个人资料与封面 ›', '', () => openFullProfile({ isSelf: true, stateData }), { attrs: { 'data-kt-more-edit-profile': '1' } }),
                     ktCell('前往 QQ、微信设置 ›', '', () => openSettingsEntry('comm'), { attrs: { 'data-kt-open-comm-settings': '1' } }),
@@ -440,7 +484,11 @@ export function createKakaoTalkApp(opts = {}) {
 
             // ---------- CHAT ROOM (iOS 26 Liquid Glass) ----------
             function renderChatPage(token, pageInfo, stateData) {
-                const toggleSearch = () => { inChatSearchOpen = !inChatSearchOpen; if (!inChatSearchOpen) inChatSearchQuery = ''; void ctx.render(); };
+                const toggleSearch = () => {
+                    inChatSearchOpen = !inChatSearchOpen;
+                    if (!inChatSearchOpen) inChatSearchQuery = '';
+                    void ctx.render();
+                };
                 return createPlatformChatRoom(ctx, token, pageInfo, stateData, {
                     layout: 'canvas-wrap', bgMode: 'img-layer', allowRemoteConvFallback: true, deferredRequiresPacingFlag: false,
                     roomClass: 'yuzi-kt-chat-canvas', customBgImgClass: 'yuzi-kt-chat-custom-bg',
@@ -466,7 +514,10 @@ export function createKakaoTalkApp(opts = {}) {
                             sync: () => {
                                 titleEl.textContent = api.view.conv.title;
                                 if (api.isGroup) {
-                                    if (!countEl) { countEl = el('span', 'yuzi-kt-chat-count'); titleWrap.append(countEl); }
+                                    if (!countEl) {
+                                        countEl = el('span', 'yuzi-kt-chat-count');
+                                        titleWrap.append(countEl);
+                                    }
                                     countEl.textContent = String(asArray(api.view.conv.group?.members).length + (api.view.conv.group?.selfExited ? 0 : 1));
                                 } else { countEl?.remove(); countEl = null; }
                             },
@@ -481,9 +532,15 @@ export function createKakaoTalkApp(opts = {}) {
                                     if (!barEl) {
                                         barEl = el('div', 'yuzi-kt-search-bar', { 'data-kt-inchat-search': '1' });
                                         inpEl = el('input', '', { type: 'search', placeholder: '搜索本聊天室消息…', value: inChatSearchQuery });
-                                        inpEl.addEventListener('input', () => { inChatSearchQuery = inpEl.value; void ctx.render(); });
-                                        const cl = btn('关闭', 'yuzi-ux-btn'); cl.style.padding = '5px 10px'; cl.addEventListener('click', toggleSearch);
-                                        barEl.append(inpEl, cl); api.room.insertBefore(barEl, api.stream);
+                                        inpEl.addEventListener('input', () => {
+                                            inChatSearchQuery = inpEl.value;
+                                            void ctx.render();
+                                        });
+                                        const cl = btn('关闭', 'yuzi-ux-btn');
+                                        cl.style.padding = '5px 10px';
+                                        cl.addEventListener('click', toggleSearch);
+                                        barEl.append(inpEl, cl);
+                                        api.room.insertBefore(barEl, api.stream);
                                     } else if (inpEl && inpEl.value !== inChatSearchQuery) inpEl.value = inChatSearchQuery;
                                 } else if (barEl) { barEl.remove(); barEl = inpEl = null; }
                             },
@@ -493,7 +550,11 @@ export function createKakaoTalkApp(opts = {}) {
                     renderMessages: (api, visibleMsgs) => {
                         const { conv, isGroup, convPresence, stateData: sd, selfName, memberMap, resolvePersonName } = api.view;
                         const searchKw = inChatSearchOpen ? asText(inChatSearchQuery) : '';
-                        if (!visibleMsgs.length) { const fb = formatStoryTimeDivider(sd.context.storyTime, '', { dateOnly: true, dateStyle: 'zh-ymd' }); if (fb) api.stream.append(textEl('div', 'yuzi-kt-date-pill', fb)); return; }
+                        if (!visibleMsgs.length) {
+                            const fb = formatStoryTimeDivider(sd.context.storyTime, '', { dateOnly: true, dateStyle: 'zh-ymd' });
+                            if (fb) api.stream.append(textEl('div', 'yuzi-kt-date-pill', fb));
+                            return;
+                        }
 
                         const openMsgMenu = (msg) => {
                             const t = asText(msg?.type) || 'text', isSys = msg?.senderType === 'system' || t === 'system';
@@ -504,7 +565,10 @@ export function createKakaoTalkApp(opts = {}) {
                             const actions = buildPlatformMessageActions({
                                 facade, session, platform: KAKAOTALK_PLATFORM_ID, scopeId: ctx.getScopeId(), conversation: conv, message: msg, visibleMessages: visibleMsgs, selfName, resolvePersonName,
                                 getRoot: ctx.getRoot, showToast, reportError: ctx.reportError, modalKit, onReload: () => ctx.reloadChat(api.cid, { retain: true }),
-                                onQuote: (m) => { replyTargetByConv.set(api.cid, m); void ctx.render(); }, copyText: cleanMessageCopyText,
+                                onQuote: (m) => {
+                                    replyTargetByConv.set(api.cid, m);
+                                    void ctx.render();
+                                }, copyText: cleanMessageCopyText,
                                 icons: { quote: KT_ICONS.reply, copy: KT_ICONS.copy, edit: KT_ICONS.edit, recall: KT_ICONS.undo, showStory: KT_ICONS.shareStory, multiStory: KT_ICONS.multiSelect, delete: KT_ICONS.trash },
                                 labels: { quote: '回复', editTransfer: '编辑转账备注', showStory: '给正文角色看', multiStory: '多选给正文看' },
                                 confirmDelete: (doDel) => { if (ctx.getRoot()) showConfirmDialog(ctx.getRoot(), '删除消息', '确定删除这条消息吗？删除后无法恢复。', () => Promise.resolve(doDel()).catch(ctx.reportError), '删除', '取消'); },
@@ -513,24 +577,48 @@ export function createKakaoTalkApp(opts = {}) {
                                 overlayClass: 'yuzi-kt-overlay', overlayAttr: 'data-kt-msg-overlay', layerClass: 'yuzi-kt-layer', getRoot: ctx.getRoot,
                                 reactBarClass: 'yuzi-kt-react-bar', reactBtnClass: 'yuzi-kt-react-btn', reactAttr: 'data-kt-react', activeReactBg: 'rgba(254, 229, 0, 0.34)',
                                 menuClass: 'yuzi-kt-ctx-menu', itemClass: 'yuzi-kt-ctx-item', reactions: KT_REACTIONS, activeReactions: getMessageReactions(ctx.getScopeId(), msg.messageId),
-                                actions, onToggleReaction: (em) => { toggleMessageReaction(ctx.getScopeId(), msg.messageId, em); void ctx.render(); },
+                                actions, onToggleReaction: (em) => {
+                                    toggleMessageReaction(ctx.getScopeId(), msg.messageId, em);
+                                    void ctx.render();
+                                },
                                 closeOverlays: ctx.closeOverlays, mountOverlay: ctx.mountTrackedOverlay, reportError: ctx.reportError,
                             });
                         };
 
                         let lastDay = null;
+                        const latestNpcSeq = isGroup ? Number.NEGATIVE_INFINITY : getLatestNonSelfMessageSequence(visibleMsgs);
+                        let lastGroupReplyIdx = -1;
+                        if (isGroup) {
+                            for (let i = visibleMsgs.length - 1; i >= 0; i -= 1) {
+                                const m = visibleMsgs[i];
+                                if (m && m.senderType !== 'self' && m.senderType !== 'system') {
+                                    lastGroupReplyIdx = i;
+                                    break;
+                                }
+                            }
+                        }
                         visibleMsgs.forEach((msg, idx) => {
                             const day = storyDayStart(parseStoryTime(msg.storyTime));
-                            if (day !== null && day !== lastDay) { lastDay = day; const dl = formatStoryTimeDivider(msg.storyTime, '', { dateOnly: true, dateStyle: 'zh-ymd' }); if (dl) api.stream.append(textEl('div', 'yuzi-kt-date-pill', dl)); }
-                            if (msg.senderType === 'system' || msg.type === 'system') { api.stream.append(textEl('div', 'yuzi-kt-date-pill', stripCallIdSuffix(asText(msg.content)))); return; }
+                            if (day !== null && day !== lastDay) {
+                                lastDay = day;
+                                const dl = formatStoryTimeDivider(msg.storyTime, '', { dateOnly: true, dateStyle: 'zh-ymd' });
+                                if (dl) api.stream.append(textEl('div', 'yuzi-kt-date-pill', dl));
+                            }
+                            if (msg.senderType === 'system' || msg.type === 'system') {
+                                api.stream.append(textEl('div', 'yuzi-kt-date-pill', stripCallIdSuffix(asText(msg.content))));
+                                return;
+                            }
                             if (msg.type === 'recalled') {
                                 const rec = textEl('div', 'yuzi-kt-date-pill', msg.senderType === 'self' ? '你撤回了一条消息' : `${asText(msg.senderName) || conv.title} 撤回了一条消息`, { 'data-kt-msg': msg.messageId });
-                                api.bindLongPress(rec, () => openMsgMenu(msg)); api.stream.append(rec); return;
+                                api.bindLongPress(rec, () => openMsgMenu(msg));
+                                api.stream.append(rec);
+                                return;
                             }
 
                             const own = msg.senderType === 'self', { samePrev, isFirst, isTail } = computeMessageCluster(visibleMsgs, idx);
-                            const rec = own && !isGroup ? getSelfMessageReceiptState(KAKAOTALK_PLATFORM_ID, msg, convPresence, visibleMsgs)
-                                : { showUnreadOne: own && !visibleMsgs.slice(idx + 1).some((m) => m.senderType !== 'self' && m.senderType !== 'system') };
+                            const rec = own && !isGroup
+                                ? getSelfMessageReceiptState(KAKAOTALK_PLATFORM_ID, msg, convPresence, latestNpcSeq)
+                                : { showUnreadOne: own && idx >= lastGroupReplyIdx };
                             const row = el('article', ['yuzi-kt-msg-row', own ? 'is-self' : 'is-other', samePrev ? 'is-cont' : '', isFirst ? 'is-first' : '', searchKw ? 'yuzi-kt-search-hit' : ''].filter(Boolean).join(' '), { 'data-kt-msg': msg.messageId });
                             if (!own) {
                                 const avCol = el('div', 'yuzi-kt-avatar-col');
@@ -549,7 +637,8 @@ export function createKakaoTalkApp(opts = {}) {
                                 const gc = el('div', 'yuzi-kt-gift-card', { 'data-kt-gift-card': '1' }), ban = el('div', 'yuzi-kt-gift-banner'), inf = el('div');
                                 inf.append(textEl('div', 'yuzi-kt-gift-title', gift.title), textEl('div', 'yuzi-kt-gift-brand', 'KakaoTalk 선물하기 · 电子礼物券'));
                                 ban.append(textEl('span', 'yuzi-kt-gift-emoji', gift.emoji), inf);
-                                gc.append(ban, textEl('div', 'yuzi-kt-gift-body', gift.note || '送给你的一份小礼物 💛')); contentNode = gc;
+                                gc.append(ban, textEl('div', 'yuzi-kt-gift-body', gift.note || '送给你的一份小礼物 💛'));
+                                contentNode = gc;
                             } else if (ci) {
                                 contentNode = buildCallBubbleNode(ctx, ci, 'data-kt-call-bubble');
                             } else if (msg.type === 'transfer') {
@@ -567,16 +656,36 @@ export function createKakaoTalkApp(opts = {}) {
                                 contentNode = buildMediaBubbleNode(ctx, conv, msg, { cardClass: 'yuzi-kt-media-card', hasImageOnCard: true, fallbackText: `${isVid ? '🎬 ' : '🖼 '}${raw || (isVid ? '视频消息' : '照片')}`, imggenAttr: isVid ? '' : 'data-kt-imggen', isVideo: isVid }).wrap;
                             } else {
                                 const b = el('div', 'yuzi-kt-bubble');
-                                if (msg.quote) { const q = el('div', 'yuzi-kt-inline-quote'); q.append(textEl('div', 'yuzi-kt-inline-quote-title', `回复 ${asText(msg.quote.senderName) || '消息'}`), textEl('div', 'yuzi-kt-inline-quote-body', parseQQVoiceText(stripCallIdSuffix(asText(msg.quote.content))).displayText)); b.append(q); }
+                                if (msg.quote) {
+                                    const q = el('div', 'yuzi-kt-inline-quote');
+                                    q.append(textEl('div', 'yuzi-kt-inline-quote-title', `回复 ${asText(msg.quote.senderName) || '消息'}`), textEl('div', 'yuzi-kt-inline-quote-body', parseQQVoiceText(stripCallIdSuffix(asText(msg.quote.content))).displayText));
+                                    b.append(q);
+                                }
                                 if (msg.type === 'voice') {
                                     const txt = parseQQVoiceText(raw).displayText, playing = voiceController.isPlaying(msg.messageId), loading = voiceController.isLoading(msg.messageId);
                                     const vr = el('div', `yuzi-kt-voice-bubble${playing ? ' is-playing' : ''}${loading ? ' is-voice-loading' : ''}`);
-                                    const pb = iconBtn(KT_ICONS.play(), 'yuzi-kt-voice-play', '', (e) => { e.stopPropagation(); void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => { expandedVoiceIds.add(msg.messageId); void ctx.render(); } }); }, { 'data-kt-voice-play': msg.messageId }); pb.disabled = loading;
-                                    const dur = textEl('span', '', loading ? '合成中…' : `${playing ? '播放中 ' : '语音 '}0:${String(Math.max(3, Math.ceil(txt.length / 4))).padStart(2, '0')}`); dur.style.fontWeight = '700';
-                                    vr.append(pb, dur, buildVoiceTranscriptBtn(expandedVoiceIds.has(msg.messageId), () => { expandedVoiceIds.has(msg.messageId) ? expandedVoiceIds.delete(msg.messageId) : expandedVoiceIds.add(msg.messageId); void ctx.render(); }));
-                                    b.append(vr); if (expandedVoiceIds.has(msg.messageId)) b.append(textEl('div', 'yuzi-kt-voice-transcript', txt));
+                                    const pb = iconBtn(KT_ICONS.play(), 'yuzi-kt-voice-play', '', (e) => {
+                                        e.stopPropagation();
+                                        void voiceController.togglePlay({ conversationId: api.cid, message: msg, onFallbackTranscript: () => {
+                                            expandedVoiceIds.add(msg.messageId);
+                                            void ctx.render();
+                                        } });
+                                    }, { 'data-kt-voice-play': msg.messageId });
+                                    pb.disabled = loading;
+                                    const dur = textEl('span', '', loading ? '合成中…' : `${playing ? '播放中 ' : '语音 '}0:${String(Math.max(3, Math.ceil(txt.length / 4))).padStart(2, '0')}`);
+                                    dur.style.fontWeight = '700';
+                                    vr.append(pb, dur, buildVoiceTranscriptBtn(expandedVoiceIds.has(msg.messageId), () => {
+                                        expandedVoiceIds.has(msg.messageId) ? expandedVoiceIds.delete(msg.messageId) : expandedVoiceIds.add(msg.messageId);
+                                        void ctx.render();
+                                    }));
+                                    b.append(vr);
+                                    if (expandedVoiceIds.has(msg.messageId)) b.append(textEl('div', 'yuzi-kt-voice-transcript', txt));
                                 } else b.append(textEl('span', '', parseQQVoiceText(stripCallIdSuffix(raw)).displayText));
-                                if (isFirst) { const tail = el('span', 'yuzi-kt-tail'); tail.append(own ? KT_ICONS.tailRight() : KT_ICONS.tailLeft()); b.append(tail); }
+                                if (isFirst) {
+                                    const tail = el('span', 'yuzi-kt-tail');
+                                    tail.append(own ? KT_ICONS.tailRight() : KT_ICONS.tailLeft());
+                                    b.append(tail);
+                                }
                                 contentNode = b;
                             }
 
@@ -586,7 +695,11 @@ export function createKakaoTalkApp(opts = {}) {
                             if (isTail) meta.append(textEl('span', 'yuzi-kt-time', formatKoreanTime(msg.storyTime)));
                             line.append(contentNode, meta); col.append(line);
                             const reacts = getMessageReactions(ctx.getScopeId(), msg.messageId);
-                            if (reacts.length) { const rw = el('div', 'yuzi-kt-reactions'); reacts.forEach((em) => rw.append(textEl('span', 'yuzi-kt-react-chip', `${em} 1`))); col.append(rw); }
+                            if (reacts.length) {
+                                const rw = el('div', 'yuzi-kt-reactions');
+                                reacts.forEach((em) => rw.append(textEl('span', 'yuzi-kt-react-chip', `${em} 1`)));
+                                col.append(rw);
+                            }
                             row.append(col); api.stream.append(row);
                         });
                     },
@@ -596,11 +709,16 @@ export function createKakaoTalkApp(opts = {}) {
                         const compWrap = el('form', 'yuzi-kt-composer-wrap', { 'data-kt-composer': api.cid, 'data-phone-bottom-bar': '' });
                         compWrap.addEventListener('submit', (e) => e.preventDefault());
                         const capsule = el('div', 'yuzi-kt-composer-capsule');
-                        const toggleDr = (k) => { if (!disabled) { openDrawer = openDrawer === k ? '' : k; void ctx.render(); } };
+                        const toggleDr = (k) => { if (!disabled) {
+                            openDrawer = openDrawer === k ? '' : k;
+                            void ctx.render();
+                        } };
                         const plusBtn = iconBtn(KT_ICONS.plus(), 'yuzi-kt-cap-btn is-plus', '附件', () => toggleDr('attach'), { 'data-kt-attach-btn': '1' });
                         const emoBtn = iconBtn(KT_ICONS.smiley(), 'yuzi-kt-cap-btn', '表情包', () => toggleDr('emoticon'), { 'data-kt-emo-btn': '1' });
-                        const rightSlot = el('div'); rightSlot.style.cssText = 'display:flex;align-items:center;gap:4px;flex:0 0 auto;';
-                        const sharpBtn = btn('#', 'yuzi-kt-cap-btn is-sharp', { 'aria-label': '聊天记录搜索', 'data-kt-sharp-search': '1' }); sharpBtn.addEventListener('click', toggleSearch);
+                        const rightSlot = el('div');
+                        rightSlot.style.cssText = 'display:flex;align-items:center;gap:4px;flex:0 0 auto;';
+                        const sharpBtn = btn('#', 'yuzi-kt-cap-btn is-sharp', { 'aria-label': '聊天记录搜索', 'data-kt-sharp-search': '1' });
+                        sharpBtn.addEventListener('click', toggleSearch);
                         const stopBtn = createStopGenButton(ctx, api, { label: '停止', icon: KT_ICONS.stop, attrs: { 'aria-label': '停止生成', 'data-kt-stop-btn': '1' } });
 
                         const syncSend = () => {
@@ -640,9 +758,13 @@ export function createKakaoTalkApp(opts = {}) {
                         };
                         const sendBtn = iconBtn(KT_ICONS.sendUp(), 'yuzi-kt-send-btn', '发送', () => void doSend(), { 'data-kt-send-btn': '1' });
                         const input = api.wireTextarea(el('textarea', 'yuzi-kt-input', { rows: '1', 'data-kt-input': '1' }), { drafts, onInputExtra: syncSend, onSubmit: () => void doSend() });
-                        capsule.append(plusBtn, input, emoBtn, rightSlot); compWrap.append(capsule);
+                        capsule.append(plusBtn, input, emoBtn, rightSlot);
+                        compWrap.append(capsule);
 
-                        const openCustomStickers = () => { openDrawer = ''; ctx.openStickerSheet(api.view.conv); };
+                        const openCustomStickers = () => {
+                            openDrawer = '';
+                            ctx.openStickerSheet(api.view.conv);
+                        };
                         const promptMedia = (title, placeholder, sendFn) => ctx.promptSendText(api.view.conv, { title, placeholder, sendFn, onSent: () => { openDrawer = ''; } });
 
                         return {
@@ -650,9 +772,20 @@ export function createKakaoTalkApp(opts = {}) {
                             sync: (stickers) => {
                                 const rt = replyTargetByConv.get(api.cid) || null;
                                 if (rt) {
-                                    if (!replyBarEl) { replyBarEl = el('div', 'yuzi-kt-reply-bar'); replyTextEl = el('span'); replyBarEl.append(replyTextEl, iconBtn(KT_ICONS.close(), 'yuzi-kt-icon-btn', '', () => { replyTargetByConv.delete(api.cid); void ctx.render(); })); api.room.insertBefore(replyBarEl, compWrap); }
+                                    if (!replyBarEl) {
+                                        replyBarEl = el('div', 'yuzi-kt-reply-bar');
+                                        replyTextEl = el('span');
+                                        replyBarEl.append(replyTextEl, iconBtn(KT_ICONS.close(), 'yuzi-kt-icon-btn', '', () => {
+                                            replyTargetByConv.delete(api.cid);
+                                            void ctx.render();
+                                        }));
+                                        api.room.insertBefore(replyBarEl, compWrap);
+                                    }
                                     replyTextEl.textContent = `回复 ${rt.senderType === 'self' ? '我' : (asText(rt.senderName) || api.view.conv.title)}：${formatInlinePreview(rt).slice(0, 26)}`;
-                                } else if (replyBarEl) { replyBarEl.remove(); replyBarEl = replyTextEl = null; }
+                                } else if (replyBarEl) {
+                                    replyBarEl.remove();
+                                    replyBarEl = replyTextEl = null;
+                                }
 
                                 const batchMode = api.view.batchMode, phase = asText(api.view.conv.request?.phase) || 'idle';
                                 const pend = Math.max(0, Math.trunc(Number(api.view.conv.request?.pendingUserMessageCount) || 0));
@@ -665,7 +798,12 @@ export function createKakaoTalkApp(opts = {}) {
                                 batchBtn.textContent = pend > 0 ? `请求回复(${pend})` : '请求回复';
                                 syncSend();
 
-                                if (!openDrawer) { drawerEl?.remove(); drawerEl = null; drawerSig = ''; return; }
+                                if (!openDrawer) {
+                                    drawerEl?.remove();
+                                    drawerEl = null;
+                                    drawerSig = '';
+                                    return;
+                                }
                                 const nextDrawerSig = openDrawer === 'emoticon'
                                     ? `emoticon:${asArray(stickers).map((s) => `${asText(s?.stickerId)}:${asText(s?.description)}`).join('|')}`
                                     : openDrawer;
@@ -679,7 +817,10 @@ export function createKakaoTalkApp(opts = {}) {
                                         cellClass: 'yuzi-pf-sticker-cell', sendAttr: 'data-kt-send-sticker',
                                         manageBtnStyle: 'font-size:12.5px;font-weight:700;color:var(--yuzi-kt-text);padding:4px 10px;border-radius:999px;background:var(--yuzi-kt-pill-bg);',
                                         manageBtnAttr: 'data-kt-manage-stickers', addTileAttr: 'data-kt-open-sticker-sheet', addTileIcon: KT_ICONS.plus, addTileFirst: true,
-                                        onOpenManage: openCustomStickers, onSent: async () => { openDrawer = ''; await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true }); },
+                                        onOpenManage: openCustomStickers, onSent: async () => {
+                                            openDrawer = '';
+                                            await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true });
+                                        },
                                     });
                                     api.room.append(drawerEl);
                                 } else if (openDrawer === 'attach') {
@@ -693,10 +834,16 @@ export function createKakaoTalkApp(opts = {}) {
                                                 onSelect: () => pickImageFiles(async ([sel]) => {
                                                     if (!sel?.file || ctx.isDisposed()) return;
                                                     const s = await facade.intent.saveMedia?.({ media: { kind: 'image', conversationId: api.cid, blob: sel.file, mimeType: sel.file.type || 'image/png' } });
-                                                    if (!s?.ok || !s.media?.assetId) { showToast(s?.error?.message || '照片上传失败'); return; }
+                                                    if (!s?.ok || !s.media?.assetId) {
+                                                        showToast(s?.error?.message || '照片上传失败');
+                                                        return;
+                                                    }
                                                     openDrawer = '';
                                                     const r = await session.sendImage(api.cid, '[照片]', { assetId: s.media.assetId, isGroup: api.isGroup });
-                                                    if (!r?.ok) { showToast(r?.error?.message || '发送照片失败'); return; }
+                                                    if (!r?.ok) {
+                                                        showToast(r?.error?.message || '发送照片失败');
+                                                        return;
+                                                    }
                                                     await ctx.reloadChat(api.cid, { retain: true, scrollBottom: true });
                                                 }, { multiple: false, maxSizeMB: 8, onError: (m) => showToast(m || '读取图片失败') }),
                                             },
@@ -707,10 +854,16 @@ export function createKakaoTalkApp(opts = {}) {
                                         { label: '视频', bg: '#5856D6', icon: KT_ICONS.video, onClick: () => promptMedia('发送视频消息', '输入视频画面描述…', (v) => session.sendVideo(api.cid, v, { isGroup: api.isGroup })) },
                                         { label: '语音', bg: '#FF9500', icon: KT_ICONS.mic, onClick: () => promptMedia('发送语音消息', '输入语音内容…', (v) => session.sendVoice(api.cid, v, { isGroup: api.isGroup })) },
                                         { label: 'KakaoPay', bg: '#FEE500', ink: '#191919', icon: KT_ICONS.wallet, onClick: () => openTransfer(api.view.conv) },
-                                        { label: '送礼物', bg: '#FF5D8F', icon: KT_ICONS.gift, onClick: () => { openDrawer = ''; openGiftPicker(api.view.conv); } },
+                                        { label: '送礼物', bg: '#FF5D8F', icon: KT_ICONS.gift, onClick: () => {
+                                            openDrawer = '';
+                                            openGiftPicker(api.view.conv);
+                                        } },
                                         { label: '表情包', bg: '#00B8D9', icon: KT_ICONS.smiley, onClick: openCustomStickers },
                                     ];
-                                    if (!api.isGroup) tiles.push({ label: '语音/视频', bg: '#2563EB', icon: KT_ICONS.phone, onClick: () => { openDrawer = ''; openCallChoice(api.view.conv, api.view.stateData); } });
+                                    if (!api.isGroup) tiles.push({ label: '语音/视频', bg: '#2563EB', icon: KT_ICONS.phone, onClick: () => {
+                                        openDrawer = '';
+                                        openCallChoice(api.view.conv, api.view.stateData);
+                                    } });
                                     drawerEl.append(el('div', 'yuzi-kt-drawer-grabber'), buildAttachTileGrid({ gridClass: 'yuzi-kt-attach-grid', itemClass: 'yuzi-kt-attach-item', iconWrapClass: 'yuzi-kt-attach-circle', attrName: 'data-kt-attach-item', useSpanLabel: false, tiles }));
                                     api.room.append(drawerEl);
                                 }

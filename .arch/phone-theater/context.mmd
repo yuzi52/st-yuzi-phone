@@ -1,0 +1,36 @@
+flowchart TD
+    subgraph RegistryLayer["场景注册与路由分流"]
+        SceneRegistry["场景注册表（广场·论坛·直播·日记·日历·系统商城）"]
+        TableIndex["物理表键与场景匹配索引"]
+        TheaterDispatch["小剧场分流入口（内置交互页与模板页）"]
+    end
+
+    subgraph BuiltinLayer["内置小剧场交互页"]
+        BuiltinRuntime["内置页统一运行时、显示快照与切表导航"]
+        BuiltinViews["各内置场景视图（广场·论坛·直播·日记·系统商城）"]
+        BuiltinImageCtrl["内置页配图控制（生成前核对最新表内容与标识）"]
+        BuiltinAssets["角色头像按真名匹配各平台私聊头像"]
+    end
+
+    subgraph TemplateLayer["模板页与安全删除链"]
+        TemplateRender["模板视图与底部可视化复写渲染"]
+        Interactions["交互事件、离页保护与删除确认"]
+        DeleteKey["稳定行删除键与预检核对"]
+        DeleteService["跨表逐表删除协调（附表优先，失败即停并回报剩余项）"]
+    end
+
+    TableIndex --> SceneRegistry
+    SceneRegistry --> TheaterDispatch
+    TheaterDispatch -->|"命中内置场景"| BuiltinRuntime
+    TheaterDispatch -->|"命中模板或降级"| TemplateRender
+
+    BuiltinRuntime --> BuiltinViews
+    BuiltinRuntime --> BuiltinImageCtrl
+    BuiltinViews --> BuiltinAssets
+    TemplateRender --> Interactions
+    Interactions --> DeleteKey
+    DeleteKey --> DeleteService
+
+    click BuiltinImageCtrl href "../image-generation/context.mmd" "查看 AI 生图与表格图片归属域"
+    click DeleteService href "../flow-table-pipeline.mmd" "查看表格写入排队与落库流"
+    click BuiltinAssets href "../qq-v2/context.mmd" "查看 QQ 多平台人物资料"

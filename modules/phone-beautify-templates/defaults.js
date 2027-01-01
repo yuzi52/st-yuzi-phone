@@ -14,6 +14,7 @@
  */
 
 export {
+    GENERIC_LAYOUT_ALLOWED_VALUES,
     DEFAULT_GENERIC_LAYOUT_OPTIONS,
     DEFAULT_GENERIC_FIELD_BINDINGS,
 } from './defaults/generic-field-bindings.js';

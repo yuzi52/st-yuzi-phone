@@ -1,0 +1,34 @@
+flowchart TD
+    subgraph PromptLayer["提示词组装、翻译与过滤"]
+        CharMapping["表格角色字段映射与自然语言提示词组装"]
+        PromptTranslate["基于 API 与生图预设的提示词翻译服务"]
+        OutputFilter["生图提示词清洗与安全过滤"]
+    end
+
+    subgraph PipelineLayer["统一生图编排与请求"]
+        ImageRuntime["小手机生图运行时入口（读取配置与超时）"]
+        Orchestrator["翻译、过滤、生图与存盘编排器"]
+        GenService["多接口生图请求与本地图片落盘服务"]
+    end
+
+    subgraph TableOwnershipLayer["表格图片会话与稳定归属"]
+        TableImageHost["表格生图宿主（跨页延续·切聊与停用失效）"]
+        TableImageSession["单请求取消令牌与独占图片清理"]
+        TableDisplaySvc["表格展示生图服务（工坊与小剧场共用）"]
+        OwnershipRepo["表格生图稳定归属库（独立 IndexedDB）"]
+    end
+
+    ImageRuntime --> CharMapping
+    ImageRuntime --> GenService
+    CharMapping --> Orchestrator
+    Orchestrator --> PromptTranslate
+    PromptTranslate --> OutputFilter
+    OutputFilter --> GenService
+
+    TableDisplaySvc --> TableImageHost
+    TableImageHost --> TableImageSession
+    TableImageHost --> Orchestrator
+    TableImageHost --> OwnershipRepo
+
+    click PromptTranslate href "../settings/context.mmd" "查看生图设置与预设读取"
+    click TableDisplaySvc href "../content-presets/context.mmd" "查看工坊预设生图入口"

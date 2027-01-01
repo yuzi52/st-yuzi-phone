@@ -33,6 +33,15 @@ export function buildTableContent(raw, key, descending = false, editor = null, d
     };
 }
 
+export function formatDeleteRowButtonMeta(label, { selected = false, locked = false } = {}) {
+    const actionLabel = locked ? t('条目已锁定') : selected ? t('取消选择') : t('选择删除');
+    return {
+        ariaPressed: String(Boolean(selected)),
+        ariaLabel: `${actionLabel} ${label}`,
+        text: `${selected ? '✓ ' : ''}${label}${locked ? ` · ${t('条目已锁定')}` : ''}`,
+    };
+}
+
 function buildTableCardsHtml(context, key, descending, editor, deletion) {
     const { headers, rawHeaders, rows, tableName } = context;
     const entries = rows.map((row, index) => ({ row: Array.isArray(row) ? row : [], index }));
@@ -69,8 +78,8 @@ function buildTableCardsHtml(context, key, descending, editor, deletion) {
         const label = `#${String(row[0] ?? index + 1)}`;
         if (!deletion?.active) return `<span>${html(label)}</span>`;
         const locked = rowLocks.has(index), selected = deletion.has(index);
-        const actionLabel = locked ? t('条目已锁定') : selected ? t('取消选择') : t('选择删除');
-        return `<button type="button" class="phone-ios-mini-btn" data-action="toggle-delete-row" data-row-index="${index}" aria-pressed="${selected}" aria-label="${attr(`${actionLabel} ${label}`)}"${deletion.deleting || locked ? ' disabled' : ''}>${selected ? '✓ ' : ''}${html(label)}${locked ? ` · ${t('条目已锁定')}` : ''}</button>`;
+        const meta = formatDeleteRowButtonMeta(label, { selected, locked });
+        return `<button type="button" class="phone-ios-mini-btn" data-action="toggle-delete-row" data-row-index="${index}" data-row-label="${attr(label)}" aria-pressed="${meta.ariaPressed}" aria-label="${attr(meta.ariaLabel)}"${deletion.deleting || locked ? ' disabled' : ''}>${html(meta.text)}</button>`;
     };
     const fieldHeaders = headers.slice(1);
     return entries.map(({ row, index }) => `

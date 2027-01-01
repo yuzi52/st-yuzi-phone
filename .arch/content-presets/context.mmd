@@ -1,0 +1,49 @@
+flowchart TD
+    subgraph WorkshopLayer["工坊导入导出与绑定管理"]
+        WorkshopSvc["工坊操作服务（导入·导出·切换·解绑）"]
+        ImportExport["预设包校验、归一化与序列化"]
+        MutationCoord["串行变更队列与索引状态广播"]
+        RouteConverge["绑定变化后收敛当前手机路由并失效旧实例"]
+    end
+
+    subgraph DirectoryLayer["目录匹配与启用门禁"]
+        IndexState["预设索引快照与订阅"]
+        DisplayDir["统一展示目录与表绑定匹配"]
+        ActivationGate["全页、浮层、底部与 QQ 皮肤启用门禁"]
+    end
+
+    subgraph CanvasLayer["多画布运行时渲染"]
+        PageRenderer["手机整页预设渲染与滚动保持"]
+        OverlayRenderer["全屏弹窗与弹幕预设渲染"]
+        QQSkin["QQ 皮肤、弹窗与扩展资源挂载"]
+        ScriptRuntime["受控脚本执行与行内交互桥"]
+        ImageActions["预设内生图触发与表格图片宿主委托"]
+        AssetRuntime["预设内嵌媒体与宿主外观桥"]
+    end
+
+    subgraph StorageLayer["工坊本地事务仓储"]
+        WorkshopDB["工坊 IndexedDB 仓储（预设与多画布绑定同事务）"]
+    end
+
+    WorkshopSvc -->|"解析与序列化"| ImportExport
+    WorkshopSvc -->|"串行提交并广播"| MutationCoord
+    MutationCoord -->|"事务读写"| WorkshopDB
+    MutationCoord -->|"发布最新索引"| IndexState
+    MutationCoord -->|"通知生效变更"| RouteConverge
+
+    IndexState --> DisplayDir
+    DisplayDir --> ActivationGate
+    ActivationGate -->|"页面命中"| PageRenderer
+    ActivationGate -->|"浮层命中"| OverlayRenderer
+    ActivationGate -->|"QQ 皮肤命中"| QQSkin
+
+    PageRenderer --> ScriptRuntime
+    PageRenderer --> ImageActions
+    PageRenderer --> AssetRuntime
+    OverlayRenderer --> AssetRuntime
+    QQSkin --> AssetRuntime
+    WorkshopDB -->|"读取预设资产"| AssetRuntime
+
+    click ImageActions href "../image-generation/context.mmd" "查看 AI 生图与表格图片归属域"
+    click OverlayRenderer href "../fullscreen-overlay/context.mmd" "查看全屏浮层与弹幕调度域"
+    click QQSkin href "../qq-v2/context.mmd" "查看 QQ 独立聊天域"

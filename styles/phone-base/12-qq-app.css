@@ -1,4 +1,14 @@
-/* QQ v2 consumes only the semantic tokens declared in 00-phone-tokens.css. */
+/*
+ * QQ v2 consumes only the semantic tokens declared in 00-phone-tokens.css.
+ *
+ * 目录（快速定位，保持原始层叠顺序）：
+ *   1. 基础容器、导航、列表与表单布局              ~L1 - L1030
+ *   2. Figma 02 视觉映射（顶栏/列表/聊天/资料/表单） ~L1031 - L1882
+ *   3. Figma 02 生产细化、设置二级页与弹窗主题映射    ~L1883 - L2899
+ *   4. 头像框校准、当前资料页与二级页通用排版契约      ~L2900 - L3984
+ *   5. 聊天背景、输入栏、表情、生图/语音与长按菜单     ~L3985 - L4808
+ *   6. 助手页、可选发送键与个人装饰层                 ~L4809 - 末尾
+ */
 
 .yuzi-qq-app,
 .yuzi-qq-app * {

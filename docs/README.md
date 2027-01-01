@@ -4,7 +4,7 @@
 
 ## 入口
 
-- 从[全局架构图](../.arch/context.mmd)进入[启停与切聊](../.arch/flow-lifecycle.mmd)、[表格流水线](../.arch/flow-table-pipeline.mmd)、[派生调度](../.arch/impl/seq-derived-fields.mmd)、[正文气泡](../.arch/body-dialogue/flow.mmd)或[设置中心](../.arch/settings/context.mmd)。
+- 从[全局架构图](../.arch/context.mmd)进入[启停与切聊](../.arch/flow-lifecycle.mmd)、[表格流水线](../.arch/flow-table-pipeline.mmd)、[派生调度](../.arch/impl/seq-derived-fields.mmd)、[工坊预设](../.arch/content-presets/context.mmd)、[小剧场](../.arch/phone-theater/context.mmd)、[全屏浮层](../.arch/fullscreen-overlay/context.mmd)、[AI 生图](../.arch/image-generation/context.mmd)、[正文气泡](../.arch/body-dialogue/flow.mmd)或[设置中心](../.arch/settings/context.mmd)。
 - 聊天域看 [QQ 模块图](../.arch/qq-v2/context.mmd)、[作用域会话](../.arch/qq-v2/impl/state-scope-session.mmd)与[世界书投影](../.arch/qq-v2/impl/seq-worldbook-sync.mmd)。
 - [架构指南](./architecture-guide.md)记录跨模块约束与存储归属。[领域词典](../CONTEXT.md)记录产品术语。
 - [UI 变量](./phone-ui-variables.md)说明公共样式与控件。[作者交接](./content-preset-authoring-handoff.md)说明公开美化能力如何同步。
@@ -19,8 +19,8 @@
 
 | 现象或任务 | 从这里查 |
 |---|---|
-| 页面跳转、返回、换页闪烁 | [页面装配与渲染](../modules/qq-v2/ui/app.js) 的 `renderPage()`、[页面快照](../modules/qq-v2/ui/view-snapshot-cache.js) |
-| 菜单位置、Esc、焦点恢复 | [QQ 弹层](../modules/qq-v2/ui/overlays.js)，其他平台看[公共弹层](../modules/qq-v2/ui/platform-shell-kit.js) |
+| 页面跳转、返回、换页闪烁 | [页面装配与渲染](../modules/qq-v2/ui/app.js) 的 `renderPage()`、[顶栏构建](../modules/qq-v2/ui/app-headers.js)、[事件派发](../modules/qq-v2/ui/app-events.js)、[页面快照](../modules/qq-v2/ui/view-snapshot-cache.js) |
+| 菜单位置、Esc、焦点恢复 | [QQ 弹层](../modules/qq-v2/ui/overlays.js)、[聊天弹窗](../modules/qq-v2/ui/chat-dialogs.js)，其他平台看[公共弹层](../modules/qq-v2/ui/platform-shell-kit.js) |
 | 联系人、邀请、群管理 | [好友和群操作](../modules/qq-v2/ui/contact-actions.js)、[人物和会话资料](../modules/qq-v2/ui/profile-pages.js)、[资料选图](../modules/qq-v2/ui/profile-images.js) |
 | 列表分组、时间、未读、滚动锚点 | [列表模型](../modules/qq-v2/ui/conversation-model.js) |
 | 普通列表、助手或添加好友 | [会话查询](../modules/qq-v2/application/facade.js)隔离陪聊，[仓储](../modules/qq-v2/domain/repository.js)先筛选再取摘要。通讯录保留群聊，[选群成员](../modules/qq-v2/ui/contact-actions.js)只取 QQ 私聊，[迁移好友](../modules/qq-v2/ui/platform-chat-core.js)按真名跨平台查私聊 |
@@ -32,8 +32,8 @@
 | 语音生成、试听、音色包 | [语音运行时](../modules/qq-v2/application/voice-runtime.js)、[预设事务](../modules/qq-v2/application/voice-preset-transaction.js) |
 | QQ 设置 | [设置页](../modules/qq-v2/ui/settings-pages.js)、[表单控件](../modules/qq-v2/ui/settings-controls.js)、[校验与保存](../modules/qq-v2/ui/settings-model.js) |
 | 微信、LINE、WhatsApp、KakaoTalk | 平台专属页在 `ui/{wechat,line,whatsapp,kakaotalk}-app.js`。共用[页面引擎](../modules/qq-v2/ui/platform-app-engine.js)、[聊天室](../modules/qq-v2/ui/platform-chat-room.js)和[布局](../styles/phone-base/12-chat-shared.css) |
-| 切聊、请求、世界书投影 | [通讯路由](../modules/qq-v2/ui/route-lifecycle.js)、[请求队列](../modules/qq-v2/request/service.js)、[世界书投影](../modules/qq-v2/worldbook/projection-service.js) |
-| 聊天存储与交互状态 | [v4 分片仓储](../modules/qq-v2/storage/state-store.js)、[交互状态](../modules/qq-v2/storage/ux-state-store.js) |
+| 切聊、请求、通话、动态与世界书 | [通讯路由](../modules/qq-v2/ui/route-lifecycle.js)、[请求队列](../modules/qq-v2/request/service.js)、[主动调度](../modules/qq-v2/application/runtime-proactive-scheduler.js)、[通话与动态](../modules/qq-v2/application/runtime-call-social.js)、[媒体流水线](../modules/qq-v2/application/runtime-media-pipeline.js)、[世界书投影](../modules/qq-v2/worldbook/projection-service.js)与[辅助条目](../modules/qq-v2/application/runtime-auxiliary-worldbook.js) |
+| 领域仓储与聊天存储 | [仓储装配](../modules/qq-v2/domain/repository.js)（[归一化](../modules/qq-v2/domain/repository-normalization.js)·[按会话索引查询](../modules/qq-v2/domain/repository-queries.js)·[事务变更](../modules/qq-v2/domain/repository-mutations.js)）、[v4 分片仓储](../modules/qq-v2/storage/state-store.js)、[交互状态](../modules/qq-v2/storage/ux-state-store.js) |
 
 ## QQ 性能与数据一致性
 

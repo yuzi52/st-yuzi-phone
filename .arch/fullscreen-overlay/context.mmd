@@ -1,0 +1,45 @@
+flowchart TD
+    subgraph LifecycleLayer["浮层生命周期与调度"]
+        LayerRuntime["宿主全屏透明挂点与启停清理"]
+        OverlayRuntime["浮层总控（配置监听·代次隔离·手动测试）"]
+        ReviewCoord["本楼表格审核结果协调（仅消费权威完整快照）"]
+        Scheduler["播放队列、节流节奏与并发控制"]
+    end
+
+    subgraph SourceLayer["来源目录与适配器"]
+        SourceCatalog["统一来源目录与模型路由"]
+        SourceRegistry["来源适配器注册表"]
+        LiveTableSource["直播弹幕等实时表来源"]
+        GenericTableSource["通用物理表变更来源"]
+        QQProactiveSource["QQ 主动消息摘要来源（按事件编号批量取会话）"]
+        PresetDisplaySource["工坊内容预设浮层来源"]
+    end
+
+    subgraph RendererLayer["浮层渲染器"]
+        BarrageRenderer["全屏滚动弹幕渲染器"]
+        TablePopupRenderer["屏幕表格弹窗与卡片渲染器"]
+        InlinePopupRenderer["酒馆正文楼层行内弹窗渲染器"]
+        PresetOverlayRenderer["工坊内容预设自定义浮层"]
+    end
+
+    OverlayRuntime --> LayerRuntime
+    OverlayRuntime --> ReviewCoord
+    OverlayRuntime --> Scheduler
+    OverlayRuntime --> SourceCatalog
+    SourceCatalog --> SourceRegistry
+
+    SourceRegistry --> LiveTableSource
+    SourceRegistry --> GenericTableSource
+    SourceRegistry --> QQProactiveSource
+    SourceRegistry --> PresetDisplaySource
+
+    ReviewCoord -->|"交付本楼稳定变更"| Scheduler
+    QQProactiveSource -->|"主动消息通知"| Scheduler
+    Scheduler --> BarrageRenderer
+    Scheduler --> TablePopupRenderer
+    Scheduler --> InlinePopupRenderer
+    Scheduler --> PresetOverlayRenderer
+
+    click ReviewCoord href "../flow-table-pipeline.mmd" "查看本楼审核与结果发布流"
+    click QQProactiveSource href "../qq-v2/context.mmd" "查看 QQ 主动消息来源"
+    click PresetOverlayRenderer href "../content-presets/context.mmd" "查看工坊内容预设渲染域"
