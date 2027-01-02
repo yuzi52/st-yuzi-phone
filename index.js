@@ -24,7 +24,7 @@ import { createInputShortcutsHost } from './modules/integration/input-shortcuts.
 import { initializeBodyDialogue, destroyBodyDialogue } from './modules/body-dialogue/runtime.js';
 import { createPhoneSettingsPanel, destroyPhoneSettingsPanel } from './modules/settings-panel.js';
 import { EventManager } from './modules/utils/event-manager.js';
-import { cleanupIntegration } from './modules/integration/cleanup.js';
+import { cleanupIntegration } from './modules/integration/event-bridge.js';
 import { showNotification } from './modules/integration/toast-bridge.js';
 import {
     getChatMessages,
@@ -426,6 +426,9 @@ function resetInitializationState() {
     initPromise = null;
     isInitializing = false;
     isInitialized = false;
+    enabledRuntimeInitPromise = null;
+    isBeautifyAndPresetInitialized = false;
+    warnedEnabledRuntimeTask = null;
     isDestroying = false;
 }
 
@@ -442,6 +445,7 @@ function togglePhone(show) {
  */
 function setPhoneEnabledWithUI(enabled) {
     if (enabled) {
+        void kickoffEnabledRuntimeInitialization();
         const result = setPhoneBootstrapEnabledState(true, {
             onToggle: togglePhone,
         });
@@ -501,6 +505,9 @@ async function registerEventListeners() {
 let initPromise = null;
 let isInitializing = false;
 let isInitialized = false;
+let enabledRuntimeInitPromise = null;
+let isBeautifyAndPresetInitialized = false;
+let warnedEnabledRuntimeTask = null;
 
 /**
  * 确保初始化只执行一次
@@ -560,9 +567,9 @@ async function doInitialize() {
     await initializePhoneSettings();
     if (isDestroying) return;
 
-    // 并行推进外壳 UI 装配、正文气泡与 QQ 运行时初始化，避免互不依赖的异步 I/O 串行阻塞入口挂载。
+    // 并行推进外壳 UI 装配、正文气泡与启用态运行时初始化，避免互不依赖的异步 I/O 串行阻塞入口挂载。
     // 注：initializePhoneBootstrapUi() 在首拍同步完成旧设置迁移与 DOM 装配；
-    //     initializeQQV2Runtime() 也在同步首拍创建 runtime 实例，保证后续 getQQV2Facade() 立即可用。
+    //     先注册设置订阅再初始化正文气泡，确保从禁用态热启用时 QQ 运行时在正文气泡订阅之前完成同步实例创建。
     const bootstrapUiPromise = initializePhoneBootstrapUi({
         migrateLegacyPhoneSettings,
         getPhoneSettings,
@@ -571,25 +578,36 @@ async function doInitialize() {
         registerEventListeners,
         onToggle: togglePhone,
     });
-    const bodyDialogueInitPromise = initializeBodyDialogue();
-    // 提前挂载捕获，防止下方 await 提前抛错时并行分支产生未处理拒绝。
-    bootstrapUiPromise.catch(() => {});
-    bodyDialogueInitPromise.catch(() => {});
-
-    await initializeQQV2Runtime();
-    const [{ settings }] = await Promise.all([
-        bootstrapUiPromise,
-        bodyDialogueInitPromise,
-    ]);
-    if (isDestroying) return;
-
     setFullscreenOverlayNotificationClickHandler(handleFullscreenOverlayNotificationClick);
     phoneToggleUnreadSettingsUnsubscribe?.();
     phoneToggleUnreadSettingsUnsubscribe = subscribePhoneSettingsUpdates(({ key }) => {
+        if ((!key || key === 'enabled') && !isDestroying && getPhoneSettings()?.enabled !== false) {
+            void kickoffEnabledRuntimeInitialization();
+        }
         if (!key || key === 'enabled' || key === 'floatingToggleEnabled' || key === 'floatingToggleUnreadBadgeEnabled') {
             syncPhoneToggleUnreadBadgeState(getPhoneSettings());
         }
     });
+
+    const initiallyEnabled = getPhoneSettings()?.enabled !== false;
+    const enabledRuntimePromise = initiallyEnabled ? ensureEnabledRuntimeInitialized() : null;
+    const bodyDialogueInitPromise = initializeBodyDialogue();
+    // 提前挂载捕获，防止下方 await 提前抛错时并行分支产生未处理拒绝。
+    bootstrapUiPromise.catch(() => {});
+    enabledRuntimePromise?.catch(() => {});
+    bodyDialogueInitPromise.catch(() => {});
+
+    const [{ settings, hasPanel }] = await Promise.all([
+        bootstrapUiPromise,
+        bodyDialogueInitPromise,
+        ...(enabledRuntimePromise ? [enabledRuntimePromise] : []),
+    ]);
+    if (isDestroying) return;
+
+    if (settings?.enabled !== false || !hasPanel) {
+        await ensureEnabledRuntimeInitialized();
+        if (isDestroying) return;
+    }
 
     if (settings?.enabled !== false) {
         startPhoneBackgroundServices('initialize-enabled');
@@ -600,9 +618,6 @@ async function doInitialize() {
         inputShortcutsHost.stop();
         stopPhoneBackgroundServices('initialize-disabled');
     }
-
-    repairActiveBeautifyTemplateSettings();
-    void initializeContentPresetIndex();
 
     // 6. 注册 Slash 命令
     if (registerSlashCommands()) {
@@ -627,6 +642,65 @@ async function doInitialize() {
         context: { version: EXTENSION_VERSION },
     });
     showNotification(t`玉子手机已加载 (v${EXTENSION_VERSION})`, 'success');
+}
+
+function ensureBeautifyAndPresetInitialized() {
+    if (isDestroying || isBeautifyAndPresetInitialized) return;
+    isBeautifyAndPresetInitialized = true;
+    try {
+        repairActiveBeautifyTemplateSettings();
+        void initializeContentPresetIndex();
+    } catch (error) {
+        isBeautifyAndPresetInitialized = false;
+        logger.warn({
+            feature: 'lifecycle',
+            action: 'initialize.beautify-presets',
+            message: '美化模板修复或内容预设索引初始化失败',
+            error,
+        });
+    }
+}
+
+function ensureEnabledRuntimeInitialized() {
+    if (isDestroying) {
+        return enabledRuntimeInitPromise || Promise.resolve();
+    }
+    ensureBeautifyAndPresetInitialized();
+    if (enabledRuntimeInitPromise) {
+        return enabledRuntimeInitPromise;
+    }
+
+    const task = (async () => {
+        await initializeQQV2Runtime();
+        if (isDestroying || enabledRuntimeInitPromise !== task) return;
+        void phoneToggleUnreadController.refresh();
+    })();
+    enabledRuntimeInitPromise = task;
+    task.catch(() => {
+        if (enabledRuntimeInitPromise === task) {
+            enabledRuntimeInitPromise = null;
+        }
+    });
+    return task;
+}
+
+function kickoffEnabledRuntimeInitialization() {
+    if (isDestroying) return Promise.resolve();
+    const task = ensureEnabledRuntimeInitialized();
+    if (!task || warnedEnabledRuntimeTask === task) return task;
+    warnedEnabledRuntimeTask = task;
+    void task.catch((error) => {
+        if (warnedEnabledRuntimeTask === task) {
+            warnedEnabledRuntimeTask = null;
+        }
+        logger.warn({
+            feature: 'lifecycle',
+            action: 'initialize.enabled-runtime',
+            message: '启用态运行时初始化失败',
+            error,
+        });
+    });
+    return task;
 }
 
 /**

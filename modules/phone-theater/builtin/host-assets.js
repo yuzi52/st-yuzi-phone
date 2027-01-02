@@ -2,47 +2,130 @@ import { getPhoneSettings, savePhoneSetting, flushPhoneSettingsSave, waitForPhon
 import { getQQV2Facade } from '../../qq-v2/runtime/default-runtime.js';
 
 /** Persistent appearance assets use the existing Blob codec; never the cache or workshop. */
-export function createBuiltinTheaterAssets({chatScope, isCurrent, signal, getSettings = getPhoneSettings}) {
-    const facade = getQQV2Facade();
+export function createBuiltinTheaterAssets({
+    chatScope,
+    isCurrent,
+    signal,
+    getSettings = getPhoneSettings,
+    facade = getQQV2Facade(),
+}) {
     const leases = new Set();
-    const urls = new Map();
+    const renders = new Map();
+    const renderLeases = new Map();
+    const slotAssetIds = new Map();
+    let pendingContacts = null;
+    let aborted = Boolean(signal?.aborted);
     let pendingSave = Promise.resolve();
-    const release = leaseId => { void facade?.intent?.releaseMediaRender?.({leaseId}).catch(() => {}); };
-    signal.addEventListener('abort', () => { leases.forEach(release); leases.clear(); urls.clear(); }, {once:true});
-    const getRender = async assetId => {
-        if (!assetId || !isCurrent()) return '';
-        const result = await facade?.query?.mediaRender?.({assetId});
-        const render = result?.render;
-        if(!render?.url) return '';
-        if(!isCurrent()) { release(render.leaseId); return ''; }
-        leases.add(render.leaseId); return render.url;
+    const release = leaseId => {
+        if (!leaseId) return;
+        void facade?.intent?.releaseMediaRender?.({ leaseId }).catch(() => {});
     };
-    let contacts;
-    const getUrl = slot => {
-        if(urls.has(slot)) return urls.get(slot);
+    const cleanupAll = () => {
+        aborted = true;
+        leases.forEach(release);
+        leases.clear();
+        renders.clear();
+        renderLeases.clear();
+        slotAssetIds.clear();
+        pendingContacts = null;
+    };
+    signal?.addEventListener('abort', cleanupAll, { once: true });
+
+    const releaseUnusedAsset = (assetId) => {
+        if (!assetId) return;
+        for (const activeAssetId of slotAssetIds.values()) {
+            if (activeAssetId === assetId) return;
+        }
+        renders.delete(assetId);
+        const leaseId = renderLeases.get(assetId);
+        if (leaseId) {
+            renderLeases.delete(assetId);
+            leases.delete(leaseId);
+            release(leaseId);
+        }
+    };
+
+    const getRender = (assetId) => {
+        if (!assetId || aborted || !isCurrent()) return Promise.resolve('');
+        if (renders.has(assetId)) return renders.get(assetId);
         const promise = (async () => {
-            if(!isCurrent()) return '';
-            if(slot === 'protagonist-avatar') {
-                const [profile, context] = await Promise.all([facade?.query?.currentProfile?.(), facade?.query?.currentContext?.()]);
-                const custom = await getRender(profile?.profile?.avatarAssetId);
-                const fallback = context?.context?.user?.avatar || '';
-                return custom || (fallback && !fallback.includes('/') ? '/User Avatars/' + encodeURIComponent(fallback) : fallback);
+            const result = await facade?.query?.mediaRender?.({ assetId });
+            const render = result?.render;
+            if (!render?.url) {
+                if (renders.get(assetId) === promise) renders.delete(assetId);
+                return '';
             }
-            const prefix='character-avatar-'; if(!slot.startsWith(prefix)) return '';
-            const name=decodeURIComponent(slot.slice(prefix)).normalize('NFKC').trim();
-            contacts ||= Promise.resolve(facade?.query?.conversations?.({ kind: 'private' })).then(result => {
-                const byName = new Map();
-                for (const person of result?.conversations || []) {
-                    if (person.kind !== 'private') continue;
-                    const name = String(person.formalName).normalize('NFKC').trim();
-                    byName.set(name, byName.has(name) ? null : person);
-                }
-                return byName;
-            });
-            const person = (await contacts).get(name);
-            return person ? getRender(person.avatarAssetId) : '';
-        })().catch(() => ''); urls.set(slot,promise); return promise;
+            if (aborted || !isCurrent() || renders.get(assetId) !== promise) {
+                release(render.leaseId);
+                return '';
+            }
+            if (render.leaseId) {
+                leases.add(render.leaseId);
+                renderLeases.set(assetId, render.leaseId);
+            }
+            return render.url;
+        })().catch(() => {
+            if (renders.get(assetId) === promise) renders.delete(assetId);
+            return '';
+        });
+        renders.set(assetId, promise);
+        return promise;
     };
+
+    const resolveSlotRender = async (slot, rawAssetId) => {
+        const nextAssetId = String(rawAssetId || '').trim();
+        const prevAssetId = slotAssetIds.get(slot) || '';
+        if (nextAssetId) {
+            slotAssetIds.set(slot, nextAssetId);
+        } else {
+            slotAssetIds.delete(slot);
+        }
+        const url = nextAssetId ? await getRender(nextAssetId) : '';
+        if (prevAssetId && prevAssetId !== nextAssetId) {
+            releaseUnusedAsset(prevAssetId);
+        }
+        if (!url && slotAssetIds.get(slot) === nextAssetId) {
+            slotAssetIds.delete(slot);
+        }
+        return url;
+    };
+
+    const loadContacts = () => {
+        if (pendingContacts) return pendingContacts;
+        const request = Promise.resolve(facade?.query?.conversations?.({ kind: 'private' })).then((result) => {
+            const byName = new Map();
+            for (const person of result?.conversations || []) {
+                if (person.kind !== 'private') continue;
+                const formalName = String(person.formalName ?? '').normalize('NFKC').trim();
+                if (!formalName) continue;
+                byName.set(formalName, byName.has(formalName) ? null : person);
+            }
+            return byName;
+        }).finally(() => {
+            if (pendingContacts === request) pendingContacts = null;
+        });
+        pendingContacts = request;
+        return request;
+    };
+
+    const getUrl = (slot) => (async () => {
+        if (typeof slot !== 'string' || !slot || aborted || !isCurrent()) return '';
+        if (slot === 'protagonist-avatar') {
+            const [profile, context] = await Promise.all([
+                facade?.query?.currentProfile?.(),
+                facade?.query?.currentContext?.(),
+            ]);
+            const custom = await resolveSlotRender(slot, profile?.profile?.avatarAssetId);
+            const fallback = context?.context?.user?.avatar || '';
+            return custom || (fallback && !fallback.includes('/') ? '/User Avatars/' + encodeURIComponent(fallback) : fallback);
+        }
+        const prefix = 'character-avatar-';
+        if (!slot.startsWith(prefix)) return '';
+        const name = decodeURIComponent(slot.slice(prefix.length)).normalize('NFKC').trim();
+        if (!name) return '';
+        const person = (await loadContacts()).get(name);
+        return resolveSlotRender(slot, person?.avatarAssetId);
+    })().catch(() => '');
     return {
         presetAssets: {getUrl},
         profile: {

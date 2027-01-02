@@ -54,6 +54,10 @@ import { createChatVisuals } from './chat-visuals.js';
 import { createQQAppHeaders } from './app-headers.js';
 import { createQQChatDialogs } from './chat-dialogs.js';
 import { createQQAppEventHandlers } from './app-events.js';
+import {
+    getConversationPresence, getGlobalUxSettings, subscribeGlobalUxSettings, subscribeScopeUxState,
+} from '../storage/ux-state-store.js';
+import { prepareOutgoingSend, subscribePacingUpdates } from './pacing-engine.js';
 
 const TABS = Object.freeze([
     ['messages', '消息'],
@@ -153,6 +157,11 @@ export function createQQApp({
     let viewport = null;
     let disposed = false;
     let unsubscribePendingChatOpen = null;
+    let activeUxScopeId = '';
+    let unsubscribeScopeUx = null;
+    let unsubscribePacing = null;
+    let unsubscribeGlobalUx = null;
+    let presenceRefreshQueued = false;
     let renderEpoch = 0;
     let resolveReady;
     const ready = new Promise(resolve => { resolveReady = resolve; });
@@ -535,11 +544,37 @@ export function createQQApp({
         return pages.load(conversationId, { retain: !!stream && !isScrollContainerNearBottom(stream), ...options });
     };
 
+    const resolveUxScopeId = () => activeUxScopeId || asText(scopeId);
+
+    const schedulePresenceRefresh = () => {
+        if (disposed || !isCurrent() || !isVisible() || page?.type !== 'chat' || presenceRefreshQueued) return;
+        presenceRefreshQueued = true;
+        queueMicrotask(() => {
+            presenceRefreshQueued = false;
+            if (disposed || !isCurrent() || !isVisible() || page?.type !== 'chat') return;
+            void render({ preserveEmoji: true, refreshMessages: false }).catch(report);
+        });
+    };
+
+    const syncUxScopeSubscription = (nextScopeId) => {
+        const clean = asText(nextScopeId);
+        if (!clean || clean === activeUxScopeId) return;
+        unsubscribeScopeUx?.();
+        unsubscribeScopeUx = null;
+        activeUxScopeId = clean;
+        if (disposed) return;
+        unsubscribeScopeUx = subscribeScopeUxState(clean, (event) => {
+            if (event?.reason !== 'presence' && event?.reason !== 'hydrate' && event?.reason !== 'delete') return;
+            if (getGlobalUxSettings().pacingEnabled !== true) return;
+            schedulePresenceRefresh();
+        });
+    };
+
     const {
         makeHeader, makeSecondaryPage, makeProfileTop, makeRootIdentityHeader, makeChatHeader, makeNav,
     } = createQQAppHeaders({
         tabs: TABS, tabMeta: TAB_META, facade, getTab: () => tab,
-        getCurrentContext, identityAvatar, createIcon,
+        getCurrentContext, identityAvatar, createIcon, getScopeId: resolveUxScopeId,
     });
 
     const go = (next) => {
@@ -868,6 +903,8 @@ export function createQQApp({
         if (jumpDelta > 0) {
             jumpCounts.set(conversationId, (jumpCounts.get(conversationId) || 0) + jumpDelta);
         }
+        const resolvedScopeId = asText(currentContext.scopeId) || asText(scopeId);
+        if (resolvedScopeId) syncUxScopeSubscription(resolvedScopeId);
         main.append(makeChatHeader(conversation));
         const currentStoryTime = asText(currentContext.storyTime);
         const currentProfile = asObject(chat.profile);
@@ -892,6 +929,28 @@ export function createQQApp({
         }
         if (!isActive(token)) return main;
         const stream = renderMessageStream(conversation, currentStoryTime, currentIdentity);
+        const deferredPresence = !selectionMode
+            && chatKind === 'private'
+            && !conversation.assistantCharacterId
+            && getGlobalUxSettings().pacingEnabled === true
+            && resolvedScopeId
+            ? getConversationPresence(resolvedScopeId, conversation.conversationId)
+            : null;
+        const deferredBar = deferredPresence?.deferred
+            ? (() => {
+                const statusText = asText(deferredPresence.deferred.statusText || deferredPresence.statusText) || t("忙碌中");
+                const bar = createElement('div', 'yuzi-qq-deferred-bar');
+                bar.dataset.qqDeferredBar = conversation.conversationId;
+                bar.setAttribute('role', 'status');
+                const copy = createElement('span', 'yuzi-pf-deferred-text', t`对方当前「${statusText}」，留言已暂存`);
+                const wake = createButton(t("立即请求回复"), 'yuzi-qq-deferred-wake', {
+                    'data-qq-wake-deferred': conversation.conversationId,
+                });
+                wake.disabled = ['queued', 'running'].includes(conversation.request?.phase);
+                bar.append(copy, wake);
+                return bar;
+            })()
+            : null;
         const composer = selectionMode
             ? renderMessageSelectionBar(conversation, {
                 globalWorldbookEnabled: chat.settings?.worldbook?.enabled === true,
@@ -904,7 +963,9 @@ export function createQQApp({
             main.classList.add('has-emoji-panel');
             composerLayer.append(panel);
         }
-        main.append(stream, composerLayer);
+        main.append(stream);
+        if (deferredBar) main.append(deferredBar);
+        main.append(composerLayer);
         const jumpCount = jumpCounts.get(conversation.conversationId) || 0;
         if (jumpCount > 0) {
             const jump = createButton('', 'yuzi-qq-jump-button yuzi-qq-jump-bubble yuzi-qq-private-chat-jump-bubble', {
@@ -1480,6 +1541,10 @@ export function createQQApp({
         confirmConversationDeletion, openContactPackMenu, openImageLibraryPackMenu,
         uploadImageLibraryAsset, uploadSticker, openTransferAction, openTransferDialog,
         openNarrativeDialog, playVoiceMessage, withLocalRefresh,
+        onWakeDeferred: (conversationId) => {
+            const resolvedScopeId = resolveUxScopeId();
+            if (resolvedScopeId) prepareOutgoingSend(resolvedScopeId, conversationId, { forceWake: true });
+        },
         toggleEmojiPanel: () => {
             emojiOpen = !emojiOpen;
             if (emojiOpen) viewport?.querySelector('.yuzi-qq-composer-input')?.blur();
@@ -1551,6 +1616,20 @@ export function createQQApp({
             skin = mountQQSkin(root, 'theme', report);
             unsubscribePendingChatOpen?.();
             unsubscribePendingChatOpen = subscribePendingChatOpenTarget(openNotificationTarget);
+            unsubscribePacing?.();
+            unsubscribePacing = subscribePacingUpdates((payload) => {
+                const targetScope = asText(payload?.scopeId);
+                const current = resolveUxScopeId();
+                if (targetScope && current && targetScope !== current) return;
+                if (page?.type === 'chat' && (!payload?.conversationId || payload.conversationId === page.conversationId)) {
+                    schedulePresenceRefresh();
+                }
+            });
+            unsubscribeGlobalUx?.();
+            unsubscribeGlobalUx = subscribeGlobalUxSettings(({ prev, next }) => {
+                if (prev?.pacingEnabled !== next?.pacingEnabled) schedulePresenceRefresh();
+            });
+            if (asText(scopeId)) syncUxScopeSubscription(scopeId);
             const pendingTarget = consumePendingChatOpenTarget('qq');
             if (!pendingTarget || !openNotificationTarget(pendingTarget)) {
                 void render().catch(error => { settleReady(false); report(error); });
@@ -1592,6 +1671,14 @@ export function createQQApp({
         destroy() {
             unsubscribePendingChatOpen?.();
             unsubscribePendingChatOpen = null;
+            presenceRefreshQueued = false;
+            unsubscribeScopeUx?.();
+            unsubscribeScopeUx = null;
+            activeUxScopeId = '';
+            unsubscribePacing?.();
+            unsubscribePacing = null;
+            unsubscribeGlobalUx?.();
+            unsubscribeGlobalUx = null;
             closeOpenedChat();
             disposed = true;
             settleReady(false);

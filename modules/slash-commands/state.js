@@ -30,10 +30,6 @@ export function setCommandHandler(commandName, handler) {
     commandHandlers.set(commandName, handler);
 }
 
-export function deleteCommandHandler(commandName) {
-    commandHandlers.delete(commandName);
-}
-
 export function clearCommandHandlers() {
     commandHandlers.clear();
 }

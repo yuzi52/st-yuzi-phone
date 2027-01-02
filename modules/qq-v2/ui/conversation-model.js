@@ -102,7 +102,7 @@ export function needsTimeDivider(previous, message) {
     const previousTime = parseStoryTime(previous.storyTime);
     const currentTime = parseStoryTime(message.storyTime);
     if (!previousTime || !currentTime) return false;
-    return new Date(previousTime).toDateString() !== new Date(currentTime).toDateString()
+    return storyDayStart(previousTime) !== storyDayStart(currentTime)
         || currentTime - previousTime >= 30 * 60 * 1000;
 }
 
@@ -411,10 +411,13 @@ export function contactDirectoryBucket(value) {
     return bucket;
 }
 
-export function groupContactsForDirectory(contacts) {
+const defaultContactName = (contact) => contact?.formalName;
+
+export function groupContactsForDirectory(contacts, { getName = defaultContactName } = {}) {
+    const nameOf = typeof getName === 'function' ? getName : defaultContactName;
     const grouped = new Map();
     asArray(contacts).forEach((contact) => {
-        const letter = contactDirectoryBucket(contact.formalName);
+        const letter = contactDirectoryBucket(nameOf(contact));
         if (!grouped.has(letter)) grouped.set(letter, []);
         grouped.get(letter).push(contact);
     });
@@ -422,7 +425,7 @@ export function groupContactsForDirectory(contacts) {
         .filter((letter) => grouped.has(letter))
         .map((letter) => Object.freeze({
             letter,
-            contacts: Object.freeze(grouped.get(letter).sort((left, right) => CONTACT_COLLATOR.compare(left.formalName, right.formalName))),
+            contacts: Object.freeze(grouped.get(letter).sort((left, right) => CONTACT_COLLATOR.compare(nameOf(left), nameOf(right)))),
         })));
 }
 

@@ -13,7 +13,7 @@ flowchart TD
     end
 
     subgraph CanvasLayer["多画布运行时渲染"]
-        PageRenderer["手机整页预设渲染与滚动保持"]
+        PageRenderer["手机整页预设渲染、显隐挂起、变更去重与样式缓存"]
         OverlayRenderer["全屏弹窗与弹幕预设渲染"]
         QQSkin["QQ 皮肤、弹窗与扩展资源挂载"]
         ScriptRuntime["受控脚本执行与行内交互桥"]
@@ -22,7 +22,7 @@ flowchart TD
     end
 
     subgraph StorageLayer["工坊本地事务仓储"]
-        WorkshopDB["工坊 IndexedDB 仓储（预设与多画布绑定同事务）"]
+        WorkshopDB["工坊 IndexedDB 仓储（轻量元数据、按需文件体与多画布绑定同事务）"]
     end
 
     WorkshopSvc -->|"解析与序列化"| ImportExport

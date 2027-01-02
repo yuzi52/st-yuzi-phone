@@ -159,6 +159,25 @@ export function createProfilePages({
         identity.append(copy);
         const identityCard = appendProfileEditorGroup(groups, '', [identity]);
         identityCard.classList.add('yuzi-qq-group-member-editor-card');
+        if (asText(person.personId) && person.personId !== '__self__') {
+            let voiceId = asText(person.voiceId);
+            const voice = person.voice || null;
+            if (!voiceId && !voice && typeof facade.query.voiceBindings === 'function') {
+                const bindings = await facade.query.voiceBindings().catch(() => null);
+                if (!isActive(token)) return main;
+                const matched = asArray(bindings?.bindings).find((item) => item?.personId === person.personId);
+                if (matched) voiceId = asText(matched.effectiveVoiceId || matched.voiceId);
+            }
+            const voiceRow = profileVoiceRow({
+                value: voiceId,
+                voice,
+                owner: 'person',
+                personId: person.personId,
+                token,
+            });
+            voiceRow.dataset.qqGroupMemberVoice = person.personId;
+            appendProfileEditorGroup(groups, t("音色"), [voiceRow]).classList.add('yuzi-qq-group-member-editor-voice');
+        }
         const labels = {
             'appoint-admin': t("任命管理员"),
             'revoke-admin': t("取消管理员"),
@@ -300,7 +319,7 @@ export function createProfilePages({
         return row;
     };
 
-    const profileVoiceRow = ({ value = '', voice = null, owner, conversationId = '', characterId = '', token }) => {
+    const profileVoiceRow = ({ value = '', voice = null, owner, conversationId = '', characterId = '', personId = '', token }) => {
         voice = normalizeQQContactVoice(voice);
         const row = createButton('', 'phone-ios-row is-tappable yuzi-qq-profile-editor-row yuzi-qq-profile-voice-row');
         const label = createElement('span', 'phone-ios-row-label', t("角色音色"));
@@ -310,8 +329,8 @@ export function createProfilePages({
                 if (isActive(token)) selected.textContent = voice.name;
                 return;
             }
-            const library = await facade.query.voiceLibrary();
-            if (isActive(token)) selected.textContent = library.entries?.find(entry => entry.voiceId === value)?.name || t("未配置");
+            const library = await facade.query.voiceLibrary?.();
+            if (isActive(token)) selected.textContent = library?.entries?.find(entry => entry.voiceId === value)?.name || t("未配置");
         };
         void describe().catch(report);
         row.append(label, selected, createIcon('chevron-right', 'phone-ios-row-chevron'));
@@ -326,8 +345,10 @@ export function createProfilePages({
                             ? await facade.intent.saveAssistantCharacter({ characterId, patch: { voiceId } })
                             : owner === 'current'
                                 ? await facade.intent.updateCurrentProfile({ profile: { voiceId } })
-                                : await facade.intent.updatePrivateProfile({ conversationId, profile: { voiceId } });
-                        if (!result.ok) throw new Error(t("保存失败"));
+                                : owner === 'person'
+                                    ? await facade.intent.updatePersonVoice({ personId, voiceId })
+                                    : await facade.intent.updatePrivateProfile({ conversationId, profile: { voiceId } });
+                        if (!result?.ok) throw new Error(t("保存失败"));
                         value = voiceId;
                         voice = null;
                         await describe();

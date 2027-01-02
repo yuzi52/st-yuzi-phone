@@ -109,7 +109,7 @@ flowchart TD
         CheckChangedSnap -->|"不完整"| HoldPending
         CheckChangedSnap -->|"完整"| PublishReview
         ReviewState --> PhoneReviewJump
-        ReviewState --> BottomRefresh
+        ReviewState -->|"仅审核页按需读取"| BottomRefresh
         PublishReview --> OverlayCoord
     end
 

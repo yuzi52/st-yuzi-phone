@@ -153,12 +153,7 @@
 
 /* ---------- Headers, Search & Filter Pills ---------- */
 .yuzi-wa-top-bar {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     padding: calc(var(--yuzi-chat-safe-top) + 2px) 16px 4px;
-    background: var(--yuzi-chat-bg);
 }
 
 .yuzi-wa-top-bar.is-grouped,
@@ -231,12 +226,6 @@
     padding: 0 11px;
 }
 
-.yuzi-wa-search-box svg {
-    flex: 0 0 15px;
-    inline-size: 15px;
-    block-size: 15px;
-}
-
 .yuzi-wa-search-input::placeholder {
     color: var(--yuzi-chat-text-secondary);
 }
@@ -263,13 +252,6 @@
 }
 
 /* ---------- Avatars & Chat List Specifics ---------- */
-.yuzi-wa-avatar.is-nav {
-    flex-basis: 36px;
-    inline-size: 36px;
-    block-size: 36px;
-    font-size: 14px;
-}
-
 .yuzi-wa-avatar.is-msg {
     flex-basis: 28px;
     inline-size: 28px;
@@ -322,10 +304,6 @@
     inset-block-end: 0;
     block-size: 0.5px;
     background: var(--yuzi-chat-border);
-}
-
-.yuzi-wa-chat-row-top {
-    align-items: baseline;
 }
 
 .yuzi-wa-chat-row-name {
@@ -676,9 +654,6 @@
     flex: 0 0 32px;
     inline-size: 32px;
     block-size: 32px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
     color: var(--yuzi-chat-text-secondary);
 }
 
@@ -827,10 +802,6 @@
     padding: 2px 0 18px;
 }
 
-.yuzi-wa-sticker-img {
-    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.14));
-}
-
 .yuzi-wa-sticker-meta {
     position: absolute;
     inset-inline-end: 0;
@@ -958,14 +929,8 @@
 }
 
 .yuzi-wa-input-pill {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    display: flex;
-    align-items: flex-end;
-    gap: 4px;
     min-block-size: 35px;
     padding: 4px 6px 4px 13px;
-    border-radius: 20px;
     border: 0.5px solid var(--yuzi-wa-input-border);
     background: var(--yuzi-wa-input-bg);
 }
@@ -1400,8 +1365,6 @@
 .yuzi-wa-dialog-input {
     --yuzi-phone-form-surface: var(--yuzi-chat-search-bg);
     --yuzi-phone-form-border: var(--yuzi-chat-border);
-    block-size: 38px;
-    padding: 0 11px;
 }
 
 .yuzi-wa-dialog-btn.is-primary {

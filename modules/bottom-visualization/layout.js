@@ -44,6 +44,7 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
     }
     function measure() {
         if (!config || scope.isDisposed()) return;
+        const managedChatSurface = isManagedTauriTavernChatSurface();
         const layoutConfig = resolveLayoutConfig(config);
         const chat = document.querySelector('#chat');
         const previousScrollChat = flow?.chat;
@@ -59,7 +60,8 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
         dock.hidden = edge && nav.hidden;
         edgeBackground.hidden = !edge || nav.hidden;
         const isFlow = layoutConfig.position === 'flow';
-        if (isFlow) {
+        const needsChatAnchor = !edge && !managedChatSurface;
+        if (needsChatAnchor) {
             if (anchor.parentElement !== chat || chat.lastElementChild !== anchor) chat.append(anchor);
         } else {
             anchor.remove();
@@ -109,7 +111,7 @@ export function createBottomLayout(scope, root, close, resizeEditFields) {
             }
             const dockRect = (!isFlow || !panel.hidden) ? dock.getBoundingClientRect() : null;
             // 固定导航只给自身留空间；面板开关和调高不改变它。
-            if (!isFlow) set(anchor, 'height', `${dockRect.height + 8}px`);
+            if (!isFlow && needsChatAnchor) set(anchor, 'height', `${dockRect.height + 8}px`);
             if (area === 'side') {
                 const left = config.side === 'left';
                 box(panel, left ? 0 : rect.right, top, left ? rect.left : width - rect.right, bottom - top - 8);

@@ -17,6 +17,7 @@ function assertId(value) {
 function fileAt(value, files, css = false) {
     let name;
     try { name = normalizePackagePath(value); } catch { throw new Error('QQ 资源路径无效'); }
+    if (!files) return name;
     const file = files[name];
     const valid = css
         ? file?.mimeType === 'text/css' && file.encoding === 'text'
@@ -26,6 +27,15 @@ function fileAt(value, files, css = false) {
 }
 
 export function normalizeQQPreset(source, files) {
+    if (!files || typeof files !== 'object') throw new Error('QQ 资源文件表无效');
+    return normalizeQQStructure(source, files);
+}
+
+export function normalizeQQMetadata(source) {
+    return normalizeQQStructure(source, null);
+}
+
+function normalizeQQStructure(source, files) {
     requireObject(source, ['theme', 'popup', 'assets', 'resources', 'outfits'], '美化声明');
     const result = {};
     for (const kind of ['theme', 'popup']) {
@@ -39,7 +49,7 @@ export function normalizeQQPreset(source, files) {
         const seen = new Set();
         result.assets = source.assets.map((value) => {
             const path = normalizePackagePath(value);
-            if (seen.has(path) || !files[path] || /javascript/i.test(files[path].mimeType)) throw new Error(`QQ 主题资源缺失、重复或类型无效：${path}`);
+            if (seen.has(path) || (files && (!files[path] || /javascript/i.test(files[path].mimeType)))) throw new Error(`QQ 主题资源缺失、重复或类型无效：${path}`);
             seen.add(path);
             return path;
         });

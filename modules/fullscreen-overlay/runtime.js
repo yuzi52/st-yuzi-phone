@@ -136,6 +136,7 @@ export function createFullscreenOverlayRuntime(deps = {}) {
     const failedBatchConfirmations = new Set();
     const sourceDisposers = new Set();
     const scheduledReviewSheetKeys = new Set();
+    const activeRendererBySheetKey = new Map();
 
     function createRetryController(actionPrefix, canSchedule, onFire) {
         let timer = null;
@@ -362,6 +363,7 @@ export function createFullscreenOverlayRuntime(deps = {}) {
                 sheetKey: entry.sheetKey,
                 tableName: context.tableName,
                 rendererId,
+                defaultEnabled: adapter?.defaultEnabled === true,
                 inlineEpoch,
                 inlineTarget: rendererId === INLINE_TABLE_POPUP_MODEL_ID ? deps.getInlineTarget?.() : undefined,
                 items: [...eventsResult.items],
@@ -376,11 +378,25 @@ export function createFullscreenOverlayRuntime(deps = {}) {
     }
 
     async function scheduleBatches(batches, action, mode) {
+        const list = Array.isArray(batches) ? batches : [];
+        const switchedRenderers = [];
+        for (const batch of list) {
+            const sheetKey = String(batch?.sheetKey || '').trim();
+            const rendererId = String(batch?.rendererId || '').trim();
+            if (!sheetKey || !rendererId) continue;
+            const previousRendererId = activeRendererBySheetKey.get(sheetKey);
+            if (previousRendererId && previousRendererId !== rendererId) {
+                switchedRenderers.push(previousRendererId);
+            }
+            activeRendererBySheetKey.set(sheetKey, rendererId);
+        }
         if (mode === 'replace') {
             inlineGroupKey += 1;
-            stopRendererLoops((batches || []).map(batch => batch?.rendererId), action);
+            stopRendererLoops([...list.map(batch => batch?.rendererId), ...switchedRenderers], action);
+        } else if (switchedRenderers.length > 0) {
+            stopRendererLoops(switchedRenderers, action);
         }
-        const scheduled = (batches || []).map(batch => ({ ...batch, inlineGroupKey }));
+        const scheduled = list.map(batch => ({ ...batch, inlineGroupKey }));
         try {
             if (mode === 'append' && typeof scheduler?.append === 'function') {
                 return await scheduler.append(scheduled);
@@ -743,6 +759,7 @@ export function createFullscreenOverlayRuntime(deps = {}) {
     function suspendForChatChange(chatId = null) {
         if (!started) return false;
         invalidateInline();
+        activeRendererBySheetKey.clear();
         stopRendererLoops(rendererRegistry.keys(), 'chat-change-suspend');
         resetReviewPlaybackState();
         if (settings.enabled !== true) {
@@ -809,6 +826,7 @@ export function createFullscreenOverlayRuntime(deps = {}) {
 
     function clear() {
         invalidateInline();
+        activeRendererBySheetKey.clear();
         stopRendererLoops(rendererRegistry.keys(), 'clear');
         safeCall(() => scheduler?.clear?.(), undefined, onError, { action: 'scheduler.clear' });
         safeCall(() => layerRuntime?.clear?.(), undefined, onError, { action: 'layer.clear' });
@@ -832,6 +850,7 @@ export function createFullscreenOverlayRuntime(deps = {}) {
         clearBatchConfirmations();
         resetReviewPlaybackState();
         baselinePromise = null;
+        activeRendererBySheetKey.clear();
         stopRendererLoops(rendererRegistry.keys(), 'stop');
 
         safeCall(() => coordinator?.stop?.(), undefined, onError, { action: 'coordinator.stop', reason });

@@ -40,6 +40,7 @@ function createDeleteOutcome(fields = {}) {
         failedViewRowIndexes: [],
         unattemptedViewRowIndexes: [],
         notDeletedViewRowIndexes: [],
+        pendingStatePatch: null,
         ...fields,
     };
 }
@@ -70,7 +71,7 @@ export function createRowDeleteController(options) {
 
     const isViewerActive = () => isRuntimeActive(viewerRuntime);
 
-    const deleteRowsFromList = async (rowIndexes = []) => {
+    const deleteRowsFromList = async (rowIndexes = [], { deferSelectionSync = false } = {}) => {
         const failPreflight = (message, requested = []) => {
             showInlineToast(container, message, true);
             return requested.length ? createDeletePreflightFailureOutcome(message, requested) : createDeleteOutcome({ message });
@@ -163,11 +164,24 @@ export function createRowDeleteController(options) {
             });
         }
 
-        if (rows.length === 0) state.batchUpdate({ rowIndex: -1, selectedDeleteRowIndexes: [] });
-        else if (notDeletedViewRowIndexes.length > 0) state.setSelectedDeleteRowIndexes(notDeletedViewRowIndexes);
-        else state.clearDeleteSelection();
+        const nextSelectionState = rows.length === 0
+            ? { rowIndex: -1, selectedDeleteRowIndexes: [] }
+            : { selectedDeleteRowIndexes: notDeletedViewRowIndexes.length > 0 ? notDeletedViewRowIndexes : [] };
 
-        return createDeleteOutcome({ ok: !!result.ok, deleted: hasDeletion, message, viewSynced: true, ...indexSummary });
+        if (!deferSelectionSync) {
+            if (rows.length === 0) state.batchUpdate(nextSelectionState);
+            else if (notDeletedViewRowIndexes.length > 0) state.setSelectedDeleteRowIndexes(notDeletedViewRowIndexes);
+            else state.clearDeleteSelection();
+        }
+
+        return createDeleteOutcome({
+            ok: !!result.ok,
+            deleted: hasDeletion,
+            message,
+            viewSynced: true,
+            pendingStatePatch: nextSelectionState,
+            ...indexSummary,
+        });
     };
 
     return { deleteRowsFromList };

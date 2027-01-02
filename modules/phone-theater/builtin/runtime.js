@@ -4,7 +4,9 @@ import { registerRoutePageCleanup } from '../../phone-core/route-page-lifecycle.
 import { subscribeTableUpdate } from '../../phone-core/callbacks.js';
 import { subscribePhoneActivity, getPhoneCoreState } from '../../phone-core/state.js';
 import { requestTableNavigationSwitch, buildTableNavigationControlState } from '../../table-navigation/controls.js';
-import { getPhoneSettings, subscribePhoneSettingsUpdates } from '../../settings.js';
+import { getPhoneSettings, normalizeImageGenerationSettings, subscribePhoneSettingsUpdates } from '../../settings.js';
+import { createDefaultTableImageService } from '../../image-generation/table-image-host.js';
+import { sharedPhoneImageGenerationRuntime } from '../../image-generation/runtime.js';
 import { resolveStableChatId } from '../../integration/chat-identity.js';
 import { getFreshSillyTavernContext } from '../../integration/context-bridge.js';
 import { showToast } from '../../settings-app/ui/toast.js';
@@ -12,8 +14,27 @@ import { showImageViewerDialog } from '../../settings-app/services/image-viewer-
 import { navigateToEditableTable } from '../interactions.js';
 import { buildBuiltinTheaterSnapshot } from './model.js';
 import { createBuiltinTheaterAssets } from './host-assets.js';
-import { createBuiltinTheaterImageService } from './images.js';
 import { createBuiltinImageController } from './image-controller.js';
+
+/** Built-in pages reuse ownership, translation, storage and timeout semantics, not workshop bindings. */
+function createBuiltinTheaterImageService(options = {}) {
+    const getSettings = options.getPhoneSettings || getPhoneSettings;
+    const imageRuntime = options.imageGenerationRuntime || sharedPhoneImageGenerationRuntime;
+    return createDefaultTableImageService({
+        ...options,
+        imageGenerationRuntime: imageRuntime,
+        isTableEnabled: async () => {
+            const config = normalizeImageGenerationSettings(getSettings()?.imageGeneration);
+            return config.enabled && config.theaterEnabled[options.sceneId] === true;
+        },
+        composePrompt: async ({ promptValues, canvas }) => {
+            const description = Object.entries(promptValues).map(([field, value]) => String(value ?? '').trim() ? field + '：' + String(value).trim() : '').filter(Boolean).join('\n');
+            const result = await imageRuntime.composeCharacterImagePrompt({ explicitNames: [], description, scanDescription: true });
+            const prompt = typeof result === 'string' ? result : result?.prompt;
+            return [prompt, canvas.promptSuffix].filter(Boolean).join('\n');
+        },
+    });
+}
 
 const services = new Map();
 /** Native scene mounting only. The route's existing content-preset precedence stays untouched. */

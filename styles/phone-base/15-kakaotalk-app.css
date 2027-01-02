@@ -156,12 +156,7 @@
 
 /* ---------- Root Header, Search & Folder Pills ---------- */
 .yuzi-kt-header {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     padding: calc(var(--yuzi-chat-safe-top) + 4px) 16px 10px;
-    background: var(--yuzi-chat-bg);
 }
 
 .yuzi-kt-big-title {
@@ -175,12 +170,6 @@
 
 .yuzi-kt-search-wrap {
     padding: 0 16px 8px;
-}
-
-.yuzi-kt-search-box svg {
-    flex: 0 0 15px;
-    inline-size: 15px;
-    block-size: 15px;
 }
 
 .yuzi-kt-pill-bar {
@@ -210,13 +199,6 @@
 }
 
 /* ---------- Squircle Avatars, Chat Rows, Friends & KakaoPay ---------- */
-.yuzi-kt-avatar.is-self {
-    flex-basis: 58px;
-    inline-size: 58px;
-    block-size: 58px;
-    font-size: 22px;
-}
-
 .yuzi-kt-avatar.is-friend {
     flex-basis: 44px;
     inline-size: 44px;
@@ -224,18 +206,7 @@
     font-size: 16px;
 }
 
-.yuzi-kt-avatar.is-msg {
-    flex-basis: 36px;
-    inline-size: 36px;
-    block-size: 36px;
-    font-size: 14px;
-}
-
 .yuzi-kt-avatar.is-profile {
-    flex-basis: 92px;
-    inline-size: 92px;
-    block-size: 92px;
-    font-size: 34px;
     border-radius: 38%;
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.24);
 }
@@ -523,11 +494,6 @@
 }
 
 .yuzi-kt-meta-col {
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: 1px;
     padding-block-end: 1px;
 }
 
@@ -579,10 +545,7 @@
     flex: 0 0 28px;
     inline-size: 28px;
     block-size: 28px;
-    border-radius: 50%;
     background: rgba(25, 25, 25, 0.1);
-    display: grid;
-    place-items: center;
 }
 
 .yuzi-kt-voice-play svg {
@@ -649,16 +612,10 @@
 }
 
 .yuzi-kt-react-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
     padding: 2px 8px;
-    border-radius: 999px;
     background: var(--yuzi-kt-glass-bg);
     border: 0.6px solid var(--yuzi-kt-glass-border);
-    font-size: 12px;
     font-weight: 700;
-    color: var(--yuzi-chat-text);
 }
 
 .yuzi-kt-reply-bar {
@@ -779,22 +736,12 @@
 }
 
 .yuzi-kt-profile-top {
-    position: relative;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     padding: calc(var(--yuzi-chat-safe-top) + 6px) 16px 8px;
 }
 
 .yuzi-kt-profile-bottom {
-    position: relative;
     z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
     padding: 0 20px 28px;
-    text-align: center;
 }
 
 .yuzi-kt-profile-music {
@@ -854,11 +801,6 @@
 
 .yuzi-kt-sheet-btn {
     color: var(--yuzi-chat-text);
-}
-
-.yuzi-kt-dialog-input {
-    block-size: 38px;
-    padding: 0 11px;
 }
 
 .yuzi-kt-dialog-input:is(:focus, :focus-visible) {

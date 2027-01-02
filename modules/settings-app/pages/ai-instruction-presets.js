@@ -6,10 +6,10 @@ import { downloadTextFile } from '../services/media-upload/download.js';
 import { showAlertDialog, showConfirmDialog } from '../ui/confirm-dialog.js';
 import { createPresetEditorPage } from './preset-editor.js';
 import {
-    iosActionRow, iosEmptyRow, iosGroup, iosInputRow, iosMiniBtn,
-    iosOptionsHtml, iosSegRow, iosSelectRow, iosTextareaRow,
+    iosActionRow, iosEmptyRow, iosFallbackOptionsHtml, iosFooter, iosGroup, iosInputRow,
+    iosReorderButtons, iosSegRow, iosSelectRow, iosTextareaRow,
 } from '../ui/ios-builders.js';
-import { asArray, asText, bindHiddenFilePicker, filenamePart, getErrorMessage } from '../ui/page-helpers.js';
+import { asText, bindHiddenFilePicker, filenamePart, getErrorMessage } from '../ui/page-helpers.js';
 import {
     AI_INSTRUCTION_PROMPT_ROLES, createAiInstructionDraft, createNewAiInstructionDraft,
     findMisreadControlMessages, removeMisreadControlMessages,
@@ -27,9 +27,11 @@ const presetLabelOf = p => `${p?.name || t('未命名预设')}${p?.isBuiltIn ===
 
 function buildPresetOptions(presets, selectedPresetId) {
     const selectedId = asText(selectedPresetId);
-    const opts = selectedId ? [] : [{ value: '', label: t('新建 AI 指令预设（未保存）'), selected: true }];
-    asArray(presets).forEach(p => opts.push({ value: asText(p?.presetId), label: presetLabelOf(p), selected: asText(p?.presetId) === selectedId }));
-    return iosOptionsHtml(opts);
+    return iosFallbackOptionsHtml(presets, {
+        placeholder: selectedId ? '' : t('新建 AI 指令预设（未保存）'),
+        hasSelection: Boolean(selectedId),
+        mapItem: p => ({ value: asText(p?.presetId), label: presetLabelOf(p), selected: asText(p?.presetId) === selectedId }),
+    });
 }
 
 function buildMessageBlocks(messages, disabled) {
@@ -38,11 +40,7 @@ function buildMessageBlocks(messages, disabled) {
     return messages.map((m, i) => `<article class="phone-ios-group phone-ai-preset-segment-card" data-message-index="${i}">
         <div class="phone-ai-preset-segment-toolbar">
             <span class="phone-ai-preset-segment-index">#${i + 1}</span>
-            <div class="phone-ai-preset-segment-toolbar-actions">
-                ${iosMiniBtn({ label: t`上移`, className: 'phone-ai-message-up-btn', disabled: i === 0 || disabled, attrs: `data-message-index="${i}"` })}
-                ${iosMiniBtn({ label: t`下移`, className: 'phone-ai-message-down-btn', disabled: i === messages.length - 1 || disabled, attrs: `data-message-index="${i}"` })}
-                ${iosMiniBtn({ label: t`删除`, danger: true, className: 'phone-ai-message-delete-btn', disabled, attrs: `data-message-index="${i}"` })}
-            </div>
+            <div class="phone-ai-preset-segment-toolbar-actions">${iosReorderButtons({ index: i, total: messages.length, disabled, upClass: 'phone-ai-message-up-btn', downClass: 'phone-ai-message-down-btn', deleteClass: 'phone-ai-message-delete-btn', attrs: `data-message-index="${i}"` })}</div>
         </div>
         ${iosInputRow({ label: t`消息块名称`, value: m.name, maxlength: 120, disabled, inputClass: 'phone-ai-message-name' })}
         ${iosSegRow({ selectId: `phone-ai-message-role-${i}`, label: t`角色`, value: m.role, options: roleOptions, disabled, selectClass: 'phone-ai-message-role' })}
@@ -98,7 +96,7 @@ function buildAiInstructionPresetsPageHtml(pageState) {
             <div id="phone-ai-instruction-message-stack" class="phone-ai-preset-segment-stack">${buildMessageBlocks(draft.messages, disabled)}</div>
             ${iosGroup({ body: iosActionRow({ id: 'phone-ai-instruction-add-message-btn', label: `＋ ${t('添加消息块')}`, disabled }) })}
         </div>
-        <p class="phone-ios-group-footer">${t('消息块按顺序拼成请求，可用上移 / 下移调整顺序。')}</p>`,
+        ${iosFooter(t('消息块按顺序拼成请求，可用上移 / 下移调整顺序。'))}`,
         iosGroup({
             header: t('占位符说明'), extraClass: 'phone-ai-preset-placeholder-grid',
             footer: t('把占位符写入任意消息块内容，发起请求时会替换为对应资料。'),

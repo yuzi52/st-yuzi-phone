@@ -65,10 +65,7 @@ export async function renderShujukuTemplate(text, runtime = {}) {
     const numericRendered = renderNumericTemplate(source, runtime, numericStores, tables);
     const dbRendered = await renderDbQueryTags(numericRendered, runtime, variables);
     const rendered = await renderSqlTags(dbRendered, runtime.querySql, variables);
-    const variablesRendered = rendered.replace(/\$v:([^\s<>{}\[\],，。；;]+)/gu, (match, name) => (
-        variables.has(name) ? variables.get(name) : match
-    ));
-    return renderConditionalTemplate(variablesRendered, {
+    const conditionalRendered = await renderConditionalTemplate(rendered, {
         seedContent: runtime.seedContent,
         plotContent: runtime.plotContent,
         maxNestingDepth: runtime.maxNestingDepth,
@@ -77,4 +74,7 @@ export async function renderShujukuTemplate(text, runtime = {}) {
         numericStores,
         runtime,
     });
+    return conditionalRendered.replace(/\$v:([A-Za-z_][A-Za-z0-9_]*)/gu, (match, name) => (
+        variables.has(name) ? variables.get(name) : match
+    ));
 }

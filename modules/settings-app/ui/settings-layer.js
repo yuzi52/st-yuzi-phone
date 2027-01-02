@@ -120,7 +120,7 @@ function buildOptionHtml(option, index) {
     </button>`;
 }
 
-export function showSettingsOptionSheet({ title = '', subtitle = '', groups = [], footer = '', className = '', onSelect, onClose = null, runtime = null } = {}) {
+export function showSettingsOptionSheet({ title = '', subtitle = '', groups = [], footer = '', className = '', doneText, onDone = null, onSelect, onClose = null, runtime = null } = {}) {
     const flatOptions = [];
     const bodyHtml = groups
         .filter(group => Array.isArray(group?.options) && group.options.length > 0)
@@ -133,7 +133,7 @@ export function showSettingsOptionSheet({ title = '', subtitle = '', groups = []
                 <div class="phone-ios-group" role="listbox" aria-label="${escapeHtmlAttr(group.header || title)}">${optionsHtml}</div>`;
         }).join('');
 
-    const sheet = showSettingsSheet({ title, subtitle, bodyHtml, footer, className, onClose, runtime });
+    const sheet = showSettingsSheet({ title, subtitle, bodyHtml, footer, className, doneText, onDone, onClose, runtime });
     if (!sheet) return null;
     sheet.overlay.querySelectorAll('[data-option-index]').forEach((button) => {
         sheet.bind(button, 'click', () => {

@@ -46,17 +46,6 @@ export function stripAnnotationStructure(raw) {
     return result;
 }
 
-export function toAnnotatedValue(rawValue, comment = '') {
-    if (isAnnotatedValueWrapper(rawValue)) {
-        return rawValue;
-    }
-
-    return {
-        value: deepClone(rawValue),
-        _comment: normalizeString(comment, 240),
-    };
-}
-
 export function clampNumber(value, min, max, fallback) {
     const n = Number(unwrapAnnotatedValue(value));
     if (!Number.isFinite(n)) return fallback;

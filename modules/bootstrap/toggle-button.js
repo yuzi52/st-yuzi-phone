@@ -87,20 +87,20 @@ function getPhoneToggleMetrics(btn, settings = getPhoneSettings()) {
     };
 }
 
+function parseOptionalCoordinate(raw) {
+    if (raw === null || raw === undefined || typeof raw === 'boolean') return NaN;
+    if (typeof raw === 'string' && raw.trim() === '') return NaN;
+    return Number(raw);
+}
+
 export function applyPhoneTogglePosition(btn, options = {}) {
     if (!(btn instanceof HTMLElement)) return null;
 
     const settings = options.settings || getPhoneSettings();
     const { width, height } = getPhoneToggleMetrics(btn, settings);
     const defaultPos = getDefaultPhoneTogglePosition(width, height);
-    const rawSavedX = settings.phoneToggleX;
-    const rawSavedY = settings.phoneToggleY;
-    const savedX = rawSavedX === null || rawSavedX === undefined || rawSavedX === ''
-        ? NaN
-        : Number(rawSavedX);
-    const savedY = rawSavedY === null || rawSavedY === undefined || rawSavedY === ''
-        ? NaN
-        : Number(rawSavedY);
+    const savedX = parseOptionalCoordinate(settings.phoneToggleX);
+    const savedY = parseOptionalCoordinate(settings.phoneToggleY);
     const targetX = options.useDefault
         ? defaultPos.x
         : (Number.isFinite(savedX) ? savedX : defaultPos.x);
@@ -180,8 +180,8 @@ export function createPhoneContainer() {
     const defaultX = Math.max(10, window.innerWidth - width - 40);
     const defaultY = Math.max(60, Math.floor((window.innerHeight - height) / 2));
 
-    const savedX = Number(settings.phoneContainerX);
-    const savedY = Number(settings.phoneContainerY);
+    const savedX = parseOptionalCoordinate(settings.phoneContainerX);
+    const savedY = parseOptionalCoordinate(settings.phoneContainerY);
 
     const initialX = Number.isFinite(savedX) ? savedX : defaultX;
     const initialY = Number.isFinite(savedY) ? savedY : defaultY;

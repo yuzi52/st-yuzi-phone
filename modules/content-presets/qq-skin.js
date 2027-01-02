@@ -45,13 +45,98 @@ function watchCachedSkins() {
 
 const POPUP_FORBIDDEN_PROP = /(?:^|;)\s*(?:position|inset(?:-[\w-]+)?|top|right|bottom|left|z-index|pointer-events|animation[\w-]*|transform)\s*:/i;
 
+function splitSelectorList(selectorText) {
+    const parts = [];
+    let current = '';
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let quote = '';
+    for (let i = 0; i < selectorText.length; i += 1) {
+        const ch = selectorText[i];
+        if (quote) {
+            current += ch;
+            if (ch === '\\' && i + 1 < selectorText.length) current += selectorText[++i];
+            else if (ch === quote) quote = '';
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            current += ch;
+            continue;
+        }
+        if (ch === '\\' && i + 1 < selectorText.length) {
+            current += ch + selectorText[++i];
+            continue;
+        }
+        if (ch === '(') parenDepth += 1;
+        else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
+        else if (ch === '[') bracketDepth += 1;
+        else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+        else if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+            const trimmed = current.trim();
+            if (trimmed) parts.push(trimmed);
+            current = '';
+            continue;
+        }
+        current += ch;
+    }
+    const trimmed = current.trim();
+    if (trimmed) parts.push(trimmed);
+    return parts;
+}
+
+function hasLeadingSiblingCombinator(part) {
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let quote = '';
+    let sawWhitespace = false;
+    for (let i = 0; i < part.length; i += 1) {
+        const ch = part[i];
+        if (quote) {
+            if (ch === '\\') i += 1;
+            else if (ch === quote) quote = '';
+            continue;
+        }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch === '\\') { i += 1; continue; }
+        if (ch === '(') { parenDepth += 1; continue; }
+        if (ch === ')') { parenDepth = Math.max(0, parenDepth - 1); continue; }
+        if (ch === '[') { bracketDepth += 1; continue; }
+        if (ch === ']') { bracketDepth = Math.max(0, bracketDepth - 1); continue; }
+        if (parenDepth > 0 || bracketDepth > 0) continue;
+        if (ch === '+' || ch === '~') return true;
+        if (ch === '>') return false;
+        if (/\s/.test(ch)) { sawWhitespace = true; continue; }
+        if (sawWhitespace) return false;
+    }
+    return false;
+}
+
+function scopeSelectorPart(rawPart, selector) {
+    const part = rawPart.replace(/:scope\b/g, selector).trim();
+    if (!part) return [];
+    if (part.startsWith(selector)) return [part];
+    if (/^[>+~]/.test(part) || hasLeadingSiblingCombinator(part)) return [`${selector} ${part}`];
+    if (part.startsWith('*')) {
+        const rest = part.slice(1);
+        if (!rest || /^[\s>+~.#[:]/.test(rest)) return [`${selector}${rest}`, `${selector} ${part}`];
+        return [`${selector} ${part}`];
+    }
+    if (/^[.#[:]/.test(part)) return [`${selector}${part}`, `${selector} ${part}`];
+    return [`${selector} ${part}`];
+}
+
+function scopeSelectorList(selectorText, selector) {
+    return splitSelectorList(selectorText).flatMap(part => scopeSelectorPart(part, selector)).join(', ');
+}
+
 function scopedRules(rules, selector, kind) {
     return Array.from(rules, (rule) => {
         if (rule.selectorText) {
             if (rule.cssRules?.length) throw new Error('QQ 美化请使用平铺 CSS 选择器，不使用嵌套规则');
-            const target = rule.selectorText.replace(/:scope\b/g, selector);
+            const scoped = scopeSelectorList(rule.selectorText, selector);
             if (kind === 'popup' && POPUP_FORBIDDEN_PROP.test(rule.style.cssText)) throw new Error('QQ 浮窗美化不能接管位置、交互或播放动画');
-            return `${selector}:is(${target}), ${selector} :is(${target}) {${rule.style.cssText}}`;
+            return `${scoped} {${rule.style.cssText}}`;
         }
         if (rule.cssRules && /^@(media|supports)\b/.test(rule.cssText)) {
             return `${rule.cssText.slice(0, rule.cssText.indexOf('{') + 1)}${scopedRules(rule.cssRules, selector, kind)}}`;

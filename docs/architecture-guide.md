@@ -25,7 +25,7 @@
 - 扩展版由 [`manifest.json`](../manifest.json) 加载 `dist/yuzi-phone.bundle.js` 和 `dist/yuzi-phone.bundle.css`。酒馆助手脚本版按 GitHub 标签从 jsDelivr 加载同一对文件。两种形态互斥。构建和发布见 [`BUILD.md`](../BUILD.md)。
 - [`index.js`](../index.js) 负责单例、初始化与卸载。检测到已有实例或旧挂载痕迹时提示并中止，仅令牌所有者能释放单例。
 - [`bootstrap/`](../modules/bootstrap/app-bootstrap.js) 挂载入口、登记宿主事件和 Slash 命令。[路由模块](../modules/phone-core/routing.js)管理手机页面栈，[路由渲染](../modules/phone-core/route-renderer.js)校验异步提交时的页面令牌。失败只回滚仍匹配目标和令牌的导航，恢复已弹出的历史项。
-- [后台调度](../modules/phone-core/background-services.js)归扩展启用态。隐藏手机保留后台服务。停用或卸载释放资源，切聊屏障仅恢复最新聊天代次。
+- [后台调度](../modules/phone-core/background-services.js)归扩展启用态。隐藏手机保留后台服务。停用或卸载释放资源，切聊屏障仅恢复最新聊天代次。禁用态冷启动时暂缓初始化 QQ 运行时、模板修复与预设索引，待启用时再拉起；QQ 默认图库并发预装，不阻塞启动主路径。
 - [表格生图宿主](../modules/image-generation/table-image-host.js)统一处理图片归属。普通表格切页允许任务继续。切聊或停用使旧请求失效，取消后只清理该请求独占的新图片。
 - [底部可视化面板](../modules/bottom-visualization/runtime.js)是酒馆旁路，由后台调度管理。它与手机共用表格排序、审核状态和主题字体。底部美化绑定独立于手机表格。宿主接管聊天布局时使用固定面板。[全屏浮层](../modules/fullscreen-overlay/layer-runtime.js)同属旁路，自动播放物理表只消费审核结果通道。
 - [正文气泡](../modules/body-dialogue/runtime.js)保留原始聊天数据，按角色卡和聊天管理渲染资源、音频与受管主世界书提示词。
@@ -68,16 +68,16 @@
 - 小剧场 scene 只收集删除计划，不拼 SQL。[删除模块](../modules/phone-theater/delete-service.js)按表依次确认结果。当前不做跨表单条 SQL，不承诺跨表事务原子性。
 - [更新回调分发](../modules/phone-core/callbacks.js)对每种通知共用一个底层回调。真实退订句柄是派生服务启动条件，部分启动失败须回滚。[派生调度](../modules/phone-core/derived-fields/derived-field-service.js)同一轮复用表快照和候选索引，写前校验代次、填表轮次和待更新数。同一来源最多两次真实写入。重试与切聊时序以架构图为准。
 - 派生表按别名定位，先预检字段。禁止通过 `sqlite_master` 或 `pragma_table_info` 探测。批量更新经 CTE 返回 `row_id AS target_row_id`，避免绑定会被宿主改写的物理表名。
-- [本楼审核](../modules/table-update-review/service.js)同楼重复通知沿用当前基准，单表更新复用其余快照。只有权威快照完整时才通过 [`result-channel.js`](../modules/table-update-review/result-channel.js)交付自动浮层。底部面板合并同帧表格与审核通知。
+- [本楼审核](../modules/table-update-review/service.js)同楼重复通知沿用当前基准，单表更新复用其余快照。只有权威快照完整时才通过 [`result-channel.js`](../modules/table-update-review/result-channel.js)交付自动浮层。底部面板轻量订阅审核变更（仅审核页按需读取）并合并同帧刷新。
 
 ## QQ 与设置中心
 
-- QQ 主壳在 [`app.js`](../modules/qq-v2/ui/app.js)。微信、LINE、WhatsApp、KakaoTalk 的视觉与专属页连接到 [跨端引擎](../modules/qq-v2/ui/platform-app-engine.js)和[共用聊天室](../modules/qq-v2/ui/platform-chat-room.js)。领域操作统一经 [`facade.js`](../modules/qq-v2/application/facade.js)，媒体租约由 [`render-leases.js`](../modules/qq-v2/application/render-leases.js)管理。按平台隔离会话、联系人与未读。
+- QQ 主壳在 [`app.js`](../modules/qq-v2/ui/app.js)。微信、LINE、WhatsApp、KakaoTalk 的视觉与专属页共用[跨端引擎](../modules/qq-v2/ui/platform-app-engine.js)、[共用聊天室](../modules/qq-v2/ui/platform-chat-room.js)（含已加载消息的本地聊内搜索）及[壳层](../modules/qq-v2/ui/platform-shell-kit.js)/[弹窗](../modules/qq-v2/ui/platform-dialogs-kit.js)原语；微信与 QQ 共用[目录模型](../modules/qq-v2/ui/conversation-model.js)的拼音分组。领域操作统一经 [`facade.js`](../modules/qq-v2/application/facade.js)，媒体租约由 [`render-leases.js`](../modules/qq-v2/application/render-leases.js)管理。按平台隔离会话、联系人与未读。
 - [作用域协调器](../modules/qq-v2/runtime/scope-coordinator.js)切聊时撤销旧会话并串行处理宿主操作。旧代次禁止写入。可见 QQ 路由切聊后重挂。隐藏手机只释放或暂停界面资源，后台请求继续。
 - [世界书投影](../modules/qq-v2/worldbook/projection-service.js)按完整 `conversationId` 唯一定位新版条目。旧 `QQ｜…` 条目保留。缺少合法时分时不伪造 `[00:00]`。同 ID 多条时停止写入并保留待同步状态。删除宿主聊天须先唯一消歧并确认投影清理成功，才删除本地作用域。
-- [世界书读取](../modules/worldbook-reading/context-resolver.js)独立产生 `{{世界书内容}}`。蓝灯条目直接纳入，绿灯在一次请求中匹配和递归去重，随后按模板解释规则处理。不应用酒馆 token 预算、概率或冷却。
+- [世界书读取](../modules/worldbook-reading/context-resolver.js)独立产生 `{{世界书内容}}`。蓝灯条目直接纳入，绿灯按最近有效正文与会话尾部（QQ 每会话倒序取最近 3 条有效消息）在一次请求中匹配和递归去重，随后按模板解释规则处理。不应用酒馆 token 预算、概率或冷却。
 - 「数据库当前 API」由 QQ [请求模块](../modules/qq-v2/request/service.js)委托 `AutoCardUpdaterAPI.callAI(messages)`。虚拟预设不持久化或回退其他 API。陪聊使用独立指令预设，禁止世界书写入。
-- [设置入口](../modules/settings-app/render.js)按子页装配依赖。[页面运行时](../modules/settings-app/page-runtime.js)管理事件、弹层和订阅，离页释放资源。TTS 与通讯配置通过 QQ 门面读写，正文与工坊配置归各自模块。
+- [设置入口](../modules/settings-app/render.js)按子页装配依赖。[页面运行时](../modules/settings-app/page-runtime.js)管理事件、弹层和订阅，离页释放资源；公共设置行、页面辅助与弹层收敛在 [`ios-builders.js`](../modules/settings-app/ui/ios-builders.js)、[`page-helpers.js`](../modules/settings-app/ui/page-helpers.js) 与 [`settings-layer.js`](../modules/settings-app/ui/settings-layer.js)。TTS 与通讯配置通过 QQ 门面读写，正文与工坊配置归各自模块。
 - [设置持久化](../modules/settings/persistence.js)合并宿主保存请求。`flushPhoneSettingsSave()` 触发保存，涉及外观资产和引用的操作用 `waitForPhoneSettingsSave()` 等待资产事务和设置提交。读取世界书栏按聊天保存非默认来源，仅自定义模式保存书名列表。条目取消项仍为 `{ 书名: { UID: false } }`，排除词全局共用。
 
 ## 本地存储

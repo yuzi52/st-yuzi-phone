@@ -1,6 +1,7 @@
 import { createRuntimeScope } from '../runtime-manager.js';
 import { Logger, handleError } from '../error-handler.js';
 import { getSillyTavernContext, clearSillyTavernContextCache } from './context-bridge.js';
+import { clearTavernHelperCache } from './tavern-helper-bridge.js';
 
 function createIntegrationRuntimeScope() {
     return createRuntimeScope('yuzi-integration');
@@ -189,10 +190,6 @@ export async function onEvent(eventType, listener, options = {}) {
     }
 }
 
-export async function onceEvent(eventType, listener) {
-    return onEvent(eventType, listener, { once: true });
-}
-
 export async function triggerEvent(eventType, data) {
     if (!isInitialized) {
         await initEventSystem();
@@ -215,49 +212,8 @@ export async function triggerEvent(eventType, data) {
     }
 }
 
-export function waitForEvent(eventType, timeout = 30000) {
-    return new Promise((resolve, reject) => {
-        let isSettled = false;
-        let cleanup = () => {};
-
-        const finish = (callback) => {
-            if (isSettled) return;
-            isSettled = true;
-            window.clearTimeout(timeoutId);
-            try {
-                cleanup();
-            } catch (error) {
-                Logger.debug(`[玉子手机] waitForEvent 清理监听失败: ${eventType}`, error);
-            }
-            callback();
-        };
-
-        const timeoutId = window.setTimeout(() => {
-            finish(() => reject(new Error(`等待事件超时: ${eventType}`)));
-        }, timeout);
-
-        onEvent(eventType, (...data) => {
-            const payload = data.length <= 1 ? data[0] : data;
-            finish(() => resolve(payload));
-        }, { once: true })
-            .then((unsubscribe) => {
-                cleanup = typeof unsubscribe === 'function' ? unsubscribe : cleanup;
-                if (isSettled) {
-                    cleanup();
-                }
-            })
-            .catch((error) => {
-                finish(() => reject(error));
-            });
-    });
-}
-
 export async function onWorldInfoUpdated(callback, options = {}) {
     return onEvent(EventTypes.WORLDINFO_UPDATED, callback, options);
-}
-
-export async function onWorldInfoActivated(callback, options = {}) {
-    return onEvent(EventTypes.WORLD_INFO_ACTIVATED, callback, options);
 }
 
 export async function onChatChanged(callback, options = {}) {
@@ -316,20 +272,8 @@ export async function onGenerationEnded(callback, options = {}) {
     return onEvent(EventTypes.GENERATION_ENDED, callback, options);
 }
 
-export async function onGenerationStopped(callback, options = {}) {
-    return onEvent(EventTypes.GENERATION_STOPPED, callback, options);
-}
-
 export async function onGenerationAfterCommands(callback, options = {}) {
     return onEvent(EventTypes.GENERATION_AFTER_COMMANDS, callback, options);
-}
-
-export async function onChatCreated(callback, options = {}) {
-    return onEvent(EventTypes.CHAT_CREATED, callback, options);
-}
-
-export async function onSettingsLoaded(callback, options = {}) {
-    return onEvent(EventTypes.SETTINGS_LOADED, callback, options);
 }
 
 export function clearEventBridgeState() {
@@ -338,6 +282,11 @@ export function clearEventBridgeState() {
     eventTypes = null;
     isInitialized = false;
     clearSillyTavernContextCache();
+}
+
+export function cleanupIntegration() {
+    clearEventBridgeState();
+    clearTavernHelperCache();
 }
 
 export const setManagedTimeout = (...args) => runtime.setTimeout(...args);

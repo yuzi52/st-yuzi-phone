@@ -90,10 +90,18 @@ export function createScrollingBarrageRenderer(options = {}) {
 
     const isLoopEligible = (batch) => {
         const raw = readRawSettings();
-        if (readSettings().eternalEnabled !== true) return false;
+        if (raw?.enabled === false || readSettings().eternalEnabled !== true) return false;
+        const sheetKey = batch?.sheetKey;
+        if (!sheetKey) return true;
+        const modelMap = raw?.sourceModelBySheetKey;
+        if (modelMap && typeof modelMap === 'object' && !Array.isArray(modelMap)) {
+            const configuredModel = typeof modelMap[sheetKey] === 'string' ? modelMap[sheetKey].trim() : '';
+            if (configuredModel && configuredModel !== SCROLLING_BARRAGE_MODEL_ID) return false;
+        }
         const enabledMap = raw?.sourceEnabledBySheetKey;
-        if (!batch?.sheetKey || !enabledMap || typeof enabledMap !== 'object' || Array.isArray(enabledMap)) return true;
-        return enabledMap[batch.sheetKey] === true;
+        if (!enabledMap || typeof enabledMap !== 'object' || Array.isArray(enabledMap)) return true;
+        if (typeof enabledMap[sheetKey] === 'boolean') return enabledMap[sheetKey];
+        return batch.defaultEnabled === true;
     };
 
     const getEnabledTrackSlots = (settings) => {

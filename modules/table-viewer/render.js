@@ -4,7 +4,7 @@ import { detectGenericTemplateForTable } from '../phone-beautify-templates/match
 import { buildTableNavigationContext } from '../table-navigation/catalog.js';
 import { renderTableViewerLoadError, resolveTableViewerContext } from './context.js';
 import { createViewerRuntime } from './runtime.js';
-import { renderGenericTableViewer } from './generic-viewer.js';
+import { createGenericTableViewerRuntime } from './generic-runtime.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/render', feature: 'table-viewer' });
 
@@ -42,7 +42,7 @@ export function renderTableViewer(container, sheetKey, options = {}) {
 
     viewerRuntime.startViewerSession();
     const { rawData, sheet, rawHeaders, headers, rows, tableName } = viewerContext;
-    renderGenericTableViewer(container, {
+    const genericRuntime = createGenericTableViewerRuntime(container, {
         sheetKey,
         sheet,
         rawData,
@@ -58,4 +58,13 @@ export function renderTableViewer(container, sheetKey, options = {}) {
         forceListMode: options?.forceGenericList === true,
         reviewNavigationAttemptId: options.reviewNavigationAttemptId,
     });
+    if (!genericRuntime) {
+        logger.warn({
+            action: 'generic-runtime.create.failed',
+            message: '通用表 runtime 创建失败',
+            context: { sheetKey: String(sheetKey || ''), tableName: String(tableName || '') },
+        });
+        return;
+    }
+    genericRuntime.start();
 }

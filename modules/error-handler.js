@@ -24,14 +24,6 @@ export function setNotificationCallback(callback) {
     notificationCallback = callback;
 }
 
-/**
- * 获取当前通知回调函数
- * @returns {function(string, string): void | null}
- */
-export function getNotificationCallback() {
-    return notificationCallback;
-}
-
 const LOG_NAMESPACE = '玉子手机';
 const LOG_LEVEL_LABELS = {
     debug: 'DEBUG',

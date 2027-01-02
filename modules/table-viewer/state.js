@@ -93,8 +93,20 @@ export class TableViewerState {
         return this._state;
     }
 
-    batchUpdate(updates) {
-        return this.set(updates);
+    batchUpdate(updates, refine) {
+        if (typeof refine !== 'function') return this.set(updates);
+        const snapshot = { ...this._state };
+        const merged = isRecordObject(updates) ? { ...updates } : {};
+        for (const [key, val] of Object.entries(merged)) {
+            if (this._allowedKeys.has(key)) this._state[key] = val;
+        }
+        try {
+            const extra = refine(this._state);
+            if (isRecordObject(extra)) Object.assign(merged, extra);
+        } finally {
+            this._state = snapshot;
+        }
+        return this.set(merged);
     }
 
     reset(initialState = this._initialState) {

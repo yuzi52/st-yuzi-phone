@@ -101,32 +101,52 @@ function resolveNumericValue(source, stores, tables) {
         if (typeof cell !== 'number' || !Number.isFinite(cell)) throw new Error('cell is not numeric');
         return cell;
     }
-    const reference = value.match(/^\$(calc|max|min):([A-Za-z_][A-Za-z0-9_]*)$/u);
+    const reference = value.match(/^\$(calc|max|min):([A-Za-z_][A-Za-z0-9_]*)$/iu);
     if (!reference) throw new Error('unsupported numeric value');
-    const store = stores[`${reference[1]}Variables`];
+    const store = stores[`${reference[1].toLowerCase()}Variables`];
     if (!store?.has(reference[2])) throw new Error('unknown numeric variable');
     return Number(store.get(reference[2]));
 }
 
-function parseExtremaTags(text, tagName, stores, tables) {
+function evaluateCalcTag(match, attributes, stores, tables) {
+    const id = readAttribute(attributes, 'id')?.trim();
+    const expression = readAttribute(attributes, 'expr');
+    if (!id || expression === null) return match;
+    try {
+        let prepared = replaceStoredReference(expression, 'calc', stores.calcVariables);
+        prepared = replaceStoredReference(prepared, 'max', stores.maxVariables);
+        prepared = replaceStoredReference(prepared, 'min', stores.minVariables);
+        prepared = prepared.replace(
+            /cell:([^+\-*%()\s/]+\/[^+\-*%()\s/]+\/[^+\-*%()\s/]+)/giu,
+            (_match, path) => {
+                const cell = readShujukuCell(tables, path);
+                if (typeof cell !== 'number' || !Number.isFinite(cell)) throw new Error('cell is not numeric');
+                return String(cell);
+            },
+        );
+        stores.calcVariables.set(id, evaluateArithmetic(prepared));
+        return '';
+    } catch {
+        return match;
+    }
+}
+
+function evaluateExtremaTag(match, tagName, attributes, stores, tables) {
     const store = stores[`${tagName}Variables`];
-    const pattern = new RegExp(`<${tagName}\\s+([^>]*?)\\s*\\/?>`, 'giu');
-    return text.replace(pattern, (match, attributes) => {
-        const id = readAttribute(attributes, 'id')?.trim();
-        const valuesSource = readAttribute(attributes, 'values');
-        if (!id || valuesSource === null) return match;
-        try {
-            const values = valuesSource.split(',')
-                .map((value) => value.trim())
-                .filter(Boolean)
-                .map((value) => resolveNumericValue(value, stores, tables));
-            if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return match;
-            store.set(id, tagName === 'max' ? Math.max(...values) : Math.min(...values));
-            return '';
-        } catch {
-            return match;
-        }
-    });
+    const id = readAttribute(attributes, 'id')?.trim();
+    const valuesSource = readAttribute(attributes, 'values');
+    if (!id || valuesSource === null) return match;
+    try {
+        const values = valuesSource.split(',')
+            .map((value) => value.trim())
+            .filter(Boolean)
+            .map((value) => resolveNumericValue(value, stores, tables));
+        if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return match;
+        store.set(id, tagName === 'max' ? Math.max(...values) : Math.min(...values));
+        return '';
+    } catch {
+        return match;
+    }
 }
 
 export function createNumericTemplateStores() {
@@ -164,30 +184,12 @@ export function renderNumericTemplate(
     });
     rendered = replaceStoredReference(rendered, 'random', stores.randomVariables);
 
-    rendered = rendered.replace(/<calc\s+([^>]*?)\s*\/?>/giu, (match, attributes) => {
-        const id = readAttribute(attributes, 'id')?.trim();
-        const expression = readAttribute(attributes, 'expr');
-        if (!id || expression === null) return match;
-        try {
-            let prepared = replaceStoredReference(expression, 'calc', stores.calcVariables);
-            prepared = replaceStoredReference(prepared, 'max', stores.maxVariables);
-            prepared = replaceStoredReference(prepared, 'min', stores.minVariables);
-            prepared = prepared.replace(
-                /cell:([^+\-*%()\s/]+\/[^+\-*%()\s/]+\/[^+\-*%()\s/]+)/giu,
-                (_match, path) => {
-                const cell = readShujukuCell(tables, path);
-                if (typeof cell !== 'number' || !Number.isFinite(cell)) throw new Error('cell is not numeric');
-                return String(cell);
-                },
-            );
-            stores.calcVariables.set(id, evaluateArithmetic(prepared));
-            return '';
-        } catch {
-            return match;
-        }
+    rendered = rendered.replace(/<(calc|max|min)\s+([^>]*?)\s*\/?>/giu, (match, rawTag, attributes) => {
+        const tagName = rawTag.toLowerCase();
+        return tagName === 'calc'
+            ? evaluateCalcTag(match, attributes, stores, tables)
+            : evaluateExtremaTag(match, tagName, attributes, stores, tables);
     });
-    rendered = parseExtremaTags(rendered, 'max', stores, tables);
-    rendered = parseExtremaTags(rendered, 'min', stores, tables);
     rendered = replaceStoredReference(rendered, 'calc', stores.calcVariables);
     rendered = replaceStoredReference(rendered, 'max', stores.maxVariables);
     rendered = replaceStoredReference(rendered, 'min', stores.minVariables);

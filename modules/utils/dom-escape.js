@@ -31,21 +31,3 @@ export function escapeHtmlAttr(value) {
 export function safeText(value) {
     return toSafeString(value);
 }
-
-/**
- * 安全去除首尾空格
- * @param {any} value - 要处理的值
- * @returns {string} 处理后的字符串
- */
-export function safeTrim(value) {
-    return String(value ?? '').trim();
-}
-
-/**
- * HTML 安全净化（兼容别名，内部使用 escapeHtml）
- * @param {string} input - 原始字符串
- * @returns {string}
- */
-export function sanitizeHTML(input) {
-    return escapeHtml(input);
-}

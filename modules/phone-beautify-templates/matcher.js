@@ -6,12 +6,59 @@ import {
     clampNumber,
     normalizeString,
 } from './core.js';
-import {
-    normalizeHeadersSet,
-    scoreTemplateMatcher,
-} from './matcher-helpers.js';
 import { getGenericTemplateSelection } from './repository.js';
 import { createBeautifyUserTemplateWriteDisabledResult } from './policy.js';
+
+function scoreTemplateMatcher(matcher, tableName, headerSet) {
+    const m = matcher || {};
+    const normalizedTableName = normalizeString(tableName, 80);
+
+    let score = 0;
+
+    if (m.tableNameExact?.some(name => normalizeString(name, 80) === normalizedTableName)) {
+        score += 60;
+    }
+
+    if (m.tableNameIncludes?.some(keyword => {
+        const text = normalizeString(keyword, 40);
+        return text && normalizedTableName.includes(text);
+    })) {
+        score += 22;
+    }
+
+    const requiredHeaders = Array.isArray(m.requiredHeaders) ? m.requiredHeaders : [];
+    if (requiredHeaders.length > 0) {
+        const matchedCount = requiredHeaders.reduce((acc, header) => {
+            return acc + (headerSet.has(normalizeString(header, 80)) ? 1 : 0);
+        }, 0);
+
+        score += Math.round((matchedCount / requiredHeaders.length) * 34);
+        if (matchedCount < requiredHeaders.length) {
+            score -= (requiredHeaders.length - matchedCount) * 18;
+        }
+    }
+
+    const optionalHeaders = Array.isArray(m.optionalHeaders) ? m.optionalHeaders : [];
+    optionalHeaders.forEach((header) => {
+        if (headerSet.has(normalizeString(header, 80))) {
+            score += 4;
+        }
+    });
+
+    return clampNumber(score, -999, 999, 0);
+}
+
+function normalizeHeadersSet(headers = []) {
+    const set = new Set();
+    if (!Array.isArray(headers)) return set;
+
+    headers.forEach((header) => {
+        const text = normalizeString(header, 80);
+        if (text) set.add(text);
+    });
+
+    return set;
+}
 
 // 候选模板和按 ID 读取的模板都是本次调用的副本，命中后可直接返回。
 export function detectGenericTemplateForTable({ sheetKey, tableName, headers = [] } = /** @type {any} */ ({}) ) {

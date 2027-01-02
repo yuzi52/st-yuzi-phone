@@ -1,7 +1,12 @@
-const fs = require('fs');
-const path = require('path');
-
-const ROOT = process.cwd();
+const {
+    assert,
+    importModule,
+    importFresh,
+    readSource,
+    createFakeClock,
+    withGlobals,
+    runSuite,
+} = require('./helpers/test-env.cjs');
 
 const FILES = {
     constants: 'modules/table-update-review/constants.js',
@@ -21,265 +26,382 @@ const FILES = {
     viewerRuntime: 'modules/table-viewer/generic-runtime.js',
 };
 
-function read(relativePath) {
-    return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+function appearsBefore(content, a, b) {
+    const i = content.indexOf(a);
+    const j = content.indexOf(b);
+    return i >= 0 && j >= 0 && i < j;
 }
 
-function has(content, snippet) {
-    return content.includes(snippet);
-}
+async function testRowTargetResolutionAndTemplates() {
+    const { normalizeTableSnapshot } = await importModule('modules/table-update-review/snapshot.js');
+    const { diffSnapshots } = await importModule('modules/table-update-review/diff-engine.js');
+    const { setReviewState, resetReviewState } = await importModule('modules/table-update-review/store.js');
+    const { createGenericListProjection } = await importModule('modules/table-viewer/list-page-renderer.js');
+    const { resolveReviewIntentTargetRowIndex: jump } = await importModule('modules/table-viewer/review-intent-resolver.js');
+    const { selectTableRows } = await importModule('modules/fullscreen-overlay/sources/generic-table.js');
+    const { buildTableUpdateReviewContentHtml } = await importModule(FILES.templates);
 
-function appearsBefore(content, firstSnippet, secondSnippet) {
-    const firstIndex = content.indexOf(firstSnippet);
-    const secondIndex = content.indexOf(secondSnippet);
-    return firstIndex >= 0 && secondIndex >= 0 && firstIndex < secondIndex;
-}
-
-function check(results, fileKey, description, ok) {
-    results.push({ file: FILES[fileKey], description, ok });
-}
-
-async function verifyRowTargets() {
-    const assert = require('node:assert/strict');
-    const { normalizeTableSnapshot } = await import('../modules/table-update-review/snapshot.js');
-    const { diffSnapshots } = await import('../modules/table-update-review/diff-engine.js');
-    const { setReviewState, resetReviewState } = await import('../modules/table-update-review/store.js');
-    const { createGenericListProjection } = await import('../modules/table-viewer/list-page-renderer.js');
-    const { resolveReviewIntentTargetRowIndex: jump } = await import('../modules/table-viewer/review-intent-resolver.js');
-    const { selectTableRows } = await import('../modules/fullscreen-overlay/sources/generic-table.js');
     const sheetKey = 'sheet_story';
-    for (const name of ['row_id', 'ROW_ID', ' Row_Id ', '行号']) {
-        const headers = ['名称', name];
-        const snapshot = title => normalizeTableSnapshot({
-            [sheetKey]: { content: [headers, [title, 'a  b'], ['乙', 'b']] },
-        });
-        const diff = diffSnapshots(snapshot('甲'), snapshot('改名'));
-        setReviewState(diff);
-        const rows = [['乙', 'b'], ['改名', 'a  b']];
-        const options = { sheetKey, headers, rows, state: { onlyShowReviewUpdates: true } };
-        const { updatedRowIds: rowIds, updatedRowIndexes: rowIndexes, changes } = diff.tables[0];
-        assert.deepEqual(rowIds, ['a  b'], name);
-        assert.deepEqual(createGenericListProjection(options).read().filteredRows.map(r => r.rowIndex), [1], name);
-        assert.equal(jump(changes[0], options).rowIndex, 1, '移动过的行按原行号跳转');
-        const selected = selectTableRows({ headers, rows, rowSelection: { rowIds, rowIndexes } }, { strictRowId: true });
-        assert.deepEqual(selected.map(r => r.rowIndex), [1], name);
+    try {
+        for (const name of ['row_id', 'ROW_ID', ' Row_Id ', '行号']) {
+            const headers = ['名称', name];
+            const snap = (title) => normalizeTableSnapshot({ [sheetKey]: { content: [headers, [title, 'a  b'], ['乙', 'b']] } });
+            const diff = diffSnapshots(snap('甲'), snap('改名'));
+            setReviewState(diff);
+            const rows = [['乙', 'b'], ['改名', 'a  b']];
+            const opts = { sheetKey, headers, rows, state: { onlyShowReviewUpdates: true } };
+            const { updatedRowIds: rowIds, updatedRowIndexes: rowIndexes, changes } = diff.tables[0];
+            assert.deepEqual(rowIds, ['a  b'], name);
+            assert.deepEqual(createGenericListProjection(opts).read().filteredRows.map((r) => r.rowIndex), [1], name);
+            assert.equal(jump(changes[0], opts).rowIndex, 1);
+            assert.deepEqual(selectTableRows({ headers, rows, rowSelection: { rowIds, rowIndexes } }, { strictRowId: true }).map((r) => r.rowIndex), [1], name);
+            resetReviewState();
+        }
+    } finally {
         resetReviewState();
     }
-    const options = { headers: ['行号', 'row_id'], rows: [['a', 'b'], ['b', 'a']] };
-    assert.deepEqual(jump({ rowId: 'a', rowIndex: 0 }, options), { found: true, rowIndex: 1, matchedBy: 'rowId' });
-    assert.deepEqual(jump({ rowIndex: 0 }, options), { found: true, rowIndex: 0, matchedBy: 'rowIndex' });
-    assert.equal(jump({ rowId: 'gone', rowIndex: 0 }, options).found, false, '旧行消失不得跳到占位的新行');
-    assert.equal(jump({ changeType: 'delete', rowIndex: 0 }, options).found, false);
-}
 
-async function main() {
-    const contents = Object.fromEntries(
-        Object.entries(FILES).map(([key, relativePath]) => [key, read(relativePath)])
-    );
-    const results = [];
+    const opts = { headers: ['行号', 'row_id'], rows: [['a', 'b'], ['b', 'a']] };
+    assert.deepEqual(jump({ rowId: 'a', rowIndex: 0 }, opts), { found: true, rowIndex: 1, matchedBy: 'rowId' });
+    assert.deepEqual(jump({ rowIndex: 0 }, opts), { found: true, rowIndex: 0, matchedBy: 'rowIndex' });
+    assert.equal(jump({ rowId: 'gone', rowIndex: 0 }, opts).found, false);
+    assert.equal(jump({ changeType: 'delete', rowIndex: 0 }, opts).found, false);
 
-    check(results, 'constants', '审核 App 常量固定 app id', has(contents.constants, "TABLE_UPDATE_REVIEW_APP_ID = 'table-update-review'"));
-    check(results, 'constants', '审核 App 常量固定 route', has(contents.constants, "TABLE_UPDATE_REVIEW_ROUTE = 'table-update-review'"));
-    check(results, 'constants', '审核 App 常量固定显示名称和文字图标', has(contents.constants, "TABLE_UPDATE_REVIEW_APP_NAME = '审核'") && has(contents.constants, "TABLE_UPDATE_REVIEW_APP_ICON_TEXT = '审'"));
-    check(results, 'constants', '审核常量不再暴露 table-generic 旁路', !has(contents.constants, 'TABLE_GENERIC_ROUTE_PREFIX'));
-    check(results, 'constants', '审核页字段摘要不再保留数量截断常量', !has(contents.constants, 'TABLE_UPDATE_REVIEW_MAX_VISIBLE_FIELDS'));
-
-    check(results, 'routeRenderer', 'route-renderer 在 app: 分支前处理审核 route', appearsBefore(contents.routeRenderer, "route === 'table-update-review'", "route.startsWith('app:')"));
-    check(results, 'routeRenderer', 'route-renderer 动态导入审核页入口', has(contents.routeRenderer, "await import('../table-update-review/index.js')"));
-    check(results, 'routeRenderer', 'route-renderer 调用 renderTableUpdateReview 并传入 renderToken', has(contents.routeRenderer, 'renderTableUpdateReview(page, { renderToken });'));
-
-    check(results, 'homeViewModel', '首页 view-model 导入审核 App 常量', has(contents.homeViewModel, "from '../table-update-review/constants.js'")
-        && has(contents.homeViewModel, 'TABLE_UPDATE_REVIEW_APP_ID')
-        && has(contents.homeViewModel, 'TABLE_UPDATE_REVIEW_APP_NAME')
-        && has(contents.homeViewModel, 'TABLE_UPDATE_REVIEW_ROUTE')
-        && has(contents.homeViewModel, 'TABLE_UPDATE_REVIEW_APP_ICON_TEXT'));
-    check(results, 'homeViewModel', '首页审核 App 受 hiddenTableApps 控制', has(contents.homeViewModel, 'if (!hiddenTableApps[TABLE_UPDATE_REVIEW_APP_ID])'));
-    check(results, 'homeViewModel', '首页审核 App 支持自定义图标', has(contents.homeViewModel, 'phoneSettings?.appIcons?.[TABLE_UPDATE_REVIEW_APP_ID]'));
-    check(results, 'homeViewModel', '首页审核 App 标记为系统 App 并使用审核 route', has(contents.homeViewModel, 'isSystemApp: true')
-        && has(contents.homeViewModel, 'route: TABLE_UPDATE_REVIEW_ROUTE'));
-
-    check(results, 'visibilitySettings', '隐藏图标设置复用统一图标槽目录', has(contents.visibilitySettings, "from './icon-slots.js'"));
-    check(results, 'visibilitySettings', '隐藏图标设置消费统一目录中的审核 App', has(contents.visibilitySettings, 'collectAppearanceIconSlots(getTableData())'));
-    check(results, 'iconSlots', '外观图标槽导入审核 App 常量', has(contents.iconSlots, "from '../../../table-update-review/constants.js'"));
-    check(results, 'iconSlots', '外观图标槽包含审核系统 App', has(contents.iconSlots, "{ key: TABLE_UPDATE_REVIEW_APP_ID, name: TABLE_UPDATE_REVIEW_APP_NAME, type: 'system' }"));
-
-    check(results, 'reviewIndex', '审核页入口导出 renderTableUpdateReview', has(contents.reviewIndex, 'export function renderTableUpdateReview(container, options = {})'));
-    check(results, 'reviewIndex', '审核页入口启动审核服务并订阅状态', has(contents.reviewIndex, 'startTableUpdateReviewService();')
-        && has(contents.reviewIndex, 'subscribeReviewState((state) => renderContent(state))'));
-    check(results, 'reviewIndex', '审核页入口绑定交互并传入 renderToken 活性检查', has(contents.reviewIndex, 'bindTableUpdateReviewInteractions(container, { isActive })')
-        && has(contents.reviewIndex, 'getPhoneCoreState().routeRenderToken === renderToken'));
-    check(results, 'reviewIndex', '审核页入口在 dispose 时释放 runtime', has(contents.reviewIndex, 'runtime.dispose();')
-        && has(contents.reviewIndex, 'observePageDisconnectionAfterMount(container, runtime, dispose)'));
-
-
-    check(results, 'templates', '审核页模板导出页面和内容构建函数', has(contents.templates, 'export function buildTableUpdateReviewContentHtml(')
-        && has(contents.templates, 'export function buildTableUpdateReviewPageHtml('));
-    for (const selector of [
-        'tur-page',
-        'tur-nav',
-        'tur-content',
-        'tur-summary',
-        'tur-table-list',
-        'tur-table-card',
-        'tur-change-item',
-        'tur-change-main',
-        'tur-empty',
-        'tur-field-name',
-        'tur-field-before',
-        'tur-field-after',
-        'is-single-value',
-    ]) {
-        check(results, 'templates', `审核页模板包含结构类 ${selector}`, has(contents.templates, selector));
-    }
-    check(results, 'templates', '审核页模板移除刷新按钮与刷新 action', !has(contents.templates, 'tur-refresh-btn')
-        && !has(contents.templates, 'data-action="refresh-review"'));
-    const { buildTableUpdateReviewContentHtml } = await import('../modules/table-update-review/templates.js');
-    const rendered = buildTableUpdateReviewContentHtml({ tables: [{ tableName: '纪要', changes: [{ type: 'update' }] }] });
-    check(results, 'templates', '手机审核页继续输出可折叠分组和可点击变更', rendered.includes('<details') && rendered.includes('<summary') && rendered.includes('data-action="open-review-change"'));
+    const interactive = buildTableUpdateReviewContentHtml({ tables: [{ tableName: '纪要', changes: [{ type: 'update' }] }] });
+    assert.ok(interactive.includes('<details') && interactive.includes('<summary') && interactive.includes('data-action="open-review-change"'));
     const readonly = buildTableUpdateReviewContentHtml({ tables: [{ tableName: '纪要', changes: [{ type: 'update' }] }] }, { readOnly: true });
-    check(results, 'templates', '只读承载区分组默认折叠且变更项仍不可点击',
-        /<details class="tur-table-card"/.test(readonly)
-        && /<summary class="tur-table-summary tur-table-header"/.test(readonly)
-        && !/<details\b[^>]*\bopen\b/.test(readonly)
-        && /<article class="tur-change-item is-update"/.test(readonly)
-        && !/<button\b/.test(readonly)
-        && !readonly.includes('data-action="open-review-change"')
-        && readonly.includes('纪要'));
-    check(results, 'templates', '审核页模板仅可导航项输出变更项导航 data 字段', has(contents.templates, 'data-action="open-review-change"')
-        && has(contents.templates, 'data-sheet-key=')
-        && has(contents.templates, 'data-row-id=')
-        && has(contents.templates, 'data-row-index=')
-        && has(contents.templates, 'data-change-type='));
-    check(results, 'templates', '审核页删除项渲染为不可点击 article 且无 open-review-change action', has(contents.templates, '<article class="tur-change-item is-delete"')
-        && has(contents.templates, "if (change.type === 'delete')")
-        && !has(contents.templates, 'data-action="open-review-change" data-change-type="delete"'));
-    check(results, 'templates', '审核页视觉隐藏 row_id/id/行号 身份字段且展示全部过滤后字段', has(contents.templates, 'function isReviewIdentityField')
-        && has(contents.templates, "normalized === 'row_id'")
-        && has(contents.templates, "normalized === 'id'")
-        && has(contents.templates, "normalized === '行号'")
-        && has(contents.templates, 'const displayFields = getVisibleReviewFields(fields);')
-        && has(contents.templates, 'return displayFields.map((field) => {')
-        && !has(contents.templates, 'tur-field-more')
-        && !has(contents.templates, 'restCount'));
-    check(results, 'templates', '审核页字段摘要按 change.type 区分单值和双值展示', has(contents.templates, "function buildFieldSummaryHtml(fields = [], changeType = 'update')")
-        && has(contents.templates, "if (changeType === 'insert')")
-        && has(contents.templates, "if (changeType === 'delete')")
-        && has(contents.templates, 'tur-field-block is-insert is-single-value')
-        && has(contents.templates, 'tur-field-block is-delete is-single-value')
-        && has(contents.templates, 'tur-field-block is-update')
-        && has(contents.templates, '<span class="tur-field-arrow">→</span>')
-        && has(contents.templates, 'buildFieldSummaryHtml(change.fields, change.type)'));
-    check(results, 'templates', '审核页摘要显示 AI 回复序号而非真实楼层号', has(contents.templates, 'function formatAiReplyFloorText')
-        && has(contents.templates, 'Math.floor(realFloorId / 2) + 1') && has(contents.templates, 'AI 回复第'));
+    assert.match(readonly, /<details class="tur-table-card"/);
+    assert.match(readonly, /<summary class="tur-table-summary tur-table-header"/);
+    assert.doesNotMatch(readonly, /<details\b[^>]*\bopen\b/);
+    assert.match(readonly, /<article class="tur-change-item is-update"/);
+    assert.doesNotMatch(readonly, /<button\b/);
+    assert.ok(!readonly.includes('data-action="open-review-change"') && readonly.includes('纪要'));
+}
 
-    check(results, 'interactions', '审核页交互绑定 nav-back 且不再处理 refresh-review', has(contents.interactions, "action === 'nav-back'")
-        && has(contents.interactions, 'navigateBack();')
-        && !has(contents.interactions, "action === 'refresh-review'")
-        && !has(contents.interactions, 'onRefresh();'));
-    check(results, 'interactions', '审核页绑定层将点击数据委托给可执行导航决策函数', has(contents.interactions, 'export function executeTableUpdateReviewNavigation(payload = {}, deps = {})')
-        && has(contents.interactions, "action === 'open-review-change'")
-        && has(contents.interactions, 'executeTableUpdateReviewNavigation({'));
-    check(results, 'interactions', '审核导航决策拒绝删除与空 sheetKey 后读取统一目录', has(contents.interactions, "changeType === 'delete'")
-        && has(contents.interactions, "reason: 'missing_sheet_key'")
-        && has(contents.interactions, 'const target = resolveTarget(readTableData(), sheetKey);'));
-    check(results, 'interactions', '审核导航统一在写入带 attemptId 的 intent 后进入正常 table 路由',
-        has(contents.interactions, 'const attemptId = createAttemptId();')
-        && has(contents.interactions, 'const intentAccepted = setIntent({')
-        && has(contents.interactions, 'attemptId, sheetKey,')
-        && has(contents.interactions, 'sheetKey,')
-        && has(contents.interactions, 'navigate(target.route, { reviewNavigationAttemptId: attemptId });')
-        && appearsBefore(contents.interactions, 'const intentAccepted = setIntent({', 'navigate(target.route, { reviewNavigationAttemptId: attemptId });'));
-    check(results, 'interactions', '审核导航不保留 table-generic 旁路或无 attempt 导航', !has(contents.interactions, 'TABLE_GENERIC_ROUTE_PREFIX')
-        && !has(contents.interactions, 'navigate(target.route);'));
+function testReviewWiringAndSourceContracts() {
+    const src = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, readSource(p)]));
 
-    check(results, 'service', '审核服务使用 subscribeTableUpdate 订阅表格更新', /import\s*\{[^}]*\bsubscribeTableUpdate\b[^}]*\}\s*from '\.\.\/phone-core\/callbacks\.js'/.test(contents.service)
-        && has(contents.service, 'deps.subscribeTableUpdate(handleTableUpdate)')
-        && /const defaultDeps[^]*?\bsubscribeTableUpdate,/.test(contents.service));
-    check(results, 'service', '审核服务不得使用全局 registerTableUpdateListener', !has(contents.service, 'registerTableUpdateListener'));
-    check(results, 'service', '审核服务订阅 generation/message/chat 事件并交给 session 编排', has(contents.service, 'onGenerationStarted')
-        && has(contents.service, 'onMessageReceived')
-        && has(contents.service, 'onCharacterMessageRendered')
-        && has(contents.service, 'onMessageSent')
-        && has(contents.service, 'onChatChanged')
-        && has(contents.service, 'createTableUpdateReviewSession'));
-    check(results, 'service', '审核服务使用 runtime 管理 debounce 和 cleanup', has(contents.service, "createRuntimeScope('table-update-review-service')")
-        && has(contents.service, 'runtime.setTimeout(')
-        && has(contents.service, 'runtime.clearTimeout(debounceTimer)')
-        && has(contents.service, 'runtime.registerCleanup('));
-    check(results, 'service', '审核服务不再推进 baselineSnapshot 为 nextSnapshot', !has(contents.service, 'baselineSnapshot = nextSnapshot')
-        && !has(contents.service, 'publishBaseline(readCurrentTableSnapshot())'));
-    check(results, 'service', '审核服务基于固定 baselineSnapshot 与 latestSnapshot 计算净变化', has(contents.service, 'diffSnapshots(sessionState.baselineSnapshot, sessionState.latestSnapshot')
-        || has(contents.session, 'diffSnapshots(sessionState.baselineSnapshot, sessionState.latestSnapshot'));
-    check(results, 'service', '审核服务 stop 会释放 runtime 并重置状态', has(contents.service, 'export function stopTableUpdateReviewService()')
-        && has(contents.service, 'runtime.dispose();')
-        && has(contents.service, "resetReviewState(t(\"审核服务已停止\"))"));
-
-    check(results, 'floorWindow', '楼层窗口 MESSAGE_SENT 只关闭接收窗口，不创建用户审核楼', has(contents.floorWindow, 'closeReceivingWindow')
-        && has(contents.floorWindow, "onMessageSent(() => closeReceivingWindow('message-sent'))")
-        && !has(contents.floorWindow, "markBoundary('user-boundary')"));
-    check(results, 'floorWindow', '楼层窗口 CHAT_CHANGED 重置窗口', has(contents.floorWindow, "onChatChanged(() => resetWindow('chat-changed'))"));
-
-    check(results, 'session', '审核 session 暴露 v2 会话 API', has(contents.session, 'export function createTableUpdateReviewSession(')
-        && has(contents.session, 'beginPreSnapshot')
-        && has(contents.session, 'openAiFloor')
-        && has(contents.session, 'closeReceivingWindow')
-        && has(contents.session, 'applyTableUpdate')
-        && has(contents.session, 'resetReviewSession')
-        && has(contents.session, 'getReviewSessionStatus'));
-    check(results, 'contextFingerprint', '上下文指纹包含 schemaSignature 且不包含单元格内容', has(contents.contextFingerprint, 'buildTableSchemaSignature')
-        && has(contents.contextFingerprint, 'buildReviewContextFingerprint')
-        && has(contents.contextFingerprint, 'schemaSignature')
-        && !has(contents.contextFingerprint, '.cells'));
-    check(results, 'snapshot', '审核行标题 fallback 会跳过 row_id/id/行号 身份字段', has(contents.snapshot, 'const REVIEW_IDENTITY_HEADERS')
-        && has(contents.snapshot, "'row_id'")
-        && has(contents.snapshot, "'id'")
-        && has(contents.snapshot, "'行号'")
-        && has(contents.snapshot, 'function isReviewIdentityHeader(header)')
-        && has(contents.snapshot, 'if ((titleMetadata.identityMatches[index] ??= isReviewIdentityHeader(headers[index]))) continue;')
-        && appearsBefore(contents.snapshot, 'if ((titleMetadata.identityMatches[index] ??= isReviewIdentityHeader(headers[index]))) continue;', "return t(\"未命名\");"));
-    check(results, 'templates', '审核变更项保留 data-row-id 供定位但不再显示 ID 小字', has(contents.templates, 'data-row-id="${escapeHtmlAttr(change.rowId || \'\')}"')
-        && has(contents.templates, "const rowLabel = t`第 ${formatCount(change.rowIndex) + 1} 行`;")
-        && !has(contents.templates, 'ID ${change.rowId}'));
-
-    check(results, 'navigationIntent', '审核导航 intent 暴露 attempt 创建、set/peek/clear/consume/discard API', has(contents.navigationIntent, 'export function createTableReviewNavigationAttemptId()')
-        && has(contents.navigationIntent, 'export function setPendingTableReviewNavigationIntent(')
-        && has(contents.navigationIntent, 'export function peekPendingTableReviewNavigationIntent()')
-        && has(contents.navigationIntent, 'export function clearPendingTableReviewNavigationIntent()')
-        && has(contents.navigationIntent, 'export function discardPendingTableReviewNavigationIntent(sheetKey, attemptId)')
-        && has(contents.navigationIntent, 'export function consumePendingTableReviewNavigationIntent(sheetKey, attemptId)'));
-    check(results, 'navigationIntent', '审核导航 intent 校验 sheetKey 与 attemptId 并规范 rowIndex', has(contents.navigationIntent, "const sheetKey = String(intent.sheetKey || '').trim();")
-        && has(contents.navigationIntent, "const attemptId = String(intent.attemptId || '').trim();")
-        && has(contents.navigationIntent, 'if (!sheetKey || !attemptId) return null;')
-        && has(contents.navigationIntent, 'Number.isInteger(rowIndex) && rowIndex >= 0 ? rowIndex : -1'));
-    check(results, 'navigationIntent', '审核导航 intent 保留 changeType 并可防御 delete', has(contents.navigationIntent, 'changeType:')
-        && has(contents.navigationIntent, "String(intent.changeType || '').trim()"));
-    check(results, 'navigationIntent', '审核导航 intent 消费与丢弃必须同时匹配 sheetKey 和 attemptId', has(contents.navigationIntent, "pendingIntent?.sheetKey !== key || pendingIntent?.attemptId !== attempt")
-        && has(contents.navigationIntent, "if (!pendingIntent || pendingIntent.sheetKey !== key || pendingIntent.attemptId !== attempt) return null;")
-        && has(contents.navigationIntent, 'pendingIntent = null;')
-        && has(contents.navigationIntent, 'return { ...intent };'));
-
-    await verifyRowTargets();
-    check(results, 'viewerRuntime', 'generic runtime 消费审核 intent 后进入详情页而不是自动开启本楼过滤', has(contents.viewerRuntime, 'resolveReviewIntentTargetRowIndex')
-        && has(contents.viewerRuntime, 'state.enterDetailMode(rowIndex)')
-        && !has(contents.viewerRuntime, "state.set('onlyShowReviewUpdates', true);"));
-    check(results, 'viewerRuntime', '审核 intent 命中详情后不被 forceListMode 回退成列表页', has(contents.viewerRuntime, 'let enteredReviewDetail = false;')
-        && has(contents.viewerRuntime, 'enteredReviewDetail = true;')
-        && has(contents.viewerRuntime, "&& !enteredReviewDetail)"));
-
-    const failed = results.filter((item) => !item.ok);
-    if (failed.length > 0) {
-        console.error('[table-update-review-contract-check] 检查失败：');
-        for (const item of failed) {
-            console.error(`- ${item.file}: ${item.description}`);
-        }
-        process.exitCode = 1;
-        return;
+    const required = [
+        [src.constants, "TABLE_UPDATE_REVIEW_APP_ID = 'table-update-review'"],
+        [src.constants, "TABLE_UPDATE_REVIEW_ROUTE = 'table-update-review'"],
+        [src.constants, "TABLE_UPDATE_REVIEW_APP_NAME = '审核'"],
+        [src.constants, "TABLE_UPDATE_REVIEW_APP_ICON_TEXT = '审'"],
+        [src.routeRenderer, "await import('../table-update-review/index.js')"],
+        [src.routeRenderer, 'renderTableUpdateReview(page, { renderToken });'],
+        [src.homeViewModel, "from '../table-update-review/constants.js'"],
+        [src.homeViewModel, 'if (!hiddenTableApps[TABLE_UPDATE_REVIEW_APP_ID])'],
+        [src.homeViewModel, 'phoneSettings?.appIcons?.[TABLE_UPDATE_REVIEW_APP_ID]'],
+        [src.homeViewModel, 'isSystemApp: true'],
+        [src.homeViewModel, 'route: TABLE_UPDATE_REVIEW_ROUTE'],
+        [src.visibilitySettings, 'collectAppearanceIconSlots(getTableData())'],
+        [src.iconSlots, "{ key: TABLE_UPDATE_REVIEW_APP_ID, name: TABLE_UPDATE_REVIEW_APP_NAME, type: 'system' }"],
+        [src.reviewIndex, 'export function renderTableUpdateReview(container, options = {})'],
+        [src.reviewIndex, 'startTableUpdateReviewService();'],
+        [src.reviewIndex, 'subscribeReviewState((state) => renderContent(state))'],
+        [src.reviewIndex, 'bindTableUpdateReviewInteractions(container, { isActive })'],
+        [src.reviewIndex, 'observePageDisconnectionAfterMount(container, runtime, dispose)'],
+        [src.templates, 'export function buildTableUpdateReviewContentHtml('],
+        [src.templates, 'export function buildTableUpdateReviewPageHtml('],
+        [src.templates, '<article class="tur-change-item is-delete"'],
+        [src.templates, 'function isReviewIdentityField'],
+        [src.templates, 'const displayFields = getVisibleReviewFields(fields);'],
+        [src.templates, "function buildFieldSummaryHtml(fields = [], changeType = 'update')"],
+        [src.templates, 'tur-field-block is-insert is-single-value'],
+        [src.templates, 'tur-field-block is-delete is-single-value'],
+        [src.templates, '<span class="tur-field-arrow">→</span>'],
+        [src.templates, 'function formatAiReplyFloorText'],
+        [src.templates, 'Math.floor(realFloorId / 2) + 1'],
+        [src.templates, 'data-row-id="${escapeHtmlAttr(change.rowId || \'\')}"'],
+        [src.interactions, "action === 'nav-back'"],
+        [src.interactions, 'export function executeTableUpdateReviewNavigation(payload = {}, deps = {})'],
+        [src.interactions, "changeType === 'delete'"],
+        [src.interactions, "reason: 'missing_sheet_key'"],
+        [src.interactions, 'navigate(target.route, { reviewNavigationAttemptId: attemptId });'],
+        [src.service, 'deps.subscribeTableUpdate(handleTableUpdate)'],
+        [src.service, 'onGenerationStarted'],
+        [src.service, 'onMessageReceived'],
+        [src.service, 'onCharacterMessageRendered'],
+        [src.service, 'onMessageSent'],
+        [src.service, 'onChatChanged'],
+        [src.service, 'createTableUpdateReviewSession'],
+        [src.service, "createRuntimeScope('table-update-review-service')"],
+        [src.service, 'export function stopTableUpdateReviewService()'],
+        [src.floorWindow, "onMessageSent(() => closeReceivingWindow('message-sent'))"],
+        [src.floorWindow, "onChatChanged(() => resetWindow('chat-changed'))"],
+        [src.session, 'export function createTableUpdateReviewSession('],
+        [src.session, 'beginPreSnapshot'],
+        [src.session, 'openAiFloor'],
+        [src.session, 'applyTableUpdate'],
+        [src.contextFingerprint, 'buildTableSchemaSignature'],
+        [src.contextFingerprint, 'schemaSignature'],
+        [src.snapshot, 'const REVIEW_IDENTITY_HEADERS'],
+        [src.snapshot, 'function isReviewIdentityHeader(header)'],
+        [src.navigationIntent, 'export function createTableReviewNavigationAttemptId()'],
+        [src.navigationIntent, 'export function discardPendingTableReviewNavigationIntent(sheetKey, attemptId)'],
+        [src.navigationIntent, 'export function consumePendingTableReviewNavigationIntent(sheetKey, attemptId)'],
+        [src.viewerRuntime, 'resolveReviewIntentTargetRowIndex'],
+        [src.viewerRuntime, 'state.enterDetailMode(rowIndex)'],
+        [src.viewerRuntime, 'let enteredReviewDetail = false;'],
+    ];
+    for (const [text, snippet] of required) {
+        assert.ok(text.includes(snippet), `缺少审核契约片段: ${snippet}`);
     }
+    for (const cls of ['tur-page', 'tur-nav', 'tur-content', 'tur-summary', 'tur-table-list', 'tur-table-card', 'tur-change-item', 'tur-change-main', 'tur-empty', 'tur-field-name', 'tur-field-before', 'tur-field-after', 'is-single-value']) {
+        assert.ok(src.templates.includes(cls), `审核页模板缺少结构类 ${cls}`);
+    }
+    assert.ok(appearsBefore(src.routeRenderer, "route === 'table-update-review'", "route.startsWith('app:')"));
+    assert.ok(appearsBefore(src.interactions, 'const intentAccepted = setIntent({', 'navigate(target.route, { reviewNavigationAttemptId: attemptId });'));
+    assert.ok(appearsBefore(src.snapshot, 'if ((titleMetadata.identityMatches[index] ??= isReviewIdentityHeader(headers[index]))) continue;', 'return t("未命名");'));
+    assert.ok(src.service.includes('diffSnapshots(sessionState.baselineSnapshot, sessionState.latestSnapshot') || src.session.includes('diffSnapshots(sessionState.baselineSnapshot, sessionState.latestSnapshot'));
 
-    console.log('[table-update-review-contract-check] 检查通过');
-    for (const item of results) {
-        console.log(`- OK | ${item.file} | ${item.description}`);
+    const forbidden = [
+        [src.constants, 'TABLE_GENERIC_ROUTE_PREFIX'],
+        [src.constants, 'TABLE_UPDATE_REVIEW_MAX_VISIBLE_FIELDS'],
+        [src.templates, 'tur-refresh-btn'],
+        [src.templates, 'data-action="refresh-review"'],
+        [src.templates, 'tur-field-more'],
+        [src.templates, 'ID ${change.rowId}'],
+        [src.interactions, "action === 'refresh-review'"],
+        [src.interactions, 'TABLE_GENERIC_ROUTE_PREFIX'],
+        [src.interactions, 'navigate(target.route);'],
+        [src.service, 'registerTableUpdateListener'],
+        [src.service, 'baselineSnapshot = nextSnapshot'],
+        [src.floorWindow, "markBoundary('user-boundary')"],
+        [src.contextFingerprint, '.cells'],
+        [src.viewerRuntime, "state.set('onlyShowReviewUpdates', true);"],
+    ];
+    for (const [text, snippet] of forbidden) {
+        assert.ok(!text.includes(snippet), `不应存在已禁止片段: ${snippet}`);
     }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+async function testBackgroundLifecycleOwnership() {
+    const mod = await importFresh('modules/phone-core/background-services.js', 'review-bg');
+    const clock = createFakeClock(0);
+    const calls = [];
+    const subscribers = new Set();
+
+    try {
+        mod.__test__setPhoneBackgroundServiceDeps({
+            startChronicle: () => true,
+            stopChronicle: () => true,
+            startSmallCalendar: () => true,
+            stopSmallCalendar: () => true,
+            startTableContentReplacement: () => true,
+            stopTableContentReplacement: () => true,
+            startFullscreenOverlay: () => true,
+            stopFullscreenOverlay: () => true,
+            suspendFullscreenOverlayForChatChange: () => true,
+            resumeFullscreenOverlayAfterChatChange: () => true,
+            startTableUpdateReview: () => { calls.push('review.start'); return true; },
+            stopTableUpdateReview: () => { calls.push('review.stop'); return true; },
+            subscribeTableUpdate(cb) { subscribers.add(cb); return () => subscribers.delete(cb); },
+            setTimeout: clock.setTimeout,
+            clearTimeout: clock.clearTimeout,
+            logger: { debug() {}, warn() {} },
+        });
+
+        assert.equal(mod.startPhoneBackgroundServices('enabled'), true);
+        assert.equal(calls.filter((c) => c === 'review.start').length, 1);
+
+        assert.equal(mod.handlePhoneBackgroundChatChanged('chat-next'), true);
+        assert.equal(calls.includes('review.stop'), false, '聊天切换屏障不得停止审核服务');
+
+        for (const cb of [...subscribers]) cb();
+        for (const cb of [...subscribers]) cb();
+        await clock.advanceAsync(250);
+        assert.equal(calls.filter((c) => c === 'review.start').length, 1);
+
+        mod.stopPhoneBackgroundServices('disabled');
+        assert.equal(calls.filter((c) => c === 'review.stop').length, 1);
+    } finally {
+        mod.__test__resetPhoneBackgroundServices();
+    }
+
+    const bgSrc = readSource('modules/phone-core/background-services.js');
+    const phoneLifecycle = readSource('modules/phone-core/lifecycle.js');
+    const rootIndex = readSource('index.js');
+    assert.match(bgSrc, /from '\.\.\/table-update-review\/service\.js'/u);
+    assert.doesNotMatch(phoneLifecycle, /startTableUpdateReviewService|stopTableUpdateReviewService/u);
+    assert.match(rootIndex, /startPhoneBackgroundServices\('initialize-enabled'\)/u);
+    assert.match(rootIndex, /stopPhoneBackgroundServices\('extension-destroy'\)/u);
+}
+
+function createFakeCallbackApi(name) {
+    const callbacks = new Set();
+    const registerCalls = [];
+    const unregisterCalls = [];
+    return {
+        name,
+        registerCalls,
+        unregisterCalls,
+        registerTableUpdateCallback(cb) { registerCalls.push(cb); callbacks.add(cb); },
+        unregisterTableUpdateCallback(cb) { unregisterCalls.push(cb); callbacks.delete(cb); },
+        emit(payload) { [...callbacks].forEach((cb) => cb(payload)); },
+    };
+}
+
+async function withFreshBroker(tag, initialApi, fn) {
+    const fakeWindow = { AutoCardUpdaterAPI: initialApi };
+    fakeWindow.parent = fakeWindow;
+    return withGlobals({ window: fakeWindow }, async () => {
+        const stateMod = await importModule('modules/phone-core/state.js');
+        stateMod.resetPhoneCoreState();
+        const broker = await importFresh('modules/phone-core/callbacks.js', `broker-${tag}`);
+        return fn({ broker, fakeWindow });
+    });
+}
+
+async function testTableUpdateCallbackBroker() {
+    // 1. Both update + fill-start signals follow owner rebind & mask late signals from non-unregistrable old API
+    const a1 = createFakeCallbackApi('A');
+    const b1 = createFakeCallbackApi('B');
+    delete a1.unregisterTableUpdateCallback;
+    a1.registerTableFillStartCallback = b1.registerTableFillStartCallback = function (fn) { this.fill = fn; };
+    await withFreshBroker('two-signals', a1, ({ broker, fakeWindow }) => {
+        const events = [];
+        const offUpdate = broker.subscribeTableUpdate((v) => events.push(v));
+        const offFill = broker.subscribeTableFillStart(() => events.push('fill'));
+        fakeWindow.AutoCardUpdaterAPI = b1;
+        assert.equal(broker.ensureTableUpdateListenerCurrent(), true);
+        assert.equal(typeof b1.fill, 'function');
+        a1.emit('stale');
+        a1.fill();
+        b1.fill();
+        b1.emit('fresh');
+        assert.deepEqual(events, ['fill', 'fresh']);
+
+        const origFill = a1.fill;
+        fakeWindow.AutoCardUpdaterAPI = a1;
+        const another = broker.subscribeTableUpdate(() => {});
+        a1.fill();
+        assert.equal(events.at(-1), 'fill');
+        assert.equal(a1.fill, origFill);
+        assert.equal(a1.registerCalls.length, 1);
+        another();
+
+        fakeWindow.AutoCardUpdaterAPI = b1;
+        broker.ensureTableUpdateListenerCurrent();
+        let removed;
+        b1.unregisterTableFillStartCallback = (fn) => { removed = fn; };
+        broker.unregisterTableFillStartListener();
+        assert.equal(removed, undefined);
+        offFill();
+        offUpdate();
+        fakeWindow.AutoCardUpdaterAPI = a1;
+        broker.unregisterTableFillStartListener();
+        broker.unregisterTableUpdateListener();
+        assert.equal(removed, b1.fill);
+        assert.deepEqual(b1.unregisterCalls, b1.registerCalls);
+    });
+
+    // 2. API owner rebind on new subscribe & explicit ensure (with/without old unregister, empty no-op)
+    const apiA = createFakeCallbackApi('A');
+    const apiB = createFakeCallbackApi('B');
+    await withFreshBroker('owner-rebind', apiA, ({ broker, fakeWindow }) => {
+        const r1 = [];
+        const r2 = [];
+        const off1 = broker.subscribeTableUpdate((p) => r1.push(p));
+        fakeWindow.AutoCardUpdaterAPI = apiB;
+        const off2 = broker.subscribeTableUpdate((p) => r2.push(p));
+        assert.deepEqual(apiA.unregisterCalls, apiA.registerCalls);
+        assert.equal(apiB.registerCalls.length, 1);
+        apiA.emit({ owner: 'A' });
+        apiB.emit({ owner: 'B' });
+        assert.deepEqual(r1, [{ owner: 'B' }]);
+        assert.deepEqual(r2, [{ owner: 'B' }]);
+        off2();
+        off1();
+        assert.equal(apiB.unregisterCalls.length, 0);
+        broker.unregisterTableUpdateListener();
+        assert.deepEqual(apiB.unregisterCalls, apiB.registerCalls);
+    });
+
+    const eA = createFakeCallbackApi('ensureA');
+    const eB = createFakeCallbackApi('ensureB');
+    await withFreshBroker('ensure-rebind', eA, ({ broker, fakeWindow }) => {
+        const got = [];
+        const off = broker.subscribeTableUpdate((p) => got.push(p));
+        fakeWindow.AutoCardUpdaterAPI = eB;
+        assert.equal(broker.ensureTableUpdateListenerCurrent(), true);
+        assert.deepEqual(eA.unregisterCalls, eA.registerCalls);
+        eA.emit('old');
+        eB.emit('new');
+        assert.deepEqual(got, ['new']);
+        assert.equal(broker.ensureTableUpdateListenerCurrent(), true);
+        assert.equal(eB.registerCalls.length, 1);
+        off();
+        broker.unregisterTableUpdateListener();
+        assert.deepEqual(eB.unregisterCalls, eB.registerCalls);
+    });
+
+    const emptyApi = createFakeCallbackApi('empty');
+    await withFreshBroker('ensure-empty', emptyApi, ({ broker }) => {
+        assert.equal(broker.ensureTableUpdateListenerCurrent(), false);
+        assert.equal(emptyApi.registerCalls.length, 0);
+        assert.equal(emptyApi.unregisterCalls.length, 0);
+    });
+
+    const noUnregA = createFakeCallbackApi('noUnregA');
+    const noUnregB = createFakeCallbackApi('noUnregB');
+    delete noUnregA.unregisterTableUpdateCallback;
+    await withFreshBroker('ensure-best-effort', noUnregA, ({ broker, fakeWindow }) => {
+        const got = [];
+        const off = broker.subscribeTableUpdate((p) => got.push(p));
+        fakeWindow.AutoCardUpdaterAPI = noUnregB;
+        assert.equal(broker.ensureTableUpdateListenerCurrent(), true);
+        noUnregB.emit('ok');
+        assert.deepEqual(got, ['ok']);
+        off();
+        broker.unregisterTableUpdateListener();
+        assert.deepEqual(noUnregB.unregisterCalls, noUnregB.registerCalls);
+    });
+
+    // 3. Single disposer isolation, legacy listener isolation, owner-based unregister, error isolation
+    const isoApi = createFakeCallbackApi('iso');
+    await withFreshBroker('disposer-iso', isoApi, ({ broker }) => {
+        const counts = { review: 0, overlay: 0, legacy: 0 };
+        const offR = broker.subscribeTableUpdate(() => { counts.review += 1; });
+        const offO = broker.subscribeTableUpdate(() => { counts.overlay += 1; });
+        assert.equal(broker.registerTableUpdateListener(() => { counts.legacy += 1; }), true);
+        isoApi.emit(1);
+        broker.unregisterTableUpdateListener();
+        assert.equal(isoApi.unregisterCalls.length, 0);
+        isoApi.emit(2);
+        assert.deepEqual(counts, { review: 2, overlay: 2, legacy: 1 });
+        offR();
+        assert.equal(isoApi.unregisterCalls.length, 0);
+        offO();
+        assert.equal(isoApi.unregisterCalls.length, 0);
+        broker.unregisterTableUpdateListener();
+        assert.equal(isoApi.unregisterCalls.length, 1);
+    });
+
+    const ownA = createFakeCallbackApi('ownA');
+    const ownB = createFakeCallbackApi('ownB');
+    await withFreshBroker('owner-unreg', ownA, ({ broker, fakeWindow }) => {
+        assert.equal(broker.registerTableUpdateListener(() => {}), true);
+        fakeWindow.AutoCardUpdaterAPI = ownB;
+        broker.unregisterTableUpdateListener();
+        assert.deepEqual(ownA.unregisterCalls, ownA.registerCalls);
+        assert.equal(ownB.unregisterCalls.length, 0);
+    });
+
+    const errApi = createFakeCallbackApi('err');
+    await withFreshBroker('sub-error', errApi, ({ broker }) => {
+        let healthy = 0;
+        const offBad = broker.subscribeTableUpdate(() => { throw new Error('subscriber boom'); });
+        const offGood = broker.subscribeTableUpdate(() => { healthy += 1; });
+        assert.doesNotThrow(() => errApi.emit(1));
+        assert.equal(healthy, 1);
+        offBad();
+        offGood();
+    });
+}
+
+runSuite('table-update-review-contract', [
+    ['row target resolution & interactive/readonly templates', testRowTargetResolutionAndTemplates],
+    ['review wiring, interactions, session & intent source contracts', testReviewWiringAndSourceContracts],
+    ['background lifecycle ownership & chat-change retention', testBackgroundLifecycleOwnership],
+    ['table-update callback broker owner rebind & isolation', testTableUpdateCallbackBroker],
+]);

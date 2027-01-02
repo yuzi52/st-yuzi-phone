@@ -37,7 +37,7 @@ export function __test__setDeps(overrides = {}) {
 }
 const projection = createBodyDialogueProjection();
 const changes = new Set();
-let running = false, generation = 0, timer = null, streaming = false, streamFloor = -1, configVersion = 0;
+let running = false, generation = 0, timer = null, streamVerifyTimer = null, streaming = false, streamFloor = -1, configVersion = 0;
 let cleanups = [], qqCleanup = () => {}, observer = null, voice = null;
 let loadedCard = null, people = new Map(), retained = new Map(), activeChat = '';
 let refreshPending = null, refreshRequested = false, refreshRevision = 0;
@@ -101,6 +101,32 @@ const restoreFloors = () => {
 function stopRendering() {
     refreshRevision++; clearTimeout(timer); timer = null; refreshRequested = false;
     restoreFloors(); floorDigests.clear(); audioWindowKey = '';
+}
+function isHostGenerating(context) {
+    const processor = context?.streamingProcessor;
+    if (processor && !processor.isFinished && !processor.isStopped) return true;
+    if (typeof document !== 'undefined' && document.body?.dataset?.generating === 'true') return true;
+    const stopBtn = typeof document !== 'undefined' ? document.getElementById?.('mes_stop') : null;
+    if (!stopBtn) return true;
+    let display = '';
+    try {
+        if (typeof getComputedStyle === 'function') display = getComputedStyle(stopBtn)?.display || '';
+    } catch { /* Non-DOM test stub. */ }
+    if (!display) display = stopBtn.style?.display || '';
+    return display !== 'none';
+}
+function clearStreamVerifyTimer() {
+    clearTimeout(streamVerifyTimer);
+    streamVerifyTimer = null;
+}
+function exitStreaming({ rescan = true } = {}) {
+    clearStreamVerifyTimer();
+    streaming = false;
+    streamFloor = -1;
+    if (rescan) {
+        observeChat();
+        schedule();
+    }
 }
 function observeChat() {
     observer?.disconnect();
@@ -486,20 +512,40 @@ export async function initializeBodyDialogue() {
             void applySettings().catch(error => console.warn('[玉子手机] 正文气泡设置同步失败', error));
         }
     }));
+    const generationStartEvent = EventTypes.GENERATION_AFTER_COMMANDS || EventTypes.GENERATION_STARTED;
     await Promise.all([
-        ...[EventTypes.CHARACTER_MESSAGE_RENDERED, EventTypes.MESSAGE_RECEIVED, EventTypes.MESSAGE_UPDATED,
-            EventTypes.MESSAGE_DELETED, EventTypes.MESSAGE_SWIPED, EventTypes.USER_MESSAGE_RENDERED].map(type => bind(type, schedule)),
-        bind(EventTypes.GENERATION_STARTED, (type, options = {}, dryRun = false) => {
+        ...[EventTypes.CHARACTER_MESSAGE_RENDERED, EventTypes.MESSAGE_RECEIVED,
+            EventTypes.MESSAGE_DELETED, EventTypes.USER_MESSAGE_RENDERED].map(type => bind(type, schedule)),
+        ...[EventTypes.MESSAGE_UPDATED, EventTypes.MESSAGE_SWIPED].map(type => bind(type, () => {
+            if (streaming && !isHostGenerating(getBodyDialogueScope().context)) {
+                exitStreaming();
+                return;
+            }
+            schedule();
+        })),
+        bind(generationStartEvent, (type, options = {}, dryRun = false) => {
             if (dryRun || type === 'impersonate' || (type === 'quiet' && !options.quietToLoud)) return;
+            const { context } = getBodyDialogueScope();
+            if (context?.onlineStatus === 'no_connection') return;
             streaming = true;
-            const chat = getBodyDialogueScope().context?.chat || [];
+            const chat = context?.chat || [];
             streamFloor = ['continue', 'swipe', 'regenerate'].includes(type) ? chat.length - 1 : chat.length;
             observer?.disconnect();
             const entry = retained.get(streamFloor); entry?.dispose(); retained.delete(streamFloor); voice?.stop();
+            clearStreamVerifyTimer();
+            if (typeof document !== 'undefined' && document.getElementById?.('mes_stop')) {
+                const verifyToken = generation;
+                streamVerifyTimer = setTimeout(() => {
+                    streamVerifyTimer = null;
+                    if (!running || verifyToken !== generation || !streaming) return;
+                    if (!isHostGenerating(getBodyDialogueScope().context)) exitStreaming();
+                }, 1000);
+            }
             observeChat(); schedule();
         }),
-        ...[EventTypes.GENERATION_ENDED, EventTypes.GENERATION_STOPPED].map(type => bind(type, () => { streaming = false; streamFloor = -1; schedule(); })),
+        ...[EventTypes.GENERATION_ENDED, EventTypes.GENERATION_STOPPED].map(type => bind(type, () => exitStreaming())),
         bind(EventTypes.CHAT_CHANGED, () => {
+            clearStreamVerifyTimer();
             generation++; streaming = false; streamFloor = -1; loadedCard = null;
             restoreFloors(); publish();
             if (!effectiveConfig().enabled) return;
@@ -535,6 +581,7 @@ export async function initializeBodyDialogue() {
 
 export function destroyBodyDialogue() {
     running = false; generation++;
+    clearStreamVerifyTimer();
     streaming = false; streamFloor = -1;
     cleanups.splice(0).forEach(off => off()); qqCleanup(); qqCleanup = () => {};
     stopRendering(); observer = null; voice = null; loadedCard = null; activeChat = '';

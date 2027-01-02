@@ -46,10 +46,13 @@ function resolveDisplayTargets(display, tables) {
     return Object.freeze(resolved);
 }
 
-export function buildActiveContentPresetImageGenerationDirectory(rawData, records = [], pageByTable = new Map(), popupByTable = new Map()) {
+export function buildActiveContentPresetImageGenerationDirectory(
+    rawData, records = [], pageByTable = new Map(), popupByTable = new Map(), bottomByTable = new Map(),
+) {
     const pages = asBindings(pageByTable);
     const popups = asBindings(popupByTable);
-    const tables = pages.size > 0 || popups.size > 0 ? listPhysicalPresetTables(rawData) : [];
+    const bottoms = asBindings(bottomByTable);
+    const tables = pages.size > 0 || popups.size > 0 || bottoms.size > 0 ? listPhysicalPresetTables(rawData) : [];
     const tableBySheetKey = new Map(tables.map(entry => [entry.sheetKey, entry]));
     const recordsById = new Map();
     for (const r of Array.isArray(records) ? records : []) {
@@ -73,16 +76,21 @@ export function buildActiveContentPresetImageGenerationDirectory(rawData, record
         bySheetKey.set(sheetKey, list);
     };
 
-    for (const [sheetKey, binding] of pages) {
-        const table = tableBySheetKey.get(sheetKey);
-        const presetId = text(binding?.presetId);
-        const itemId = text(binding?.itemId);
-        const item = recordsById.get(presetId)?.items?.find(v => text(v?.id) === itemId);
-        if (!table || !hasPageCapability(item) || !matchesPresetItem(item, table.table)) continue;
-        for (const c of canvasesOf(item)) {
-            if (validCanvasForTarget(c, item.target)) addRegistration(sheetKey, { presetId, itemId }, frozenCanvas(c));
+    const registerItemBindings = (bindings) => {
+        for (const [sheetKey, binding] of bindings) {
+            if (binding?.kind === 'builtin') continue;
+            const table = tableBySheetKey.get(sheetKey);
+            const presetId = text(binding?.presetId);
+            const itemId = text(binding?.itemId);
+            const item = recordsById.get(presetId)?.items?.find(v => text(v?.id) === itemId);
+            if (!table || !hasPageCapability(item) || !matchesPresetItem(item, table.table)) continue;
+            for (const c of canvasesOf(item)) {
+                if (validCanvasForTarget(c, item.target)) addRegistration(sheetKey, { presetId, itemId }, frozenCanvas(c));
+            }
         }
-    }
+    };
+    registerItemBindings(pages);
+    registerItemBindings(bottoms);
 
     for (const [presetId, record] of recordsById) {
         for (const display of Array.isArray(record?.displays) ? record.displays : []) {

@@ -3,6 +3,7 @@ import { escapeHtml, escapeHtmlAttr } from '../utils/dom-escape.js';
 import { isMvuTupleLeaf, isVariableGroup } from './variable-path.js';
 
 const KNOWN_VALUE_TYPES = new Set(['number', 'string', 'boolean', 'null', 'array', 'object']);
+export const VIRTUAL_MISC_GROUP_PATH = '__misc__';
 
 export function flattenToGroups(data, options = {}) {
     if (!data || typeof data !== 'object') return [];
@@ -17,7 +18,7 @@ export function flattenToGroups(data, options = {}) {
             continue;
         }
         if (!miscGroup) {
-            miscGroup = { groupPath: '__misc__', groupName: t("其他"), leafCount: 0, nodes: [] };
+            miscGroup = { groupPath: VIRTUAL_MISC_GROUP_PATH, groupName: t("其他"), leafCount: 0, nodes: [], isVirtualGroup: true };
             groups.push(miscGroup);
         }
         miscGroup.nodes.push(createLeafNode({ path: topKey, key: topKey, value: topValue, parentPath: '', depth: 0 }, normalizeOptions));
@@ -208,9 +209,10 @@ export function renderGroupsHtml(groups, options = {}) {
             deleteKind: 'group',
             leafCount: group.leafCount,
         });
+        const virtualAttr = group.isVirtualGroup ? ' data-virtual-group="true"' : '';
         return `
-            <div class="vm-group" data-group-path="${escapeHtmlAttr(group.groupPath)}">
-                <div class="vm-group-header ${deleteMode ? 'vm-group-header-delete-mode' : ''} ${groupSelected ? 'vm-delete-selected' : ''}" ${deleteAttrs}>
+            <div class="vm-group" data-group-path="${escapeHtmlAttr(group.groupPath)}"${virtualAttr}>
+                <div class="vm-group-header ${deleteMode ? 'vm-group-header-delete-mode' : ''} ${groupSelected ? 'vm-delete-selected' : ''}" ${deleteAttrs}${virtualAttr}>
                     ${renderDeleteCheckboxHtml(deleteMode, groupSelected, 'vm-group-checkbox')}
                     <span class="vm-group-chevron" aria-hidden="true">▼</span>
                     <span class="vm-group-name">${escapeHtml(group.groupName)}</span>

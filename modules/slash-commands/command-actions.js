@@ -4,8 +4,18 @@ import { showNotification } from '../integration/toast-bridge.js';
 import { hasFallbackSlashCommands } from './host-adapter.js';
 import { getCommandHandler, getRegisteredCommandsSnapshot } from './state.js';
 
-export function handlePhoneCommand(args) {
-    const action = String(args ?? '').trim().toLowerCase();
+export function resolveSlashCommandArgs(firstArg, secondArg) {
+    if (typeof secondArg === 'string') {
+        return secondArg;
+    }
+    if (firstArg && typeof firstArg === 'object') {
+        return secondArg == null ? '' : String(secondArg);
+    }
+    return firstArg == null ? '' : String(firstArg);
+}
+
+export function handlePhoneCommand(args, unnamedArgs) {
+    const action = resolveSlashCommandArgs(args, unnamedArgs).trim().toLowerCase();
 
     switch (action) {
         case 'open':
@@ -164,8 +174,8 @@ function normalizeCommandResult(result, defaultSuccessMessage = t("操作已完�
     return { ok: true, message: defaultSuccessMessage };
 }
 
-export function handleTableCommand(args) {
-    const tableName = String(args ?? '').trim();
+export function handleTableCommand(args, unnamedArgs) {
+    const tableName = resolveSlashCommandArgs(args, unnamedArgs).trim();
 
     if (!tableName) {
         showNotification('请指定表格名称: /yuziphone-table <表名或sheetKey>', 'warning');
@@ -204,8 +214,8 @@ export function handleListTablesCommand() {
     }
 }
 
-export async function handleSettingsCommand(args) {
-    const { action, payload } = parseSettingsCommandArgs(args);
+export async function handleSettingsCommand(args, unnamedArgs) {
+    const { action, payload } = parseSettingsCommandArgs(resolveSlashCommandArgs(args, unnamedArgs));
 
     switch (action) {
         case 'reset':

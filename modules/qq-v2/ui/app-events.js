@@ -13,7 +13,7 @@ export function createQQAppEventHandlers({
     profiles, profileImages, settingsPages, go, back, openChat,
     confirmConversationDeletion, openContactPackMenu, openImageLibraryPackMenu,
     uploadImageLibraryAsset, uploadSticker, openTransferAction, openTransferDialog,
-    openNarrativeDialog, playVoiceMessage, withLocalRefresh, toggleEmojiPanel,
+    openNarrativeDialog, playVoiceMessage, withLocalRefresh, onWakeDeferred, toggleEmojiPanel,
     submitComposer, render, report,
 }) {
     let proactiveTriggerPending = false;
@@ -160,10 +160,12 @@ export function createQQAppEventHandlers({
             if (!result?.ok) report(new Error(result?.error?.message || t('更新失败')));
             return render();
         }
-        if (target.dataset.qqRetry) {
-            return withLocalRefresh(target.dataset.qqRetry, localSendReasons, async () => {
-                const result = await facade.intent.retryRequest({ conversationId: target.dataset.qqRetry });
+        const retryConversationId = target.dataset.qqRetry || target.dataset.qqWakeDeferred;
+        if (retryConversationId) {
+            return withLocalRefresh(retryConversationId, localSendReasons, async () => {
+                const result = await facade.intent.retryRequest({ conversationId: retryConversationId });
                 if (!result?.ok) report(new Error(result?.error?.message || t('重试失败')));
+                else onWakeDeferred?.(retryConversationId);
                 return result;
             });
         }

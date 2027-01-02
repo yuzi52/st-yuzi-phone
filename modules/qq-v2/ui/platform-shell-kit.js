@@ -93,6 +93,22 @@ export function btn(label = '', className = '', attrs = {}) {
     if (label !== undefined && label !== null && String(label) !== '') node.textContent = String(label);
     return node;
 }
+export function frag(...nodes) {
+    const f = document.createDocumentFragment();
+    f.append(...nodes.flat().filter(Boolean));
+    return f;
+}
+export function textEl(tag, className = '', text = '', attrs = {}) {
+    const node = el(tag, className, attrs);
+    if (text !== undefined && text !== null && text !== '') node.textContent = String(text);
+    return node;
+}
+export function iconBtn(icon, className = '', label = '', onClick = null, attrs = {}) {
+    const node = btn('', className, { ...(label ? { 'aria-label': label } : {}), ...attrs });
+    if (icon) node.append(typeof icon === 'function' ? icon() : icon);
+    if (typeof onClick === 'function') node.addEventListener('click', onClick);
+    return node;
+}
 export function svgIcon(paths, { viewBox = '0 0 24 24', fill = 'none', stroke = 'currentColor', strokeWidth = '1.85' } = {}) {
     const svg = setAttrs(document.createElementNS(SVG_NS, 'svg'), {
         viewBox, fill, stroke, 'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
@@ -148,6 +164,17 @@ export function formatStoryListTime(value, currentStoryTime = '', options = {}) 
     if (p.diff === 0 || (p.diff === null && fallbackToTimeWhenNoCurrent)) return todayLabel || p.clock;
     if (p.diff === 1 && yesterdayLabel) return String(yesterdayLabel);
     return fmtDate(p.date, dateStyle);
+}
+export function formatClockFallback(value, { timeStyle = '24h' } = {}) {
+    const formatted = formatStoryListTime(value, '', { timeStyle, fallbackToTimeWhenNoCurrent: true });
+    if (formatted) return formatted;
+    const m = asText(value).match(/(\d{1,2}):(\d{2})/);
+    if (!m) return asText(value).slice(-5);
+    if (timeStyle === 'zh-12h') {
+        const h = Number(m[1]);
+        return `${h >= 12 ? '下午' : '上午'} ${h % 12 || 12}:${m[2]}`;
+    }
+    return `${m[1]}:${m[2]}`;
 }
 export function formatStoryTimeDivider(value, currentStoryTime = '', options = {}) {
     const { dateOnly = false, todayLabel = '', yesterdayLabel = '昨天', timeStyle = '24h', dateStyle = 'zh-md', showWeekday = false } = asObject(options);

@@ -8,7 +8,7 @@ import {
     GENERIC_LAYOUT_ALLOWED_VALUES,
     DEFAULT_GENERIC_FIELD_BINDINGS,
     DEFAULT_GENERIC_LAYOUT_OPTIONS,
-} from './defaults.js';
+} from './defaults/generic-field-bindings.js';
 import {
     clampNumber,
     normalizeBooleanLike,
@@ -179,7 +179,7 @@ function normalizeRender(rawRender) {
     };
 }
 
-export function normalizeTemplateMeta(rawMeta = {}) {
+function normalizeTemplateMeta(rawMeta = {}) {
     const source = unwrapAnnotatedValue(rawMeta);
     const src = source && typeof source === 'object' ? source : {};
     const updatedAt = Number(unwrapAnnotatedValue(src.updatedAt));

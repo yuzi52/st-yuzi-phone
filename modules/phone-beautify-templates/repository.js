@@ -7,19 +7,15 @@ import {
     PHONE_TEMPLATE_TYPE_GENERIC,
 } from './constants.js';
 import { normalizeString, sanitizeId } from './core.js';
-import { normalizeTemplate, normalizeTemplateType } from './normalize.js';
+import { normalizeTemplateType } from './normalize.js';
 import { createBeautifyUserTemplateWriteDisabledResult } from './policy.js';
 import {
     getCachedAllPhoneBeautifyTemplates,
     getCachedGenericTemplateSelection,
     getCachedBuiltinPhoneBeautifyTemplates,
     getCachedPhoneBeautifyTemplatesByType,
-    getCachedPhoneBeautifyTemplateStore,
     invalidatePhoneBeautifyTemplateCache,
 } from './cache.js';
-
-const ALLOWED_TEMPLATE_TYPES = new Set([PHONE_TEMPLATE_TYPE_GENERIC]);
-const ALLOWED_RENDERER_KEYS = new Set(['generic_table']);
 
 function normalizeBeautifySourceMode(rawMode, fallback = BEAUTIFY_SOURCE_MODE_BUILTIN) {
     const mode = normalizeString(rawMode, 24).toLowerCase();
@@ -61,13 +57,6 @@ function getEffectiveTemplatesBySourceMode(templates, sourceMode) {
         return { templates: builtin, fallbackApplied: true, mode: BEAUTIFY_SOURCE_MODE_BUILTIN };
     }
     return { templates: builtin, fallbackApplied: false, mode: BEAUTIFY_SOURCE_MODE_BUILTIN };
-}
-
-export function getBeautifyTemplateSourceMode(templateType) {
-    if (normalizeTemplateType(templateType, '') !== PHONE_TEMPLATE_TYPE_GENERIC) {
-        return BEAUTIFY_SOURCE_MODE_BUILTIN;
-    }
-    return normalizeBeautifySourceMode(getPhoneSettings()?.[BEAUTIFY_SOURCE_MODE_SETTING_KEY_GENERIC]);
 }
 
 export function setBeautifyTemplateSourceMode(templateType, sourceMode) {
@@ -141,42 +130,12 @@ export function getBuiltinPhoneBeautifyTemplates() {
     return getCachedBuiltinPhoneBeautifyTemplates();
 }
 
-export function getPhoneBeautifyTemplateStore() {
-    return getCachedPhoneBeautifyTemplateStore();
-}
-
 export function getAllPhoneBeautifyTemplates(options = {}) {
     return getCachedAllPhoneBeautifyTemplates(options);
 }
 
 export function getPhoneBeautifyTemplatesByType(templateType, options = {}) {
     return getCachedPhoneBeautifyTemplatesByType(templateType, options);
-}
-
-export function validatePhoneBeautifyTemplate(rawTemplate) {
-    const errors = [];
-    const warnings = [];
-    const normalized = normalizeTemplate(rawTemplate, { sourceFallback: 'user' });
-
-    if (!normalized) {
-        errors.push('模板不是有效的通用表格模板');
-        return { ok: false, errors, warnings, template: null };
-    }
-    if (!normalized.id) errors.push('模板缺少 id');
-    if (!normalized.name) errors.push('模板缺少 name');
-    if (!ALLOWED_TEMPLATE_TYPES.has(normalized.templateType)) {
-        errors.push(`不支持的 templateType：${normalized.templateType}`);
-    }
-    if (!ALLOWED_RENDERER_KEYS.has(normalized.render?.rendererKey)) {
-        errors.push(`不支持的 rendererKey：${normalized.render?.rendererKey || ''}`);
-    }
-    if ((normalized.matcher?.requiredHeaders || []).length === 0
-        && (normalized.matcher?.tableNameExact || []).length === 0
-        && (normalized.matcher?.tableNameIncludes || []).length === 0) {
-        warnings.push('模板未配置明显匹配特征，默认模板会作为兜底展示');
-    }
-
-    return { ok: errors.length === 0, errors, warnings, template: normalized };
 }
 
 export function savePhoneBeautifyUserTemplate(rawTemplate, options = {}) {

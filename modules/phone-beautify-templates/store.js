@@ -1,6 +1,6 @@
 import { getPhoneSettings, savePhoneSetting } from '../settings.js';
 import { PHONE_BEAUTIFY_STORE_KEY, PHONE_BEAUTIFY_TEMPLATE_SCHEMA_VERSION } from './constants.js';
-import { BUILTIN_TEMPLATES } from './defaults.js';
+import { BUILTIN_TEMPLATES } from './defaults/builtin-templates.js';
 import { normalizeTemplate } from './normalize.js';
 import {
     normalizeString,

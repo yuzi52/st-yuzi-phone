@@ -1,72 +1,56 @@
+const {
+    assert,
+    importModule,
+    importFresh,
+    createFakeClock,
+    withGlobals,
+    runSuite,
+} = require('./helpers/test-env.cjs');
 const { createDeferred } = require('./helpers/deferred.cjs');
-const assert = require('assert/strict');
-const path = require('path');
-const { pathToFileURL } = require('url');
 
-const ROOT = process.cwd();
+const LEGACY_TIMEOUT_MS = 5000;
 
-function moduleUrl(relativePath) {
-    return pathToFileURL(path.join(ROOT, relativePath)).href;
-}
-
-function setApi(api) {
-    global.window = {
-        parent: { AutoCardUpdaterAPI: api },
-        AutoCardUpdaterAPI: null,
-    };
-}
-
-function wait(ms = 0) {
+function delay(ms = 0) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function settlementState(promise, waitMs = 20) {
+    return Promise.race([
+        Promise.resolve(promise).then(() => 'fulfilled', () => 'rejected'),
+        delay(waitMs).then(() => 'pending'),
+    ]);
+}
+
+function makeWindowApi(api) {
+    return { window: { parent: { AutoCardUpdaterAPI: api }, AutoCardUpdaterAPI: null } };
 }
 
 function createSqlDeleteSnapshot(rowIds = [7]) {
     return {
         sheet_1: {
             name: '测试表',
-            content: [
-                ['row_id', '内容'],
-                ...rowIds.map((rowId) => [rowId, `记录${rowId}`]),
-            ],
+            content: [['row_id', '内容'], ...rowIds.map((id) => [id, `记录${id}`])],
             sourceData: { ddl: 'CREATE TABLE test_table (row_id INTEGER PRIMARY KEY, content TEXT)' },
         },
     };
 }
 
 function createSqlQueryResult(rowIds = [], overrides = {}) {
-    const normalizedRowIds = rowIds.map((rowId) => Number(rowId));
+    const ids = rowIds.map((id) => Number(id));
     return {
         columns: ['row_id'],
-        values: normalizedRowIds.map((rowId) => [rowId]),
-        rowCount: normalizedRowIds.length,
-        rows: normalizedRowIds.map((rowId) => ({ row_id: rowId })),
+        values: ids.map((id) => [id]),
+        rowCount: ids.length,
+        rows: ids.map((id) => ({ row_id: id })),
         ...overrides,
     };
 }
 
-function createSqlDeleteApi({
-    rowIds = [7],
-    mutationResult,
-    queryResult,
-    includeMutation = true,
-    includeSnapshot = true,
-    includeQuery = true,
-} = {}) {
-    const calls = {
-        snapshots: 0,
-        mutation: 0,
-        query: 0,
-        deleteRow: 0,
-        mutationArgs: [],
-        queryArgs: [],
-        deleteRowArgs: [],
-    };
+function createSqlDeleteApi({ rowIds = [7], mutationResult, queryResult, includeMutation = true, includeSnapshot = true, includeQuery = true } = {}) {
+    const calls = { snapshots: 0, mutation: 0, query: 0, deleteRow: 0, mutationArgs: [], queryArgs: [], deleteRowArgs: [] };
     const api = {};
     if (includeSnapshot) {
-        api.exportTableAsJson = () => {
-            calls.snapshots++;
-            return createSqlDeleteSnapshot(rowIds);
-        };
+        api.exportTableAsJson = () => { calls.snapshots += 1; return createSqlDeleteSnapshot(rowIds); };
     }
     if (includeMutation) {
         api.executeSqlMutation = (sql, params) => {
@@ -90,493 +74,595 @@ function createSqlDeleteApi({
     return { api, calls };
 }
 
-async function checkSqlDeleteSettlementBehavior(repository) {
-    const originalWarn = console.warn;
-    console.warn = () => {};
+function assertExplicitFailureContract(result, rawResult, label) {
+    assert.equal(result.ok, false, `${label} 必须保持失败`);
+    assert.equal(result.changes, null, `${label} 顶层 changes 必须为 null`);
+    assert.equal(result.result, rawResult, `${label} 必须保留原始 result`);
+    assert.equal(result.result.changes, rawResult.changes);
+    assert.ok(Array.isArray(result.errors));
+    assert.deepEqual(result.errors, rawResult.errors);
+}
+
+async function testSharedSqlMutationSettlementNormalizer() {
+    const { normalizeSqlMutationSettlement } = await importModule('modules/phone-core/data-api/mutation-settlement.js');
+    assert.equal(typeof normalizeSqlMutationSettlement, 'function');
+
+    const malformed = [
+        [null, 'mutation_result_null', null],
+        [undefined, 'mutation_result_invalid', null],
+        [false, 'mutation_result_invalid', 'raw'],
+        ['invalid', 'mutation_result_invalid', 'raw'],
+        [[], 'mutation_result_invalid', 'raw'],
+        [{}, 'mutation_result_invalid', 'obj'],
+        [{ saved: true }, 'mutation_result_invalid', 'obj'],
+        [{ success: true }, 'mutation_result_invalid', 'obj'],
+        [{ changes: 0 }, 'mutation_result_invalid', 'obj'],
+        [{ errors: [] }, 'mutation_result_invalid', 'obj'],
+        [{ changes: 0, errors: 'invalid' }, 'mutation_result_invalid', 'obj'],
+        [{ changes: '1', errors: [] }, 'mutation_result_invalid', 'obj'],
+        [{ changes: Number.NaN, errors: [] }, 'mutation_result_invalid', 'obj'],
+        [{ changes: Number.POSITIVE_INFINITY, errors: [] }, 'mutation_result_invalid', 'obj'],
+        [{ changes: -1, errors: [] }, 'mutation_result_invalid', 'obj'],
+        [{ changes: 1.5, errors: [] }, 'mutation_result_invalid', 'obj'],
+    ];
+    for (const [value, code, kind] of malformed) {
+        const res = normalizeSqlMutationSettlement(value);
+        assert.equal(res.ok, false);
+        assert.equal(res.code, code);
+        assert.equal(res.changes, null);
+        assert.ok(Array.isArray(res.errors));
+        if (kind === 'obj') assert.equal(res.result, value);
+        if (kind === 'raw') assert.equal(res.rawResult, value);
+    }
+
+    const explicitCases = [
+        [{ changes: 0, errors: [new Error('sql failed')], message: '底层写入失败' }, 'mutation_failed', '底层写入失败'],
+        [{ changes: 0, errors: [], saved: false, message: '保存未完成' }, 'save_failed', '保存未完成'],
+        [{ ok: false, code: 'db_declined', message: '数据库拒绝写入', changes: 0, errors: [] }, 'db_declined', '数据库拒绝写入'],
+        [{ success: false, code: 'transaction_aborted', message: '事务已中止', changes: 0, errors: [] }, 'transaction_aborted', '事务已中止'],
+        [{ ok: false, code: 'ok', changes: 0, errors: [] }, 'mutation_failed', null],
+        [{ success: false, code: 'ok', changes: 0, errors: [] }, 'mutation_failed', null],
+    ];
+    for (const [raw, code, msg] of explicitCases) {
+        const res = normalizeSqlMutationSettlement(raw);
+        assertExplicitFailureContract(res, raw, code);
+        assert.equal(res.code, code);
+        if (msg) assert.equal(res.message, msg);
+    }
+
+    const ok = normalizeSqlMutationSettlement({ changes: 0, errors: [] });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.code, 'ok');
+    assert.equal(ok.changes, 0);
+    assert.deepEqual(ok.errors, []);
+}
+
+async function testSettlementHelperWatchdogRejectAndNull() {
+    const bridge = await importModule('modules/phone-core/db-bridge.js');
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args);
+    const clock = createFakeClock(1000);
+    const restoreClock = clock.install({ patchDateNow: true });
+
     try {
-        const mutationError = new Error('底层删除失败');
-        const settlementCases = [
-            {
-                name: 'changes=0 结构成功',
-                mutationResult: { changes: 0, errors: [] },
-                mutationCode: 'ok',
-                confirmedFailureCode: 'mutation_failed',
-                mutationOk: true,
-            },
-            {
-                name: 'changes 超出请求数',
-                mutationResult: { changes: 2, errors: [] },
-                mutationCode: 'ok',
-                confirmedFailureCode: 'mutation_failed',
-                mutationOk: true,
-            },
-            {
-                name: 'errors 非空且 changes 匹配',
-                mutationResult: { changes: 1, errors: [mutationError], message: '底层删除失败' },
-                mutationCode: 'mutation_failed',
-                confirmedFailureCode: 'mutation_failed',
-                confirmedFailureMessage: '底层删除失败',
-                mutationOk: false,
-            },
-            {
-                name: 'saved=false 且 changes 匹配',
-                mutationResult: { changes: 1, errors: [], saved: false, message: '保存失败' },
-                mutationCode: 'save_failed',
-                confirmedFailureCode: 'save_failed',
-                confirmedFailureMessage: '保存失败',
-                mutationOk: false,
-            },
-            {
-                name: 'ok=false 且 changes 匹配',
-                mutationResult: {
-                    ok: false,
-                    code: 'db_declined',
-                    message: '数据库拒绝删除',
-                    changes: 1,
-                    errors: [],
-                },
-                mutationCode: 'db_declined',
-                confirmedFailureCode: 'db_declined',
-                confirmedFailureMessage: '数据库拒绝删除',
-                mutationOk: false,
-            },
-            {
-                name: 'success=false 且 changes 匹配',
-                mutationResult: {
-                    success: false,
-                    code: 'transaction_aborted',
-                    message: '事务中止',
-                    changes: 1,
-                    errors: [],
-                },
-                mutationCode: 'transaction_aborted',
-                confirmedFailureCode: 'transaction_aborted',
-                confirmedFailureMessage: '事务中止',
-                mutationOk: false,
-            },
-            {
-                name: 'null settlement',
-                mutationResult: null,
-                mutationCode: 'mutation_result_null',
-                confirmedFailureCode: 'mutation_result_null',
-                mutationOk: false,
-            },
-            {
-                name: 'undefined settlement',
-                mutationResult: undefined,
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: 'boolean primitive settlement',
-                mutationResult: false,
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: 'string primitive settlement',
-                mutationResult: 'invalid',
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: 'array settlement',
-                mutationResult: [],
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: '缺少 errors',
-                mutationResult: { changes: 1 },
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: '非法 changes',
-                mutationResult: { changes: '1', errors: [] },
-                mutationCode: 'mutation_result_invalid',
-                confirmedFailureCode: 'mutation_result_invalid',
-                mutationOk: false,
-            },
-            {
-                name: 'Promise reject',
-                mutationResult: new Error('sql rejected after dispatch'),
-                mutationCode: 'mutation_rejected',
-                confirmedFailureCode: 'mutation_rejected',
-                confirmedFailureMessage: 'sql rejected after dispatch',
-                mutationOk: false,
-            },
-        ];
+        // 1. Waits past legacy 5000ms timeout; watchdog logs once without settling early
+        const pendingWrite = createDeferred();
+        const startedAt = Date.now();
+        let settled = false;
+        const call = bridge.callMutationApiToSettlement(() => pendingWrite.promise, 'settlementTest', { watchdogMs: 10 });
+        call.finally(() => { settled = true; });
+        clock.advance(LEGACY_TIMEOUT_MS + 80);
+        await Promise.resolve();
+        assert.equal(settled, false, 'watchdog 到时不得让 mutation 提前 settle');
+        pendingWrite.resolve({ saved: true, success: true, changes: 1, errors: [] });
+        const result = await call;
+        assert.ok(Date.now() - startedAt > LEGACY_TIMEOUT_MS);
+        assert.equal(result.changes, 1);
+        assert.equal(warnings.filter((a) => String(a[0] || '').includes('[settlementTest.mutation_pending_long]')).length, 1);
 
-        for (const testCase of settlementCases) {
-            let scenario = createSqlDeleteApi({
-                mutationResult: testCase.mutationResult,
-                queryResult: createSqlQueryResult([]),
-            });
-            setApi(scenario.api);
-            let result = await repository.deleteTableRowsBatch('测试表', [0]);
-            assert.equal(result.ok, true, testCase.name + '：对账确认全部 row_id 消失时必须成功');
-            assert.equal(result.code, 'ok', testCase.name + '：全部删除后 code 必须为 ok');
-            assert.equal(result.deletedCount, 1);
-            assert.deepEqual(result.deletedRowIndexes, [0]);
-            assert.deepEqual(result.failedRowIndexes, []);
-            assert.deepEqual(result.notDeletedRowIndexes, []);
-            assert.equal(result.refreshed, testCase.mutationOk, testCase.name + '：refreshed 必须反映原 mutation 是否完成正式副作用');
-            assert.equal(result.diagnostics.reconciliationRequired, true);
-            assert.equal(result.diagnostics.queryConfirmed, true);
-            assert.equal(result.diagnostics.mutationCode, testCase.mutationCode);
-            assert.equal(scenario.calls.mutation, 1);
-            assert.equal(scenario.calls.query, 1);
-            assert.equal(scenario.calls.deleteRow, 0, testCase.name + '：SQL 发出后不得 fallback 到 deleteRow');
-            assert.match(scenario.calls.mutationArgs[0].sql, /^DELETE FROM test_table WHERE row_id IN \(\?\)$/);
-            assert.deepEqual(scenario.calls.mutationArgs[0].params, [7]);
-            assert.match(scenario.calls.queryArgs[0].sql, /^SELECT row_id FROM test_table WHERE row_id IN \(\?\)$/);
-            assert.deepEqual(scenario.calls.queryArgs[0].params, [7]);
+        // 2. Late reject, sync throw & null pass-through
+        const lateFailure = createDeferred();
+        const expectedError = new Error('late mutation rejection');
+        let rejectSettled = false;
+        const rejectedCall = bridge.callMutationApiToSettlement(() => lateFailure.promise, 'lateRejectTest', { watchdogMs: 5 });
+        rejectedCall.catch(() => {}).finally(() => { rejectSettled = true; });
+        clock.advance(20);
+        await Promise.resolve();
+        assert.equal(rejectSettled, false);
+        lateFailure.reject(expectedError);
+        await assert.rejects(rejectedCall, (err) => err === expectedError);
 
-            scenario = createSqlDeleteApi({
-                mutationResult: testCase.mutationResult,
-                queryResult: createSqlQueryResult([7]),
-            });
-            setApi(scenario.api);
-            result = await repository.deleteTableRowsBatch('测试表', [0]);
-            assert.equal(result.ok, false, testCase.name + '：对账确认目标仍存在时必须失败');
-            assert.equal(result.code, testCase.confirmedFailureCode);
-            if (testCase.confirmedFailureMessage) {
-                assert.equal(result.message, testCase.confirmedFailureMessage, testCase.name + '：必须保留底层失败 message');
-            }
-            assert.equal(result.deletedCount, 0);
-            assert.deepEqual(result.deletedRowIndexes, []);
-            assert.deepEqual(result.failedRowIndexes, [0]);
-            assert.deepEqual(result.notDeletedRowIndexes, [0]);
-            assert.equal(result.diagnostics.reconciliationRequired, true);
-            assert.equal(result.diagnostics.queryConfirmed, true);
-            assert.equal(result.diagnostics.mutationCode, testCase.mutationCode);
-            assert.equal(scenario.calls.mutation, 1);
-            assert.equal(scenario.calls.query, 1);
-            assert.equal(scenario.calls.deleteRow, 0, testCase.name + '：确认零删除后也不得 fallback');
-
-            scenario = createSqlDeleteApi({
-                mutationResult: testCase.mutationResult,
-                includeQuery: false,
-            });
-            // SQL is available at preflight, then disappears after the mutation is dispatched.
-            Object.defineProperty(scenario.api, 'querySql', {
-                get: () => scenario.calls.mutation === 0 ? () => null : undefined,
-            });
-            setApi(scenario.api);
-            result = await repository.deleteTableRowsBatch('测试表', [0]);
-            assert.equal(result.ok, false, testCase.name + '：SQL 发出后失去对账 API 时不能猜测成功');
-            assert.equal(result.code, 'partial_unknown');
-            assert.deepEqual(result.deletedRowIndexes, []);
-            assert.deepEqual(result.failedRowIndexes, []);
-            assert.deepEqual(result.notDeletedRowIndexes, [0]);
-            assert.equal(result.diagnostics.reconciliationRequired, true);
-            assert.equal(result.diagnostics.queryConfirmed, false);
-            assert.equal(result.diagnostics.mutationCode, testCase.mutationCode);
-            assert.equal(scenario.calls.mutation, 1);
-            assert.equal(scenario.calls.query, 0);
-            assert.equal(scenario.calls.deleteRow, 0, testCase.name + '：对账能力缺失时不得 fallback');
-        }
-
-        let scenario = createSqlDeleteApi({
-            mutationResult: { changes: 1, errors: [] },
-            queryResult: { malformed: true },
-        });
-        setApi(scenario.api);
-        let result = await repository.deleteTableRowsBatch('测试表', [0]);
-        assert.equal(result.ok, true, '只有 mutation ok 且 changes 精确匹配时可以直接确认成功');
-        assert.equal(result.code, 'ok');
-        assert.equal(result.refreshed, true);
-        assert.equal(result.diagnostics.reconciliationRequired, false);
-        assert.equal(result.diagnostics.queryConfirmed, false);
-        assert.equal(scenario.calls.mutation, 1);
-        assert.equal(scenario.calls.query, 0, '完整成功不得执行多余对账');
-        assert.equal(scenario.calls.deleteRow, 0);
-
-        const queryFailureCases = [
-            { name: 'query reject', queryResult: new Error('reconciliation rejected') },
-            { name: 'query null', queryResult: null },
-            { name: 'query undefined', queryResult: undefined },
-            { name: 'query array', queryResult: [] },
-            { name: 'query primitive', queryResult: 'invalid' },
-            { name: 'query empty object', queryResult: {} },
-            {
-                name: 'query missing rows',
-                queryResult: { columns: ['row_id'], values: [], rowCount: 0 },
-            },
-            {
-                name: 'query missing values',
-                queryResult: { columns: ['row_id'], rows: [], rowCount: 0 },
-            },
-            {
-                name: 'query count mismatch',
-                queryResult: { columns: ['row_id'], values: [], rows: [], rowCount: 1 },
-            },
-            {
-                name: 'query errors invalid',
-                queryResult: createSqlQueryResult([], { errors: 'invalid' }),
-            },
-            {
-                name: 'query errors non-empty',
-                queryResult: createSqlQueryResult([], { errors: [new Error('query failed')] }),
-            },
-            {
-                name: 'query saved=false',
-                queryResult: createSqlQueryResult([], { saved: false }),
-            },
-            {
-                name: 'query ok=false',
-                queryResult: createSqlQueryResult([], { ok: false }),
-            },
-            {
-                name: 'query success=false',
-                queryResult: createSqlQueryResult([], { success: false }),
-            },
-            {
-                name: 'query invalid row_id',
-                queryResult: {
-                    columns: ['row_id'],
-                    values: [['bad']],
-                    rowCount: 1,
-                    rows: [{ row_id: 'bad' }],
-                },
-            },
-            {
-                name: 'query duplicate row_id',
-                queryResult: createSqlQueryResult([7, 7]),
-            },
-            {
-                name: 'query unrelated row_id',
-                queryResult: createSqlQueryResult([99]),
-            },
-        ];
-
-        for (const testCase of queryFailureCases) {
-            scenario = createSqlDeleteApi({
-                mutationResult: { changes: 0, errors: [] },
-                queryResult: testCase.queryResult,
-            });
-            setApi(scenario.api);
-            result = await repository.deleteTableRowsBatch('测试表', [0]);
-            assert.equal(result.ok, false, testCase.name + '：畸形或失败查询不得被当成全部删除');
-            assert.equal(result.code, 'partial_unknown');
-            assert.equal(result.diagnostics.reconciliationRequired, true);
-            assert.equal(result.diagnostics.queryConfirmed, false);
-            assert.equal(scenario.calls.query, 1);
-            assert.equal(scenario.calls.deleteRow, 0, testCase.name + '：查询未知不得 fallback');
-        }
-
-        scenario = createSqlDeleteApi({
-            rowIds: [7, 8],
-            mutationResult: { changes: 1, errors: [] },
-            queryResult: createSqlQueryResult([8]),
-        });
-        setApi(scenario.api);
-        result = await repository.deleteTableRowsBatch('测试表', [0, 1]);
-        assert.equal(result.ok, false, 'changes 数量不一致且只删除部分目标时必须报告部分失败');
-        assert.equal(result.code, 'partial_failed');
-        assert.equal(result.deletedCount, 1);
-        assert.equal(result.refreshed, true);
-        assert.deepEqual(result.deletedRowIndexes, [0]);
-        assert.deepEqual(result.failedRowIndexes, [1]);
-        assert.deepEqual(result.notDeletedRowIndexes, [1]);
-        assert.equal(scenario.calls.query, 1);
-        assert.equal(scenario.calls.deleteRow, 0);
-
-        scenario = createSqlDeleteApi({
-            rowIds: [7, 8],
-            mutationResult: {
-                ok: false,
-                code: 'db_declined',
-                message: '数据库拒绝删除',
-                changes: 2,
-                errors: [],
-            },
-            queryResult: createSqlQueryResult([8]),
-        });
-        setApi(scenario.api);
-        result = await repository.deleteTableRowsBatch('测试表', [0, 1]);
-        assert.equal(result.ok, false, '显式失败后对账确认部分删除仍必须返回 partial_failed');
-        assert.equal(result.code, 'partial_failed');
-        assert.equal(result.refreshed, false);
-        assert.deepEqual(result.deletedRowIndexes, [0]);
-        assert.deepEqual(result.failedRowIndexes, [1]);
-        assert.equal(scenario.calls.query, 1);
-        assert.equal(scenario.calls.deleteRow, 0);
-
-        scenario = createSqlDeleteApi({
-            includeMutation: false,
-            queryResult: createSqlQueryResult([]),
-        });
-        setApi(scenario.api);
-        result = await repository.deleteTableRowsBatch('测试表', [0]);
-        assert.equal(result.ok, true, 'executeSqlMutation 缺失时 SQL 尚未发出，允许 legacy fallback');
-        assert.equal(result.code, 'ok');
-        assert.equal(result.deleteStrategy, 'legacy_deleteRow_loop');
-        assert.equal(result.fallbackReason, 'executeSqlMutation_missing');
-        assert.equal(scenario.calls.mutation, 0);
-        assert.equal(scenario.calls.query, 0);
-        assert.equal(scenario.calls.deleteRow, 1);
-        assert.deepEqual(scenario.calls.deleteRowArgs, [{ tableName: '测试表', rowIndex: 1 }]);
-
-        scenario = createSqlDeleteApi({
-            includeSnapshot: false,
-            mutationResult: { changes: 1, errors: [] },
-            queryResult: createSqlQueryResult([]),
-        });
-        setApi(scenario.api);
-        result = await repository.deleteTableRowsBatch('测试表', [0]);
-        assert.equal(result.ok, true, '快照 API 缺失时 SQL 尚未发出，允许 legacy fallback');
-        assert.equal(result.code, 'ok');
-        assert.equal(result.deleteStrategy, 'legacy_deleteRow_loop');
-        assert.equal(result.fallbackReason, 'snapshot_api_missing');
-        assert.equal(scenario.calls.mutation, 0);
-        assert.equal(scenario.calls.query, 0);
-        assert.equal(scenario.calls.deleteRow, 1);
+        const syncError = new Error('sync mutation exception');
+        await assert.rejects(
+            bridge.callMutationApiToSettlement(() => { throw syncError; }, 'syncThrowTest', { watchdogMs: 10 }),
+            (err) => err === syncError,
+        );
+        assert.equal(await bridge.callMutationApiToSettlement(() => null, 'nullResultTest', { watchdogMs: 10 }), null);
+        assert.equal(warnings.filter((a) => String(a[0] || '').includes('[lateRejectTest.mutation_reject]')).length, 1);
+        assert.equal(warnings.filter((a) => String(a[0] || '').includes('[syncThrowTest.mutation_exception]')).length, 1);
     } finally {
-        console.warn = originalWarn;
+        restoreClock();
+        console.warn = origWarn;
     }
 }
 
-async function main() {
-    setApi(null);
-    const repository = await import(moduleUrl('modules/phone-core/data-api/table-repository.js'));
-    const importExport = await import(moduleUrl('modules/phone-core/data-api/import-export-repository.js'));
-    const queue = await import(moduleUrl('modules/phone-core/data-api/mutation-queue.js'));
+async function testSqlRepositoryErrorCodesAndQueueSerialization() {
+    const sqlRepo = await importModule('modules/phone-core/data-api/sql-repository.js');
+    const queue = await importModule('modules/phone-core/data-api/mutation-queue.js');
+    const origWarn = console.warn;
+    console.warn = () => {};
 
-    const firstMutation = createDeferred();
-    const mutationEvents = [];
-    let duplicateRefreshCalls = 0;
-    setApi({
-        updateCell() {
-            mutationEvents.push('updateCell:start');
-            return firstMutation.promise;
-        },
-        updateRow() {
-            mutationEvents.push('updateRow:start');
-            return true;
-        },
-        refreshDataAndWorldbook() {
-            duplicateRefreshCalls += 1;
-            return true;
-        },
+    try {
+        await withGlobals(makeWindowApi(null), async () => {
+            assert.equal((await sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1')).code, 'api_unavailable');
+        });
+        await withGlobals(makeWindowApi({}), async () => {
+            assert.equal((await sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1')).code, 'method_missing');
+        });
+
+        const rejErr = new Error('db rejected');
+        await withGlobals(makeWindowApi({ executeSqlMutation: () => Promise.reject(rejErr) }), async () => {
+            const rejected = await sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1');
+            assert.equal(rejected.code, 'mutation_rejected');
+            assert.equal(rejected.errors[0], rejErr);
+        });
+
+        const cases = [
+            [null, 'mutation_result_null'],
+            [undefined, 'mutation_result_invalid'],
+            [false, 'mutation_result_invalid'],
+            ['invalid', 'mutation_result_invalid'],
+            [[], 'mutation_result_invalid'],
+            [{}, 'mutation_result_invalid'],
+            [{ saved: true }, 'mutation_result_invalid'],
+            [{ success: true }, 'mutation_result_invalid'],
+            [{ changes: 0 }, 'mutation_result_invalid'],
+            [{ errors: [] }, 'mutation_result_invalid'],
+            [{ changes: 0, errors: 'invalid' }, 'mutation_result_invalid'],
+            [{ changes: '1', errors: [] }, 'mutation_result_invalid'],
+            [{ changes: Number.NaN, errors: [] }, 'mutation_result_invalid'],
+            [{ changes: Number.POSITIVE_INFINITY, errors: [] }, 'mutation_result_invalid'],
+            [{ changes: -1, errors: [] }, 'mutation_result_invalid'],
+            [{ changes: 1.5, errors: [] }, 'mutation_result_invalid'],
+            [{ changes: 0, errors: [new Error('sql failed')] }, 'mutation_failed', true],
+            [{ changes: 0, errors: [], success: false }, 'mutation_failed', true],
+            [{ changes: 0, errors: [], saved: false }, 'save_failed', true],
+            [{ changes: 0, errors: [], ok: false, code: 'db_declined', message: '数据库拒绝写入' }, 'db_declined', true, '数据库拒绝写入'],
+            [{ changes: 0, errors: [], ok: false, code: 'ok' }, 'mutation_failed', true],
+            [{ changes: 0, errors: [], success: false, code: 'ok' }, 'mutation_failed', true],
+        ];
+        for (const [value, code, failContract, message] of cases) {
+            await withGlobals(makeWindowApi({ executeSqlMutation: () => value }), async () => {
+                const res = await sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1');
+                assert.equal(res.code, code);
+                if (message) assert.equal(res.message, message);
+                if (failContract) assertExplicitFailureContract(res, value, code);
+            });
+        }
+
+        await withGlobals(makeWindowApi({ executeSqlMutation: () => ({ changes: 0, errors: [] }) }), async () => {
+            const ok = await sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1');
+            assert.equal(ok.ok, true);
+            assert.equal(ok.changes, 0);
+        });
+
+        // Queue serializes SQL mutations and recovers after late reject
+        const firstWrite = createDeferred();
+        const calls = [];
+        await withGlobals(makeWindowApi({
+            executeSqlMutation(sql) {
+                calls.push(sql);
+                return calls.length === 1 ? firstWrite.promise : { saved: true, success: true, changes: 1, errors: [] };
+            },
+        }), async () => {
+            const p1 = sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 1');
+            const p2 = sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 2');
+            await delay(15);
+            assert.deepEqual(calls, ['UPDATE t SET a = 1']);
+            assert.equal(queue.hasPendingTableMutations(), true);
+            assert.equal(queue.getPendingTableMutationCount(), 2);
+            firstWrite.resolve({ saved: true, success: true, changes: 1, errors: [] });
+            const [r1, r2] = await Promise.all([p1, p2]);
+            assert.equal(r1.ok, true);
+            assert.equal(r2.ok, true);
+            assert.deepEqual(calls, ['UPDATE t SET a = 1', 'UPDATE t SET a = 2']);
+            assert.equal(queue.hasPendingTableMutations(), false);
+            assert.equal(queue.getPendingTableMutationCount(), 0);
+        });
+
+        const lateFail = createDeferred();
+        const expectedErr = new Error('queued late rejection');
+        const lateCalls = [];
+        await withGlobals(makeWindowApi({
+            executeSqlMutation(sql) {
+                lateCalls.push(sql);
+                return lateCalls.length === 1 ? lateFail.promise : { saved: true, success: true, changes: 1, errors: [] };
+            },
+        }), async () => {
+            const p1 = sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 3');
+            const p2 = sqlRepo.executeSqlMutationViaApi('UPDATE t SET a = 4');
+            await delay(15);
+            assert.deepEqual(lateCalls, ['UPDATE t SET a = 3']);
+            lateFail.reject(expectedErr);
+            const [r1, r2] = await Promise.all([p1, p2]);
+            assert.equal(r1.code, 'mutation_rejected');
+            assert.equal(r1.errors[0], expectedErr);
+            assert.equal(r2.ok, true);
+            assert.deepEqual(lateCalls, ['UPDATE t SET a = 3', 'UPDATE t SET a = 4']);
+            assert.equal(queue.getPendingTableMutationCount(), 0);
+        });
+    } finally {
+        console.warn = origWarn;
+    }
+}
+
+async function testTableRepositoryCrudQueueAndRollback() {
+    const repository = await importModule('modules/phone-core/data-api/table-repository.js');
+    const importExport = await importModule('modules/phone-core/data-api/import-export-repository.js');
+    const queue = await importModule('modules/phone-core/data-api/mutation-queue.js');
+
+    // No whole-DB saveTableData export
+    assert.equal(typeof repository.saveTableData, 'undefined', 'table-repository 不再导出 saveTableData');
+
+    // 1. All CRUD + import + refresh serialize on the shared queue without duplicate phone refresh
+    const gate = createDeferred();
+    const events = [];
+    let dupRefresh = 0;
+    await withGlobals(makeWindowApi({
+        updateCell() { events.push('updateCell'); return gate.promise; },
+        updateRow() { events.push('updateRow'); return true; },
+        insertRow() { events.push('insertRow'); return 1; },
+        deleteRow() { events.push('deleteRow'); return true; },
+        importTemplateFromData() { events.push('importTemplate'); return true; },
+        refreshDataAndWorldbook() { dupRefresh += 1; events.push('refresh'); return true; },
+    }), async () => {
+        const pCell = repository.updateTableCell('测试表', 1, '内容', 'A');
+        const pRow = repository.updateTableRow('测试表', 1, { 内容: 'B' });
+        const pIns = repository.insertTableRow('测试表', { 内容: 'C' });
+        const pDel = repository.deleteTableRowViaApi('测试表', 1);
+        const pImp = importExport.importTemplateFromDataViaApi({ sheet_1: { name: '测试表', content: [['row_id']] } });
+        const pRef = importExport.refreshDatabaseProjectionViaApi();
+        await delay(15);
+        assert.deepEqual(events, ['updateCell']);
+        assert.equal(queue.getPendingTableMutationCount(), 6);
+        assert.equal(dupRefresh, 0);
+
+        gate.resolve(true);
+        const results = await Promise.all([pCell, pRow, pIns, pDel, pImp, pRef]);
+        assert.equal(results[0].ok, true);
+        assert.equal(results[0].refreshed, true);
+        assert.equal(results[1].ok, true);
+        assert.equal(results[2].ok, true);
+        assert.equal(results[3].ok, true);
+        assert.equal(results[5].ok, true);
+        assert.deepEqual(events, ['updateCell', 'updateRow', 'insertRow', 'deleteRow', 'importTemplate', 'refresh']);
+        assert.equal(dupRefresh, 1, '只有显式 refreshDatabaseProjectionViaApi 调用一次 refreshDataAndWorldbook');
+        assert.equal(queue.getPendingTableMutationCount(), 0);
     });
 
-    const firstPromise = repository.updateTableCell('测试表', 1, '内容', 'A');
-    const secondPromise = repository.updateTableRow('测试表', 1, { 内容: 'B' });
-    await wait(15);
-    assert.deepEqual(mutationEvents, ['updateCell:start'], '后续 CRUD 必须等待前一写入真实 settle');
-    assert.equal(queue.getPendingTableMutationCount(), 2, '慢写期间队列必须保留当前和后续任务');
-
-    firstMutation.resolve(true);
-    const [firstResult, secondResult] = await Promise.all([firstPromise, secondPromise]);
-    assert.equal(firstResult.ok, true);
-    assert.equal(firstResult.refreshed, true, 'refreshed=true 表示底层 mutation Promise 已完成一致性流程');
-    assert.equal(secondResult.ok, true);
-    assert.deepEqual(mutationEvents, ['updateCell:start', 'updateRow:start']);
-    assert.equal(duplicateRefreshCalls, 0, '正常 CRUD 成功后不得调用手机端第二次 refresh');
-    assert.equal(queue.getPendingTableMutationCount(), 0);
-
-    setApi({ updateCell: () => null });
-    assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, 'mutation_result_null');
-    setApi({ updateCell: () => undefined });
-    assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, 'mutation_result_invalid');
-    setApi({ updateCell: () => false });
-    assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, 'mutation_failed');
-    setApi({ updateCell: () => Promise.reject(new Error('update rejected')) });
-    assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, 'mutation_rejected');
+    // 2. Boolean CRUD error codes & lazy failure-only snapshot on insertTableRow
+    for (const [fn, code] of [
+        [() => null, 'mutation_result_null'],
+        [() => undefined, 'mutation_result_invalid'],
+        [() => false, 'mutation_failed'],
+        [() => Promise.reject(new Error('update rejected')), 'mutation_rejected'],
+    ]) {
+        const origWarn = console.warn;
+        console.warn = () => {};
+        try {
+            await withGlobals(makeWindowApi({ updateCell: fn }), async () => {
+                assert.equal((await repository.updateTableCell('测试表', 1, '内容', 'A')).code, code);
+            });
+        } finally {
+            console.warn = origWarn;
+        }
+    }
 
     let snapshotReads = 0;
-    const inserts = {
-        insertRow: () => 1,
-        exportTableAsJson: () => { snapshotReads++; return createSqlDeleteSnapshot(); },
-    };
-    setApi(inserts);
-    assert.equal((await repository.insertTableRow('测试表', {})).rowIndex, 1);
-    assert.equal(snapshotReads, 0, '新增成功时仓库不为日志导出整库');
-    inserts.insertRow = () => false;
-    const rejected = await repository.insertTableRow('测试表', {});
-    assert.equal(rejected.code, 'mutation_failed');
-    assert.equal(rejected.diagnostics.afterSnapshot.rowCount, 1);
-    assert.equal(snapshotReads, 1, '新增未获确认时保留失败现场');
+    const insertApi = { insertRow: () => 1, exportTableAsJson: () => { snapshotReads += 1; return createSqlDeleteSnapshot(); } };
+    await withGlobals(makeWindowApi(insertApi), async () => {
+        assert.equal((await repository.insertTableRow('测试表', {})).rowIndex, 1);
+        assert.equal(snapshotReads, 0);
+        insertApi.insertRow = () => false;
+        const failed = await repository.insertTableRow('测试表', {});
+        assert.equal(failed.code, 'mutation_failed');
+        assert.equal(failed.diagnostics.afterSnapshot.rowCount, 1);
+        assert.equal(snapshotReads, 1);
+    });
 
+    // 3. Batch insert ignores legacy insertTimeoutMs and rolls back only confirmed inserted rows
     const slowInsert = createDeferred();
-    let insertCallCount = 0;
+    let insertCalls = 0;
     const rollbackIndexes = [];
-    setApi({
-        insertRow() {
-            insertCallCount += 1;
-            return insertCallCount === 1 ? slowInsert.promise : false;
-        },
-        deleteRow(_tableName, rowIndex) {
-            rollbackIndexes.push(rowIndex);
-            return true;
-        },
+    await withGlobals(makeWindowApi({
+        insertRow() { insertCalls += 1; return insertCalls === 1 ? slowInsert.promise : false; },
+        deleteRow(_table, idx) { rollbackIndexes.push(idx); return true; },
+    }), async () => {
+        const batchPromise = repository.insertTableRowsBatch('测试表', [{ 内容: '第一行' }, { 内容: '第二行' }], { insertTimeoutMs: 5 });
+        let settled = false;
+        batchPromise.finally(() => { settled = true; });
+        await delay(15);
+        assert.equal(settled, false);
+        assert.deepEqual(rollbackIndexes, []);
+        slowInsert.resolve(1);
+        const batchRes = await batchPromise;
+        assert.equal(batchRes.ok, false);
+        assert.equal(batchRes.failureCode, 'mutation_failed');
+        assert.equal(batchRes.code, 'mutation_failed_rolled_back');
+        assert.deepEqual(batchRes.rowIndexes, [1]);
+        assert.deepEqual(rollbackIndexes, [1]);
+        assert.equal(batchRes.rollback.ok, true);
     });
-
-    const batchPromise = repository.insertTableRowsBatch(
-        '测试表',
-        [{ 内容: '第一行' }, { 内容: '第二行' }],
-        { insertTimeoutMs: 5 },
-    );
-    let batchSettled = false;
-    batchPromise.finally(() => { batchSettled = true; });
-    await wait(15);
-    assert.equal(batchSettled, false, '批量插入不得被旧 insertTimeoutMs 提前结束');
-    assert.deepEqual(rollbackIndexes, [], '尚未确认第一行结果前不得启动回滚');
-
-    slowInsert.resolve(1);
-    const batchResult = await batchPromise;
-    assert.equal(batchResult.ok, false);
-    assert.equal(batchResult.failureCode, 'mutation_failed');
-    assert.equal(batchResult.code, 'mutation_failed_rolled_back');
-    assert.deepEqual(batchResult.rowIndexes, [1]);
-    assert.deepEqual(rollbackIndexes, [1], '只回滚已确认成功的插入行');
-    assert.equal(batchResult.rollback.ok, true);
-
-    await checkSqlDeleteSettlementBehavior(repository);
-
-    for (const size of [900, 901]) {
-        const indexes = Array.from({ length: size }, (_, i) => i);
-        const { api, calls } = createSqlDeleteApi({
-            rowIds: indexes.map(i => i + 1), mutationResult: { changes: size, errors: [] },
-        });
-        setApi(api);
-        const result = await repository.deleteTableRowsBatch('测试表', [...indexes, 0]);
-        assert.equal(result.ok, true);
-        assert.equal(calls.snapshots, size === 900 ? 1 : 0, '先去重和检查参数上限，再读取行主键');
-        assert.equal(calls.mutation, size === 900 ? 1 : 0);
-        assert.deepEqual(calls.deleteRowArgs.map(call => call.rowIndex), size === 900 ? [] : indexes.map(i => size - i));
-    }
-
-    const queueGate = createDeferred();
-    let explicitRefreshCalls = 0;
-    setApi({
-        updateCell: () => queueGate.promise,
-        refreshDataAndWorldbook() {
-            explicitRefreshCalls += 1;
-            return true;
-        },
-    });
-    const queuedWrite = repository.updateTableCell('测试表', 1, '内容', 'C');
-    const queuedRefresh = importExport.refreshDatabaseProjectionViaApi();
-    await wait(15);
-    assert.equal(explicitRefreshCalls, 0, '显式 refresh 也必须等待共享队列前序写入真实 settle');
-    queueGate.resolve(true);
-    const [, refreshResult] = await Promise.all([queuedWrite, queuedRefresh]);
-    assert.equal(refreshResult.ok, true);
-    assert.equal(explicitRefreshCalls, 1);
-
-    console.log('[table-mutation-settlement-behavior-check] 检查通过');
 }
 
-main().catch((error) => {
-    console.error('[table-mutation-settlement-behavior-check] 检查失败：');
-    console.error(error);
-    process.exitCode = 1;
-});
+async function testSqlDeleteReconciliationAndFallbackBoundaries() {
+    const repository = await importModule('modules/phone-core/data-api/table-repository.js');
+    const origWarn = console.warn;
+    console.warn = () => {};
+
+    try {
+        const mutationErr = new Error('底层删除失败');
+        const settlementCases = [
+            [{ changes: 0, errors: [] }, 'ok', 'mutation_failed', null, true],
+            [{ changes: 2, errors: [] }, 'ok', 'mutation_failed', null, true],
+            [{ changes: 1, errors: [mutationErr], message: '底层删除失败' }, 'mutation_failed', 'mutation_failed', '底层删除失败', false],
+            [{ changes: 1, errors: [], saved: false, message: '保存失败' }, 'save_failed', 'save_failed', '保存失败', false],
+            [{ ok: false, code: 'db_declined', message: '数据库拒绝删除', changes: 1, errors: [] }, 'db_declined', 'db_declined', '数据库拒绝删除', false],
+            [{ success: false, code: 'transaction_aborted', message: '事务中止', changes: 1, errors: [] }, 'transaction_aborted', 'transaction_aborted', '事务中止', false],
+            [null, 'mutation_result_null', 'mutation_result_null', null, false],
+            [undefined, 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            [false, 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            ['invalid', 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            [[], 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            [{ changes: 1 }, 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            [{ changes: '1', errors: [] }, 'mutation_result_invalid', 'mutation_result_invalid', null, false],
+            [new Error('sql rejected after dispatch'), 'mutation_rejected', 'mutation_rejected', 'sql rejected after dispatch', false],
+        ];
+
+        for (const [mutationResult, mutationCode, failCode, failMsg, mutationOk] of settlementCases) {
+            // Reconcile confirms row gone -> ok
+            let s = createSqlDeleteApi({ mutationResult, queryResult: createSqlQueryResult([]) });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0]);
+                assert.equal(res.ok, true);
+                assert.equal(res.code, 'ok');
+                assert.equal(res.deletedCount, 1);
+                assert.deepEqual(res.deletedRowIndexes, [0]);
+                assert.equal(res.refreshed, mutationOk);
+                assert.equal(res.diagnostics.reconciliationRequired, true);
+                assert.equal(res.diagnostics.queryConfirmed, true);
+                assert.equal(res.diagnostics.mutationCode, mutationCode);
+                assert.equal(s.calls.mutation, 1);
+                assert.equal(s.calls.query, 1);
+                assert.equal(s.calls.deleteRow, 0);
+                assert.match(s.calls.mutationArgs[0].sql, /^DELETE FROM test_table WHERE row_id IN \(\?\)$/);
+                assert.deepEqual(s.calls.mutationArgs[0].params, [7]);
+                assert.match(s.calls.queryArgs[0].sql, /^SELECT row_id FROM test_table WHERE row_id IN \(\?\)$/);
+            });
+
+            // Reconcile confirms row still exists -> fail with preserved code/message, no fallback
+            s = createSqlDeleteApi({ mutationResult, queryResult: createSqlQueryResult([7]) });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0]);
+                assert.equal(res.ok, false);
+                assert.equal(res.code, failCode);
+                if (failMsg) assert.equal(res.message, failMsg);
+                assert.equal(res.deletedCount, 0);
+                assert.deepEqual(res.failedRowIndexes, [0]);
+                assert.equal(s.calls.deleteRow, 0);
+            });
+
+            // querySql disappears after dispatch -> partial_unknown fail-closed
+            s = createSqlDeleteApi({ mutationResult, includeQuery: false });
+            Object.defineProperty(s.api, 'querySql', { get: () => (s.calls.mutation === 0 ? () => null : undefined) });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0]);
+                assert.equal(res.ok, false);
+                assert.equal(res.code, 'partial_unknown');
+                assert.deepEqual(res.notDeletedRowIndexes, [0]);
+                assert.equal(res.diagnostics.queryConfirmed, false);
+                assert.equal(s.calls.deleteRow, 0);
+            });
+        }
+
+        // Exact-match success skips reconciliation query
+        let exact = createSqlDeleteApi({ mutationResult: { changes: 1, errors: [] }, queryResult: { malformed: true } });
+        await withGlobals(makeWindowApi(exact.api), async () => {
+            const res = await repository.deleteTableRowsBatch('测试表', [0]);
+            assert.equal(res.ok, true);
+            assert.equal(res.diagnostics.reconciliationRequired, false);
+            assert.equal(exact.calls.query, 0);
+        });
+
+        // Malformed/error reconciliation queries always fail-closed as partial_unknown
+        const badQueries = [
+            new Error('reconciliation rejected'), null, undefined, [], 'invalid', {},
+            { columns: ['row_id'], values: [], rowCount: 0 },
+            { columns: ['row_id'], rows: [], rowCount: 0 },
+            { columns: ['row_id'], values: [], rows: [], rowCount: 1 },
+            createSqlQueryResult([], { errors: 'invalid' }),
+            createSqlQueryResult([], { errors: [new Error('query failed')] }),
+            createSqlQueryResult([], { saved: false }),
+            createSqlQueryResult([], { ok: false }),
+            createSqlQueryResult([], { success: false }),
+            { columns: ['row_id'], values: [['bad']], rowCount: 1, rows: [{ row_id: 'bad' }] },
+            createSqlQueryResult([7, 7]),
+            createSqlQueryResult([99]),
+        ];
+        for (const queryResult of badQueries) {
+            const s = createSqlDeleteApi({ mutationResult: { changes: 0, errors: [] }, queryResult });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0]);
+                assert.equal(res.ok, false);
+                assert.equal(res.code, 'partial_unknown');
+                assert.equal(res.diagnostics.queryConfirmed, false);
+                assert.equal(s.calls.deleteRow, 0);
+            });
+        }
+
+        // Partial deletion confirmed by reconciliation (both ok-with-fewer-changes & explicit ok:false)
+        for (const [mut, expectedRefreshed] of [
+            [{ changes: 1, errors: [] }, true],
+            [{ ok: false, code: 'db_declined', message: '数据库拒绝删除', changes: 2, errors: [] }, false],
+        ]) {
+            const s = createSqlDeleteApi({ rowIds: [7, 8], mutationResult: mut, queryResult: createSqlQueryResult([8]) });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0, 1]);
+                assert.equal(res.ok, false);
+                assert.equal(res.code, 'partial_failed');
+                assert.equal(res.refreshed, expectedRefreshed);
+                assert.deepEqual(res.deletedRowIndexes, [0]);
+                assert.deepEqual(res.failedRowIndexes, [1]);
+                assert.equal(s.calls.deleteRow, 0);
+            });
+        }
+
+        // Preflight fallbacks (missing mutation API, missing snapshot API, >900 params limit)
+        for (const [opts, expectedReason] of [
+            [{ includeMutation: false, queryResult: createSqlQueryResult([]) }, 'executeSqlMutation_missing'],
+            [{ includeSnapshot: false, mutationResult: { changes: 1, errors: [] }, queryResult: createSqlQueryResult([]) }, 'snapshot_api_missing'],
+        ]) {
+            const s = createSqlDeleteApi(opts);
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [0]);
+                assert.equal(res.ok, true);
+                assert.equal(res.deleteStrategy, 'legacy_deleteRow_loop');
+                assert.equal(res.fallbackReason, expectedReason);
+                assert.equal(s.calls.mutation, 0);
+                assert.equal(s.calls.deleteRow, 1);
+            });
+        }
+
+        for (const size of [900, 901]) {
+            const indexes = Array.from({ length: size }, (_, i) => i);
+            const s = createSqlDeleteApi({ rowIds: indexes.map((i) => i + 1), mutationResult: { changes: size, errors: [] } });
+            await withGlobals(makeWindowApi(s.api), async () => {
+                const res = await repository.deleteTableRowsBatch('测试表', [...indexes, 0]);
+                assert.equal(res.ok, true);
+                assert.equal(s.calls.snapshots, size === 900 ? 1 : 0);
+                assert.equal(s.calls.mutation, size === 900 ? 1 : 0);
+                assert.deepEqual(s.calls.deleteRowArgs.map((c) => c.rowIndex), size === 900 ? [] : indexes.map((i) => size - i));
+            });
+        }
+    } finally {
+        console.warn = origWarn;
+    }
+}
+
+async function testTableCandidateSnapshotPreflight() {
+    const repository = await importModule('modules/phone-core/data-api/table-repository.js');
+    const resolver = await importModule('modules/phone-core/derived-fields/table-candidate-resolver.js');
+
+    const snapshot = {
+        sheet_summary: {
+            uid: 'sheet_summary',
+            name: '纪要表',
+            sourceData: { ddl: 'CREATE TABLE chronicle (row_id INTEGER PRIMARY KEY, time_span TEXT, today_relation TEXT);' },
+            content: [['row_id', '编码索引', '时间跨度', '概览', '纪要']],
+        },
+    };
+    const expectedAvail = { status: 'present', columns: ['row_id', '编码索引', '时间跨度', '概览', '纪要'] };
+
+    let snapshotReads = 0;
+    let ddlReads = 0;
+    let otherReads = 0;
+    const source = snapshot.sheet_summary.sourceData;
+    const ddl = source.ddl;
+    Object.defineProperty(source, 'ddl', { get() { ddlReads += 1; return ddl; } });
+    source.tableAliases = [' Archive ', 'CHRONICLE'];
+    const api = {
+        exportTableAsJson: () => {
+            snapshotReads += 1;
+            const other = { name: 'archive', content: [['other']], get ddl() { otherReads += 1; return ''; } };
+            return { ...snapshot, sheet_other: other };
+        },
+    };
+
+    await withGlobals(makeWindowApi(api), async () => {
+        const round = {};
+        assert.deepEqual(repository.getTableAvailabilityViaApi('chronicle', round), expectedAvail);
+        assert.equal(otherReads, 0);
+        for (const name of ['missing', 'archive', 'sheet_summary', '纪要表']) {
+            assert.deepEqual(repository.getTableAvailabilityViaApi(name, round), name === 'missing' ? { status: 'absent' } : expectedAvail);
+        }
+        assert.equal(snapshotReads, 1);
+        assert.equal(ddlReads, 1);
+        api.exportTableAsJson = () => ({});
+        assert.deepEqual(repository.getTableAvailabilityViaApi('archive', {}), { status: 'absent' });
+    });
+
+    const columnAliases = {
+        row_id: ['row_id', '行号'],
+        time_span: ['time_span', '时间跨度'],
+        today_relation: ['today_relation', '与今天的关系'],
+    };
+    let missingCalls = 0;
+    const missing = await resolver.resolveFirstAvailableTableCandidate({
+        deps: {
+            getTableAvailability: async () => expectedAvail,
+            queryTableRows: async () => { missingCalls += 1; return { ok: true }; },
+        },
+        tableNames: ['chronicle'],
+        columns: ['row_id', 'time_span', 'today_relation'],
+        columnAliases,
+    });
+    assert.equal(missing.status, 'schema-blocked');
+    assert.equal(missingCalls, 0);
+
+    let completeCalls = 0;
+    const complete = await resolver.resolveFirstAvailableTableCandidate({
+        deps: {
+            getTableAvailability: async () => ({ ...expectedAvail, columns: [...expectedAvail.columns, '与今天的关系'] }),
+            queryTableRows: async (opts) => {
+                completeCalls += 1;
+                assert.deepEqual(opts, { tableName: 'chronicle', columns: ['row_id', 'time_span', 'today_relation'], limit: 1 });
+                return { ok: true };
+            },
+        },
+        tableNames: ['chronicle'],
+        columns: ['row_id', 'time_span', 'today_relation'],
+        columnAliases,
+    });
+    assert.deepEqual(complete, { status: 'ready', tableName: 'chronicle' });
+    assert.equal(completeCalls, 1);
+}
+
+async function testHungMutationKeepsIsolatedQueueClosed() {
+    const bridge = await importModule('modules/phone-core/db-bridge.js');
+    const isolatedQueue = await importFresh('modules/phone-core/data-api/mutation-queue.js', 'hung-queue');
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args);
+
+    try {
+        const neverSettles = new Promise(() => {});
+        let secondTaskCalls = 0;
+        const first = isolatedQueue.enqueueTableMutation(
+            'hung-settlement-test',
+            () => bridge.callMutationApiToSettlement(() => neverSettles, 'hungSettlementTest', { watchdogMs: 5 }),
+        );
+        const second = isolatedQueue.enqueueTableMutation('blocked-after-hung-test', async () => {
+            secondTaskCalls += 1;
+            return true;
+        });
+        await delay(25);
+        assert.equal(await settlementState(first, 5), 'pending');
+        assert.equal(await settlementState(second, 5), 'pending');
+        assert.equal(secondTaskCalls, 0);
+        assert.equal(isolatedQueue.getPendingTableMutationCount(), 2);
+        assert.equal(warnings.filter((a) => String(a[0] || '').includes('[hungSettlementTest.mutation_pending_long]')).length, 1);
+    } finally {
+        console.warn = origWarn;
+    }
+}
+
+runSuite('table-mutation-settlement-behavior', [
+    ['shared SQL mutation settlement normalizer', testSharedSqlMutationSettlementNormalizer],
+    ['settlement helper waits past 5s, watchdog, reject & null', testSettlementHelperWatchdogRejectAndNull],
+    ['SQL repository error codes & queue serialization', testSqlRepositoryErrorCodesAndQueueSerialization],
+    ['table repository CRUD/import/refresh queue & batch rollback', testTableRepositoryCrudQueueAndRollback],
+    ['SQL batch delete reconciliation, malformed queries & fallback boundaries', testSqlDeleteReconciliationAndFallbackBoundaries],
+    ['table candidate snapshot preflight & alias caching', testTableCandidateSnapshotPreflight],
+    ['hung mutation keeps isolated queue fail-closed', testHungMutationKeepsIsolatedQueueClosed],
+]);

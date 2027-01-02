@@ -2,7 +2,7 @@ import { t } from '../i18n/index.js';
 import { escapeHtml } from '../utils/dom-escape.js';
 import { Logger } from '../error-handler.js';
 import { setFloorVariable, deleteFloorVariable } from './variable-api.js';
-import { parseInputValue } from './flat-view.js';
+import { parseInputValue, VIRTUAL_MISC_GROUP_PATH } from './flat-view.js';
 import { buildEditCardHtml, buildConfirmDialogHtml } from './templates.js';
 import { showAddVariableDialog } from './add-variable-dialog.js';
 
@@ -412,17 +412,65 @@ function getDeleteTargetKindLabel(kind) {
     return kind === 'group' ? t("分组") : (kind === 'object' ? t("对象") : t("字段"));
 }
 
+function resolveMiscGroupTargets(page, target) {
+    if (!(page instanceof HTMLElement)) return [];
+    const groups = Array.from(page.querySelectorAll('.vm-group')).filter((groupEl) => (
+        groupEl instanceof HTMLElement
+        && (groupEl.dataset.virtualGroup === 'true' || groupEl.dataset.groupPath === VIRTUAL_MISC_GROUP_PATH)
+    ));
+    const virtualGroup = groups.find(groupEl => groupEl.dataset.virtualGroup === 'true') || null;
+    const realGroup = groups.find(groupEl => groupEl.dataset.virtualGroup !== 'true' && groupEl.dataset.groupPath === VIRTUAL_MISC_GROUP_PATH) || null;
+    const readChildCards = (groupEl) => {
+        const scope = groupEl.querySelector('.vm-group-body') || groupEl;
+        return Array.from(scope.querySelectorAll('.vm-card[data-delete-path]'))
+            .map(getDeleteTarget)
+            .filter((child) => child && child.path !== VIRTUAL_MISC_GROUP_PATH);
+    };
+    if (virtualGroup) {
+        const virtualSelected = virtualGroup.querySelector('.vm-group-header')?.classList.contains('vm-delete-selected') === true;
+        const realSelected = realGroup?.querySelector('.vm-group-header')?.classList.contains('vm-delete-selected') === true;
+        const resolved = [];
+        if (realSelected) resolved.push(target);
+        if (virtualSelected || !realSelected) resolved.push(...readChildCards(virtualGroup));
+        return resolved;
+    }
+    if (realGroup) {
+        const children = readChildCards(realGroup);
+        const hasNestedMiscChild = children.some(child => child.path.startsWith(`${VIRTUAL_MISC_GROUP_PATH}.`));
+        return hasNestedMiscChild ? [target] : children;
+    }
+    return [];
+}
+
+function expandVirtualDeleteTargets(page, rawTargets) {
+    const expanded = [];
+    for (const rawTarget of Array.isArray(rawTargets) ? rawTargets : []) {
+        const target = normalizeDeleteTarget(rawTarget);
+        if (!target) continue;
+        if (target.path === VIRTUAL_MISC_GROUP_PATH && target.kind === 'group') {
+            expanded.push(...resolveMiscGroupTargets(page, target));
+        } else {
+            expanded.push(target);
+        }
+    }
+    return expanded;
+}
+
 async function doDeleteVariables(page, targets, deps, runtime) {
     const messageId = typeof deps.getMessageId === 'function' ? deps.getMessageId() : -1;
     if (messageId < 0) return showToastIfAlive(page, deps, null, t("无法获取楼层号"), true, runtime);
     if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;
 
+    targets = expandVirtualDeleteTargets(page, targets);
     let successCount = 0;
+    let failCount = 0;
     for (const target of normalizeDeleteTargets(targets)) {
         try {
             const ok = await deleteFloorVariable(messageId, target.path);
             if (ok) successCount++;
+            else failCount++;
         } catch (error) {
+            failCount++;
             logger.error?.({ action: 'doDeleteVariables', message: `删除变量失败: ${target.path}`, error });
         }
     }
@@ -430,7 +478,10 @@ async function doDeleteVariables(page, targets, deps, runtime) {
     if (!isVariableManagerPageAlive(page, deps, messageId, runtime)) return;
     exitDeleteMode(page);
     if (successCount > 0) {
-        showToastIfAlive(page, deps, messageId, t`已删除 ${successCount} 项`, false, runtime);
+        const toastMessage = failCount > 0
+            ? `${t`已删除 ${successCount} 项`}（${t("删除失败")} ${failCount}）`
+            : t`已删除 ${successCount} 项`;
+        showToastIfAlive(page, deps, messageId, toastMessage, failCount > 0, runtime);
         refreshViewIfAlive(page, deps, messageId, runtime);
     } else {
         showToastIfAlive(page, deps, messageId, t("删除失败"), true, runtime);

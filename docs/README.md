@@ -20,9 +20,9 @@
 | 现象或任务 | 从这里查 |
 |---|---|
 | 页面跳转、返回、换页闪烁 | [页面装配与渲染](../modules/qq-v2/ui/app.js) 的 `renderPage()`、[顶栏构建](../modules/qq-v2/ui/app-headers.js)、[事件派发](../modules/qq-v2/ui/app-events.js)、[页面快照](../modules/qq-v2/ui/view-snapshot-cache.js) |
-| 菜单位置、Esc、焦点恢复 | [QQ 弹层](../modules/qq-v2/ui/overlays.js)、[聊天弹窗](../modules/qq-v2/ui/chat-dialogs.js)，其他平台看[公共弹层](../modules/qq-v2/ui/platform-shell-kit.js) |
+| 菜单位置、Esc、焦点恢复 | [QQ 弹层](../modules/qq-v2/ui/overlays.js)、[聊天弹窗](../modules/qq-v2/ui/chat-dialogs.js)，其他平台看[公共弹层](../modules/qq-v2/ui/platform-shell-kit.js)与[公共弹窗](../modules/qq-v2/ui/platform-dialogs-kit.js) |
 | 联系人、邀请、群管理 | [好友和群操作](../modules/qq-v2/ui/contact-actions.js)、[人物和会话资料](../modules/qq-v2/ui/profile-pages.js)、[资料选图](../modules/qq-v2/ui/profile-images.js) |
-| 列表分组、时间、未读、滚动锚点 | [列表模型](../modules/qq-v2/ui/conversation-model.js) |
+| 列表分组、时间、未读、滚动锚点 | [列表模型](../modules/qq-v2/ui/conversation-model.js)（含 QQ/微信通讯录拼音分组） |
 | 普通列表、助手或添加好友 | [会话查询](../modules/qq-v2/application/facade.js)隔离陪聊，[仓储](../modules/qq-v2/domain/repository.js)先筛选再取摘要。通讯录保留群聊，[选群成员](../modules/qq-v2/ui/contact-actions.js)只取 QQ 私聊，[迁移好友](../modules/qq-v2/ui/platform-chat-core.js)按真名跨平台查私聊 |
 | 未读角标或通知不对 | [主屏角标](../modules/phone-home/qq-unread.js)排除静音，[四端列表](../modules/qq-v2/ui/platform-chat-core.js)保留各平台规则。[主动通知](../modules/fullscreen-overlay/sources/qq.js)按事件编号批量取会话，手动测试仍从全部普通会话挑选 |
 | 左滑误触或失效 | [指针处理和会话删除](../modules/qq-v2/ui/conversation-swipe.js)、[消息引用](../modules/qq-v2/ui/message-swipe.js) |
@@ -31,7 +31,7 @@
 | 生成图片、播放语音、释放临时地址 | [单条任务](../modules/qq-v2/ui/message-tasks.js)、[界面缓存与释放](../modules/qq-v2/ui/render-lease-coordinator.js)、[临时地址租约](../modules/qq-v2/application/render-leases.js) |
 | 语音生成、试听、音色包 | [语音运行时](../modules/qq-v2/application/voice-runtime.js)、[预设事务](../modules/qq-v2/application/voice-preset-transaction.js) |
 | QQ 设置 | [设置页](../modules/qq-v2/ui/settings-pages.js)、[表单控件](../modules/qq-v2/ui/settings-controls.js)、[校验与保存](../modules/qq-v2/ui/settings-model.js) |
-| 微信、LINE、WhatsApp、KakaoTalk | 平台专属页在 `ui/{wechat,line,whatsapp,kakaotalk}-app.js`。共用[页面引擎](../modules/qq-v2/ui/platform-app-engine.js)、[聊天室](../modules/qq-v2/ui/platform-chat-room.js)和[布局](../styles/phone-base/12-chat-shared.css) |
+| 微信、LINE、WhatsApp、KakaoTalk | 平台专属页在 `ui/{wechat,line,whatsapp,kakaotalk}-app.js`。共用[页面引擎](../modules/qq-v2/ui/platform-app-engine.js)、[聊天室与聊内搜索](../modules/qq-v2/ui/platform-chat-room.js)、[公共弹窗](../modules/qq-v2/ui/platform-dialogs-kit.js)和[布局](../styles/phone-base/12-chat-shared.css) |
 | 切聊、请求、通话、动态与世界书 | [通讯路由](../modules/qq-v2/ui/route-lifecycle.js)、[请求队列](../modules/qq-v2/request/service.js)、[主动调度](../modules/qq-v2/application/runtime-proactive-scheduler.js)、[通话与动态](../modules/qq-v2/application/runtime-call-social.js)、[媒体流水线](../modules/qq-v2/application/runtime-media-pipeline.js)、[世界书投影](../modules/qq-v2/worldbook/projection-service.js)与[辅助条目](../modules/qq-v2/application/runtime-auxiliary-worldbook.js) |
 | 领域仓储与聊天存储 | [仓储装配](../modules/qq-v2/domain/repository.js)（[归一化](../modules/qq-v2/domain/repository-normalization.js)·[按会话索引查询](../modules/qq-v2/domain/repository-queries.js)·[事务变更](../modules/qq-v2/domain/repository-mutations.js)）、[v4 分片仓储](../modules/qq-v2/storage/state-store.js)、[交互状态](../modules/qq-v2/storage/ux-state-store.js) |
 
@@ -62,12 +62,12 @@
 - **通用表搜出的行不对，或审核筛选、排序不对**：查 [`buildGenericListPageViewModel()`](../modules/table-viewer/list-page-renderer.js)；它先筛选，再按 `listSortDescending` 决定是否反转。
 - **手机与底部面板的正倒序不一致，或重开后排序未保留**：查[共享排序设置](../modules/settings/table-sort.js)。两边都按物理表键 `sheetKey` 用 `isTableSortDescending()` 读取、`setTableSortDescending()` 保存。
 - **酒馆聊天区的底部可视化面板**：表格更新后面板没刷新，查 [`refreshTableData()`](../modules/bottom-visualization/runtime.js)；默认卡片显示哪些列、如何跳过空值，查 [`buildTableCardsHtml()`](../modules/bottom-visualization/view.js)。
-- **底部“审核”没显示本楼更新**：手机审核页正常时，看[底部面板](../modules/bottom-visualization/runtime.js)里的 `subscribeReviewState()` 回调；两处都没更新，再查[审核服务](../modules/table-update-review/service.js)是否调用了 `setReviewState()`。
+- **底部“审核”没显示本楼更新**：手机审核页正常时，看[底部面板](../modules/bottom-visualization/runtime.js)里的 `subscribeReviewState()` 轻量回调（仅审核页按需读取状态）；两处都没更新，再查[审核服务](../modules/table-update-review/service.js)是否调用了 `setReviewState()`。
 - **手机表格的美化没生效**：工坊绑定的内容预设没有显示，查[内容预设渲染](../modules/content-presets/renderer.js)；内置或历史模板选错了，查[通用表模板匹配](../modules/phone-beautify-templates/matcher.js)。
 - **列表标题或摘要取错列**：从 [`buildGenericRowViewModel()`](../modules/table-viewer/row-view-model.js) 看它用了哪个字段，以及没匹配到字段时如何选值。
 - **调整默认布局或字段候选名**：改[通用模板默认值](../modules/phone-beautify-templates/defaults/generic-field-bindings.js)，模板和查看器共用这一份。若是某个模板的自定义值没有生效，再看 [`createGenericTemplateStylePayload()`](../modules/table-viewer/generic-style-payload.js)。
 - **新增一行后没有显示**：先在[新增弹窗](../modules/table-viewer/add-row-modal.js)看 `reconcileInsertedRow()` 如何核对数据库实际返回的行数；若写入本身就失败，再查 [`insertTableRow()`](../modules/phone-core/data-api/table-repository.js)。
-- **通用表列表刷了两次**：新增后看[新增弹窗](../modules/table-viewer/add-row-modal.js)；外部更新看[通用表运行时](../modules/table-viewer/generic-runtime.js)的 `handleTableUpdate()`，从详情返回看同文件的 `render()`。
+- **通用表列表刷了两次**：新增后看[新增弹窗](../modules/table-viewer/add-row-modal.js)；外部更新看[通用表运行时](../modules/table-viewer/generic-runtime.js)的 `handleTableUpdate()`，从详情返回看同文件的 `render()`；批量删除收尾看[列表控制器](../modules/table-viewer/list-page-controller.js)与[状态批处理](../modules/table-viewer/state.js)。
 - **新增或编辑时下拉选项不对**：两处共用[字段映射](../modules/table-viewer/ddl-field-metadata.js)，先查 `resolveDdlFieldMetadata()` 读到了哪份表定义。
 - **删除模式勾选或搜索变慢**：查[列表筛选](../modules/table-viewer/list-page-renderer.js)的 `visitVisibleRows()` 和[勾选处理](../modules/table-viewer/list-page-controller.js)。
 - **批量删除后勾选了错误的行**：在[通用表删除控制器](../modules/table-viewer/row-delete-controller.js)查 `deleteRowsFromList()` 和 `remapRemainingRowIndexes()`；如果数据库返回的已删行就不对，再查 [`deleteTableRowsBatch()`](../modules/phone-core/data-api/table-repository.js)。
@@ -77,6 +77,7 @@
 | 问题 | 源码入口 |
 | --- | --- |
 | 设置跳转或离页清理 | [设置路由](../modules/settings-app/render.js)、[页面清理](../modules/settings-app/page-runtime.js) |
+| 设置共用控件与弹层 | [iOS 行构建](../modules/settings-app/ui/ios-builders.js)、[页面辅助](../modules/settings-app/ui/page-helpers.js)、[弹层托管](../modules/settings-app/ui/settings-layer.js) |
 | 设置子页 | [外观](../modules/settings-app/pages/appearance.js)、[通讯](../modules/settings-app/pages/comm-settings.js)、[生图](../modules/settings-app/pages/image-generation.js)、[正文气泡](../modules/settings-app/pages/body-dialogue.js) |
 | 设置保存与迁移 | [设置模型](../modules/settings/schema.js)、[持久化](../modules/settings/persistence.js) |
 | 正文流式显示、双语、模块和时间条 | [总控](../modules/body-dialogue/runtime.js)、[气泡渲染](../modules/body-dialogue/renderer.js)、[美化模块](../modules/body-dialogue/beautify-modules.js)、[时间条](../modules/body-dialogue/time-bar.js) |
@@ -100,10 +101,10 @@
 | --- | --- |
 | **架构边界 / 生命周期 / 外壳 CSS** | `check-arch-diagrams-contract.cjs`、`check-p0-boundary*`、`check-p1-*`、`check-p2-*`、`check-yuzi-css-variable-namespace-contract.cjs`、`check-route-*`、`check-phone-shell-*`、`check-window-behavior.cjs` |
 | **设置中心 / 外观字体 / 语言 / 快捷键** | `check-settings-*`、`check-appearance-*`、`check-phone-language-*`、`check-input-shortcuts-*`、`check-media-upload-contract.cjs` |
-| **通用表格 / 写删 SQL / 派生 / 审核** | `check-generic-*`、`check-table-viewer-*`、`check-table-delete-*`、`check-table-mutation-*`、`check-sql-repository-*`、`check-derived-fields-*`、`check-chronicle-*`、`check-small-calendar-*`、`check-table-update-*`、`check-table-navigation-*`、`check-table-content-replacement-*` |
+| **通用表格 / 写删 SQL / 派生 / 审核** | `check-generic-*`、`check-table-viewer-*`、`check-table-delete-*`、`check-table-mutation-*`、`check-sql-repository-*`、`check-derived-fields-*`、`check-chronicle-*`、`check-table-update-*`、`check-table-navigation-*`、`check-table-content-replacement-*` |
 | **小剧场 / 缝合 / 变量 / 底部面板** | `check-theater-*`、`check-fusion-*`、`check-variable-manager-*`、`check-bottom-*`、`check-table-sources-contract.cjs` |
 | **工坊内容预设 / 美化作者交接** | `check-content-presets-*`、`check-beautify-*`、`check-yuzi-beautify-host-import-contract.cjs` |
-| **QQ 多平台 / TTS / 预设 / 世界书读取** | `check-qq-v2-*`、`check-qq-*`（含 `check-qq-voice-*` / `check-qq-beautify-*` / `check-qq-media-*`）、`check-api-presets-*`、`check-ai-instruction-*`、`check-worldbook-*`、`check-shujuku-template-renderer-contract.cjs` |
+| **QQ 多平台 / TTS / 预设 / 世界书读取** | `check-qq-v2-*`、`check-qq-*`（含 `check-qq-voice-*` / `check-qq-beautify-*` / `check-qq-media-*`）、`check-ai-instruction-*`、`check-worldbook-*`、`check-shujuku-template-renderer-contract.cjs` |
 | **全屏浮层 / 正文对话气泡 / AI 生图** | `check-fullscreen-overlay-*`、`check-body-dialogue-*`、`check-image-generation-*`、`check-image-prompt-*` |
 
 ## reference/ 子目录

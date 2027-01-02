@@ -110,6 +110,18 @@ export function createImageGenerationOrchestrator(options = {}) {
             if (translation?.ok === true) {
                 aiOutput = text(filterPromptOutput(translation.content, input.filterSettings || {}));
                 prompt = aiOutput;
+                if (!prompt) {
+                    return {
+                        ...failedResult(
+                            'failed',
+                            { code: 'empty-image-prompt', message: t('生图提示词过滤后为空') },
+                            naturalPrompt,
+                            '',
+                        ),
+                        reason: 'empty-image-prompt',
+                        aiOutput,
+                    };
+                }
             } else if (translation?.status === 'timeout' || translation?.status === 'cancelled') {
                 return failedResult(
                     translation.status,

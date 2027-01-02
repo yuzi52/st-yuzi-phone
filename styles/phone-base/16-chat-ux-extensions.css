@@ -733,16 +733,13 @@
     display: block;
 }
 
-.yuzi-ux-post-card.is-line .yuzi-ux-post-avatar,
-.yuzi-ux-post-card.is-whatsapp .yuzi-ux-post-avatar {
-    border-radius: 50%;
-}
-
 .yuzi-ux-post-card.is-line .yuzi-ux-post-avatar {
+    border-radius: 50%;
     background: linear-gradient(135deg, #06C755, #00A847);
 }
 
 .yuzi-ux-post-card.is-whatsapp .yuzi-ux-post-avatar {
+    border-radius: 50%;
     background: linear-gradient(135deg, #1DAA61, #128C7E);
 }
 

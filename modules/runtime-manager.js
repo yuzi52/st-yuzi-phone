@@ -321,18 +321,6 @@ export function createRuntimeScope(scopeName = 'yuzi-runtime') {
     };
 }
 
-export function createManagedPageRuntime(scopeName = 'yuzi-page-runtime', registerCleanup) {
-    const runtime = createRuntimeScope(scopeName);
-
-    if (typeof registerCleanup === 'function') {
-        registerCleanup(() => {
-            runtime.dispose();
-        });
-    }
-
-    return runtime;
-}
-
 export function scheduleIdleTask(task, options = {}) {
     const timeout = Number(options.timeout);
     const timeoutMs = Number.isFinite(timeout) && timeout > 0 ? timeout : 600;

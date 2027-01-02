@@ -16,9 +16,9 @@ import { pickQQVoice } from '../voice/picker.js';
 import { createStickerUploadDialog } from './sticker-upload-dialog.js';
 import { buildImageGenButton } from './media-kit.js';
 import { launchVoiceVideoCall, parseCallBubbleMessage } from './call-overlay.js';
-import { openShowToStoryMultiPicker, showChatMessagesToStory } from './show-to-story.js';
 import {
-    asArray, asObject, btn, el, getDefaultOverlayContainer, mountPlatformTemporaryOverlay, orderByStoryTime, parseStoryTime,
+    asArray, asObject, btn, el, getDefaultOverlayContainer, mountPlatformTemporaryOverlay,
+    orderByStoryTime, parseStoryTime, textEl,
 } from './platform-shell-kit.js';
 import { getPhoneTemporaryLayerHost } from '../../phone-core/shell-temporary-layer-host.js';
 import { asText } from '../../utils/value-coercion.js';
@@ -57,17 +57,6 @@ export async function copyTextToClipboard(text) {
     try { return (await writeToClipboard(value)) !== false; } catch { return false; }
 }
 
-function messageCopyText(message) {
-    if (!message) return '';
-    if (message.type === 'voice') return parseQQVoiceText(message.content).displayText || asText(message.content);
-    if (message.type === 'transfer') {
-        const tf = asObject(message.transfer);
-        const amount = [asText(tf.amount), asText(tf.currency)].filter(Boolean).join(' ');
-        return [amount ? `转账 ${amount}` : '转账', asText(tf.note)].filter(Boolean).join(' · ');
-    }
-    return stripCallIdSuffix(message.content);
-}
-
 // =========================================================================
 // 1. Preview & Text Sanitization Helpers
 // =========================================================================
@@ -77,15 +66,37 @@ export function stripCallIdSuffix(text) {
     return raw ? raw.replace(/\s*\|\s*id:[a-zA-Z0-9_-]+(?=\])/gu, '').trim() : '';
 }
 
-function formatMessagePreviewBody(msg) {
+const DEFAULT_SNIPPET_LABELS = Object.freeze({
+    voice: '[语音]', image: '[图片]', video: '[视频]', sticker: '[表情]', recalled: '撤回了一条消息',
+});
+
+export function formatMessageSnippet(msg, {
+    labels = {}, includeMediaDetail = false, stickerUsesContent = false,
+    parseTextVoiceTags = false, formatTransfer = null, customFormatter = null, stripCallId = stripCallIdSuffix,
+} = {}) {
     if (!msg || typeof msg !== 'object') return '';
-    const map = { voice: '[语音]', image: '[图片]', video: '[视频]', sticker: '[表情]', recalled: '撤回了一条消息' };
-    const type = asText(msg.type, 32);
-    if (map[type]) return map[type];
-    if (type === 'transfer') { const note = asText(msg.transfer?.note, 80); return note ? `[转账] ${note}` : '[转账]'; }
-    const raw = asText(msg.content), callInfo = parseCallBubbleMessage(raw);
-    return callInfo ? `[${callInfo.label} · ${callInfo.detail}]` : stripCallIdSuffix(raw);
+    const type = asText(msg.type, 32), raw = asText(msg.content);
+    if (type === 'recalled') return labels.recalled ?? DEFAULT_SNIPPET_LABELS.recalled;
+    const custom = typeof customFormatter === 'function' ? customFormatter(msg) : '';
+    if (custom) return custom;
+    if (type === 'voice' || type === 'image' || type === 'video' || type === 'sticker') {
+        const tag = labels[type] ?? DEFAULT_SNIPPET_LABELS[type];
+        if (type === 'sticker' && stickerUsesContent) return raw || tag;
+        if (!includeMediaDetail) return tag;
+        return `${tag} ${type === 'voice' ? parseQQVoiceText(raw).displayText : raw}`;
+    }
+    if (type === 'transfer') {
+        if (typeof formatTransfer === 'function') return formatTransfer(asObject(msg.transfer), msg);
+        const note = asText(msg.transfer?.note, 80);
+        return note ? `[转账] ${note}` : '[转账]';
+    }
+    const callInfo = parseCallBubbleMessage(raw);
+    if (callInfo) return `[${callInfo.label} · ${callInfo.detail}]`;
+    const stripped = typeof stripCallId === 'function' ? stripCallId(raw) : raw;
+    return parseTextVoiceTags ? parseQQVoiceText(stripped).displayText : stripped;
 }
+
+const formatMessagePreviewBody = (msg) => formatMessageSnippet(msg);
 
 const senderPrefix = (conv, msg) => (
     conv?.kind === 'group' && msg?.senderName && msg.senderType !== 'self' && msg.senderType !== 'system'
@@ -1160,8 +1171,7 @@ export function openPlatformMediaViewer({
     const displayCaption = captionText || (!currentUrl ? (isVideo ? '暂无视频画面描述' : '暂未生成图片画面') : '');
     let captionEl = null;
     if (displayCaption) {
-        captionEl = el('div', 'yuzi-pf-media-viewer-caption');
-        captionEl.textContent = displayCaption;
+        captionEl = textEl('div', 'yuzi-pf-media-viewer-caption', displayCaption);
         captionEl.addEventListener('click', (e) => e.stopPropagation());
         viewer.append(captionEl);
     }
@@ -1231,7 +1241,7 @@ export async function openPlatformMediaLibraryPicker({
     const backdrop = el('div', 'yuzi-ux-modal-backdrop', { 'data-pf-media-library-picker': '1' });
     const dialog = el('div', cleanDlg || 'yuzi-ux-modal-card', { role: 'dialog', 'aria-modal': 'true', 'aria-label': resolvedTitle });
     const body = el('div', baseDlg ? `${baseDlg}-body` : 'yuzi-ux-modal-body');
-    const heading = el('h3', baseDlg ? `${baseDlg}-title` : 'yuzi-ux-modal-title'); heading.textContent = resolvedTitle;
+    const heading = textEl('h3', baseDlg ? `${baseDlg}-title` : 'yuzi-ux-modal-title', resolvedTitle);
     const grid = el('div', asText(gridClass, 256) || 'yuzi-pf-sticker-grid', { 'data-pf-media-library-grid': '1' });
     const actions = el('div', baseDlg ? `${baseDlg}-actions` : 'yuzi-ux-modal-actions');
     const cancelBtn = btn(asText(cancelText, 32) || '取消', asText(cancelClass, 256) || (baseDlg ? `${baseDlg}-btn` : 'yuzi-ux-btn'));
@@ -1296,91 +1306,6 @@ export function openPlatformCall({
         storyTime: asText(storyTime, 128) || asText(conversation?.lastMessage?.storyTime, 128),
         onFinished: (record) => { void onFinished?.(record); },
     }) || { dispose() {} };
-}
-
-export function openPlatformMessageActionSheet({
-    facade, scopeId = '', platform = 'wechat', conversation, message, allMessages = [],
-    selfName = '我', resolvePersonName = null, runtime = null, container = null, onReply = null, onUpdated = null, onToast = null, extraActions = [],
-} = {}) {
-    const cid = asText(conversation?.conversationId, 256), mid = asText(message?.messageId, 256);
-    if (!cid || !mid) return null;
-    const resolvedScope = asText(scopeId, 512) || asText(conversation?.scopeId, 512);
-    const msgType = asText(message?.type, 32) || 'text';
-    const isSystem = message?.senderType === 'system' || message?.senderId === '__system__' || msgType === 'system';
-    const isRecalled = msgType === 'recalled', isSelf = message?.senderType === 'self' || message?.senderId === SELF_ID;
-    const actions = [];
-
-    if (!isSystem && !isRecalled && typeof onReply === 'function') actions.push({ label: '回复 / 引用', onSelect: () => onReply(message) });
-    if (!isRecalled) {
-        actions.push({
-            label: '复制内容',
-            onSelect: async () => {
-                const t = messageCopyText(message);
-                if (!t) { onToast?.('该消息无可复制文字', true); return; }
-                const ok = await copyTextToClipboard(t);
-                onToast?.(ok ? '已复制' : '复制失败', !ok);
-            },
-        });
-    }
-    if (!isSystem && !isRecalled && EDITABLE_MESSAGE_TYPES.has(msgType)) {
-        actions.push({
-            label: msgType === 'transfer' ? '编辑转账备注' : '编辑消息',
-            onSelect: () => openPlatformEditMessageSheet({
-                facade, conversation, message, runtime, container, onToast,
-                onUpdated: (updatedMsg) => onUpdated?.({ reason: 'message-edited', message: updatedMsg }),
-            }),
-        });
-    }
-    if (isSelf && !isSystem && !isRecalled) {
-        actions.push({
-            label: '撤回消息',
-            onSelect: async () => {
-                try {
-                    const res = await facade.intent.recallMessage({ conversationId: cid, messageId: mid });
-                    if (!res?.ok) { onToast?.(res?.error?.message || '撤回失败', true); return; }
-                    onToast?.('已撤回消息', false);
-                    await onUpdated?.({ reason: 'message-recalled', result: res.result });
-                } catch (err) { onToast?.(err?.message || '撤回失败', true); }
-            },
-        });
-    }
-    if (!isSystem && !isRecalled) {
-        actions.push({
-            label: '给正文角色看',
-            onSelect: () => showChatMessagesToStory({ platform, conversation, messages: [message], selfName, scopeId: resolvedScope, resolvePersonName, onToast }),
-        });
-        if (asArray(allMessages).length > 0) {
-            actions.push({
-                label: '多选给正文看',
-                onSelect: () => openShowToStoryMultiPicker({
-                    platform, conversation, allMessages, initialMessageId: mid, selfName, scopeId: resolvedScope, resolvePersonName, runtime, container, onToast,
-                }),
-            });
-        }
-    }
-    for (const extra of asArray(extraActions)) {
-        if (extra?.label && typeof extra.onSelect === 'function') actions.push({ label: String(extra.label), danger: extra.danger === true, onSelect: () => extra.onSelect(message) });
-    }
-    actions.push({
-        label: '删除消息', danger: true,
-        onSelect: () => {
-            const host = getDefaultOverlayContainer(container);
-            if (!host) return;
-            showConfirmDialog(host, '删除消息', '确定删除这条消息吗？删除后无法恢复。', async () => {
-                try {
-                    const res = await facade.intent.deleteMessages({ conversationId: cid, messageIds: [mid] });
-                    if (!res?.ok) { onToast?.(res?.error?.message || '删除消息失败', true); return; }
-                    onToast?.('已删除消息', false);
-                    await onUpdated?.({ reason: 'messages-deleted', messageIds: [mid], result: res.result });
-                } catch (err) { onToast?.(err?.message || '删除消息失败', true); }
-            }, '删除', '取消', runtime);
-        },
-    });
-    const full = messageCopyText(message), preview = full.slice(0, 32);
-    return showSettingsActionSheet({
-        title: preview ? `消息操作 · “${preview}${full.length > 32 ? '…' : ''}”` : '消息操作',
-        className: 'phone-settings-page yuzi-pf-action-sheet-layer', actions, runtime,
-    });
 }
 
 export async function addOrMigratePrivateContact({

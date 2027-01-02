@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../utils/dom-escape.js';
 import { buildPhoneNavBar, buildPhoneBackButton, buildPhoneSwitchButton } from '../../phone-core/navigation-ui.js';
 import { clean, el, escapeRecord, extractRecords, icon, split } from './shared.js';
 
@@ -29,11 +30,13 @@ function comments(value) {
 
 function renderCard(rawRecord) {
     const record = escapeRecord(rawRecord);
+    const authorInitial = escapeHtml(initials(rawRecord['发帖账号名']));
+    const likeCount = escapeHtml(interaction(rawRecord['热度/回应数据']));
     const card = el('article', {
         tabIndex: 0,
         className: 'yuzi-theater-forum-card',
         type: 'button',
-        innerHTML: `<div class="yuzi-theater-forum-cover" data-image-canvas="cover" data-record-index="${record.index}">${record['分区/版面名'] || 'DISCOVER'}</div><h2 class="yuzi-theater-forum-card-title">${record['帖子标题'] || '未命名帖子'}</h2><div class="yuzi-theater-forum-card-meta"><span class="yuzi-theater-forum-avatar">${initials(record['发帖账号名'])}</span><span class="yuzi-theater-forum-author">${record['发帖账号名'] || '匿名用户'}</span><span class="yuzi-theater-forum-like">${icon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z')}${interaction(record['热度/回应数据'])}</span></div>`,
+        innerHTML: `<div class="yuzi-theater-forum-cover" data-image-canvas="cover" data-record-index="${record.index}">${record['分区/版面名'] || 'DISCOVER'}</div><h2 class="yuzi-theater-forum-card-title">${record['帖子标题'] || '未命名帖子'}</h2><div class="yuzi-theater-forum-card-meta"><span class="yuzi-theater-forum-avatar">${authorInitial}</span><span class="yuzi-theater-forum-author">${record['发帖账号名'] || '匿名用户'}</span><span class="yuzi-theater-forum-like">${icon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z')}${likeCount}</span></div>`,
     });
     card.setAttribute('role', 'button');
     card.dataset.postIndex = String(record.index);
@@ -42,16 +45,18 @@ function renderCard(rawRecord) {
 
 function detailMarkup(rawRecord) {
     const record = escapeRecord(rawRecord);
-    const replies = comments(record['评论串']);
-    const topics = split(record['附加信息']).map(v => `<span class="yuzi-theater-forum-topic">${v.startsWith('#') ? v : `#${v}`}</span>`).join('');
-    const commentList = replies.map(r => `<article class="yuzi-theater-forum-comment"><span class="yuzi-theater-forum-avatar">${initials(r.author)}</span><div><strong>${r.author}</strong><p>${r.body}</p></div></article>`).join('');
+    const authorInitial = escapeHtml(initials(rawRecord['发帖账号名']));
+    const likeCount = escapeHtml(interaction(rawRecord['热度/回应数据']));
+    const replies = comments(rawRecord['评论串']);
+    const topics = split(rawRecord['附加信息']).map(v => `<span class="yuzi-theater-forum-topic">${escapeHtml(v.startsWith('#') ? v : `#${v}`)}</span>`).join('');
+    const commentList = replies.map(r => `<article class="yuzi-theater-forum-comment"><span class="yuzi-theater-forum-avatar">${escapeHtml(initials(r.author))}</span><div><strong>${escapeHtml(r.author)}</strong><p>${escapeHtml(r.body)}</p></div></article>`).join('');
     const nav = buildPhoneNavBar({
         className: 'yuzi-phone-theater-nav yuzi-theater-forum-detail-nav',
         leadingHtml: buildPhoneBackButton({ label: '返回帖子列表', attributes: { 'data-detail-back': '' } }),
-        centerHtml: `<div class="yuzi-theater-forum-detail-author"><span class="yuzi-theater-forum-avatar">${initials(record['发帖账号名'])}</span><span class="yuzi-theater-forum-detail-name"><strong>${record['发帖账号名'] || '匿名用户'}</strong><span>${record['账号标签'] || record['时间文本'] || '论坛用户'}</span></span></div>`,
+        centerHtml: `<div class="yuzi-theater-forum-detail-author"><span class="yuzi-theater-forum-avatar">${authorInitial}</span><span class="yuzi-theater-forum-detail-name"><strong>${record['发帖账号名'] || '匿名用户'}</strong><span>${record['账号标签'] || record['时间文本'] || '论坛用户'}</span></span></div>`,
         trailingHtml: '<button class="yuzi-theater-forum-follow" data-local-action type="button">关注</button>',
     });
-    return `${nav}<div class="yuzi-theater-forum-hero" data-image-canvas="cover" data-record-index="${record.index}">${record['分区/版面名'] || '图文主图'}</div><article class="yuzi-theater-forum-article"><h1 class="yuzi-theater-forum-detail-title">${record['帖子标题'] || '未命名帖子'}</h1><p class="yuzi-theater-forum-detail-body">${record['帖子正文'] || '暂无正文内容'}</p><div class="yuzi-theater-forum-topics">${topics}</div><p class="yuzi-theater-forum-detail-stats">${[record['热度/回应数据'], record['时间文本']].filter(Boolean).join(' · ')}</p></article><section class="yuzi-theater-forum-comments"><h3>评论 ${replies.length}</h3><div class="yuzi-theater-forum-comment-list">${commentList}</div></section><footer class="yuzi-theater-forum-detail-bottom"><button class="yuzi-theater-forum-comment-input" data-detail-action="comment" type="button">${icon('M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z')}<span>说点什么</span></button><div class="yuzi-theater-forum-detail-social"><button class="yuzi-theater-forum-social-button" data-detail-action="like" type="button" aria-label="点赞">${icon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z')}<span data-social-count>${interaction(record['热度/回应数据'])}</span></button><button class="yuzi-theater-forum-social-button" data-detail-action="collect" type="button" aria-label="收藏">${icon('M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z')}<span>收藏</span></button><button class="yuzi-theater-forum-social-button" data-detail-action="comment" type="button" aria-label="评论">${icon('M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z')}<span>${replies.length}</span></button></div></footer>`;
+    return `${nav}<div class="yuzi-theater-forum-hero" data-image-canvas="cover" data-record-index="${record.index}">${record['分区/版面名'] || '图文主图'}</div><article class="yuzi-theater-forum-article"><h1 class="yuzi-theater-forum-detail-title">${record['帖子标题'] || '未命名帖子'}</h1><p class="yuzi-theater-forum-detail-body">${record['帖子正文'] || '暂无正文内容'}</p><div class="yuzi-theater-forum-topics">${topics}</div><p class="yuzi-theater-forum-detail-stats">${[record['热度/回应数据'], record['时间文本']].filter(Boolean).join(' · ')}</p></article><section class="yuzi-theater-forum-comments"><h3>评论 ${replies.length}</h3><div class="yuzi-theater-forum-comment-list">${commentList}</div></section><footer class="yuzi-theater-forum-detail-bottom"><button class="yuzi-theater-forum-comment-input" data-detail-action="comment" type="button">${icon('M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z')}<span>说点什么</span></button><div class="yuzi-theater-forum-detail-social"><button class="yuzi-theater-forum-social-button" data-detail-action="like" type="button" aria-label="点赞">${icon('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z')}<span data-social-count>${likeCount}</span></button><button class="yuzi-theater-forum-social-button" data-detail-action="collect" type="button" aria-label="收藏">${icon('M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z')}<span>收藏</span></button><button class="yuzi-theater-forum-social-button" data-detail-action="comment" type="button" aria-label="评论">${icon('M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z')}<span>${replies.length}</span></button></div></footer>`;
 }
 
 export function mount(context) {

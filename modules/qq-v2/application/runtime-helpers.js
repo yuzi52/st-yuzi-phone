@@ -24,6 +24,26 @@ const WORLDBOOK_SETTING_KEYS = Object.freeze([
     'enabled', 'bookName', 'channelName', 'timeWindow', 'injectionCount', 'light', 'depth', 'keywords',
 ]);
 
+const intInRange = (value, fallback, min = -Infinity, max = Infinity) => {
+    const number = Number(value);
+    return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
+};
+
+export const hasOwn = (value, key) => Object.hasOwn(asObject(value), key);
+
+export function pickOwnKeys(value, keys) {
+    const source = asObject(value);
+    const result = {};
+    for (const key of keys) {
+        if (Object.hasOwn(source, key)) result[key] = source[key];
+    }
+    return result;
+}
+
+export const uniqueIds = (value, maxLength = 256) => (
+    [...new Set(asArray(value).map((id) => asText(id, maxLength)).filter(Boolean))]
+);
+
 export function cloneModelLoadDraft(draft) {
     const s = asObject(draft);
     return Object.freeze({
@@ -35,8 +55,6 @@ export function cloneModelLoadDraft(draft) {
     });
 }
 
-export const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(asObject(value), key);
-
 export function nonNegativeInteger(value, label) {
     const number = Number(value);
     if (!Number.isInteger(number) || number < 0) throw new TypeError(`${label} must be a non-negative integer`);
@@ -46,14 +64,14 @@ export function nonNegativeInteger(value, label) {
 export function safeRead(callback, fallback) {
     try {
         const value = callback();
-        return value === undefined || value === null ? fallback : value;
+        return value ?? fallback;
     } catch { return fallback; }
 }
 
 export async function safeReadAsync(callback, fallback) {
     try {
         const value = await callback();
-        return value === undefined || value === null ? fallback : value;
+        return value ?? fallback;
     } catch { return fallback; }
 }
 
@@ -83,14 +101,7 @@ export function normalizeEnabledPlatforms(value) {
     return MESSAGING_PLATFORMS.map((p) => p.id).filter((id) => picked.has(id));
 }
 
-export function pickKnownWorldbookSettings(value) {
-    const source = asObject(value);
-    const result = {};
-    for (const key of WORLDBOOK_SETTING_KEYS) {
-        if (Object.hasOwn(source, key)) result[key] = source[key];
-    }
-    return result;
-}
+export const pickKnownWorldbookSettings = (value) => pickOwnKeys(value, WORLDBOOK_SETTING_KEYS);
 
 export function defaultGlobalSettings() {
     return {
@@ -125,14 +136,13 @@ export function cloneGlobalSettings(settings) {
         : null;
     const includePlatforms = explicitPlatforms !== null
         && !(explicitPlatforms.length === 1 && explicitPlatforms[0] === QQ_PLATFORM_ID);
-    const pw = Number(s.proactive?.privateWeight);
     return {
         ...d,
         sendButtonEnabled: s.sendButtonEnabled === true,
         activeApiPresetId: asText(s.activeApiPresetId, 256),
         ...Object.fromEntries(Object.entries(BUILT_IN_PROMPT_PRESET_BY_SETTING).map(([k, def]) => [k, asText(s[k], 256) || def])),
-        hostContextTurns: Number.isInteger(Number(s.hostContextTurns)) ? Number(s.hostContextTurns) : d.hostContextTurns,
-        conversationHistoryLimit: Number.isInteger(Number(s.conversationHistoryLimit)) ? Number(s.conversationHistoryLimit) : d.conversationHistoryLimit,
+        hostContextTurns: intInRange(s.hostContextTurns, d.hostContextTurns),
+        conversationHistoryLimit: intInRange(s.conversationHistoryLimit, d.conversationHistoryLimit),
         hostContextExtractTag: Object.hasOwn(s, 'hostContextExtractTag')
             ? (asText(s.hostContextExtractTag) ? normalizeQQV2TagName(s.hostContextExtractTag) || d.hostContextExtractTag : '')
             : d.hostContextExtractTag,
@@ -140,14 +150,12 @@ export function cloneGlobalSettings(settings) {
         worldbook: {
             ...d.worldbook,
             ...wb,
-            injectionCount: Number.isInteger(Number(wb.injectionCount)) && Number(wb.injectionCount) >= 0
-                ? Number(wb.injectionCount)
-                : DEFAULT_WORLDBOOK_INJECTION_COUNT,
+            injectionCount: intInRange(wb.injectionCount, DEFAULT_WORLDBOOK_INJECTION_COUNT, 0),
         },
         proactive: {
             enabled: s.proactive?.enabled === true,
             ...resolveProactiveTurnsFields(s.proactive, d.proactive.everyTurns),
-            privateWeight: Number.isInteger(pw) && pw >= 0 && pw <= 100 ? pw : d.proactive.privateWeight,
+            privateWeight: intInRange(s.proactive?.privateWeight, d.proactive.privateWeight, 0, 100),
             ...(includePlatforms ? { enabledPlatforms: explicitPlatforms } : {}),
         },
         voice: normalizeQQVoiceSettings({ ...d.voice, ...asObject(s.voice) }),
@@ -157,17 +165,22 @@ export function cloneGlobalSettings(settings) {
 export function runtimeSettingsPatch(settings) {
     const s = asObject(settings);
     const patch = {};
-    if (hasOwn(s, 'sendButtonEnabled')) patch.sendButtonEnabled = s.sendButtonEnabled === true;
-    if (hasOwn(s, 'activeApiPresetId')) patch.activeApiPresetId = asText(s.activeApiPresetId, 256);
+    if (Object.hasOwn(s, 'sendButtonEnabled')) patch.sendButtonEnabled = s.sendButtonEnabled === true;
+    if (Object.hasOwn(s, 'activeApiPresetId')) patch.activeApiPresetId = asText(s.activeApiPresetId, 256);
     for (const [key, def] of Object.entries(BUILT_IN_PROMPT_PRESET_BY_SETTING)) {
-        if (hasOwn(s, key)) patch[key] = asText(s[key], 256) || def;
+        if (Object.hasOwn(s, key)) patch[key] = asText(s[key], 256) || def;
     }
-    if (hasOwn(s, 'hostContextTurns')) patch.hostContextTurns = nonNegativeInteger(s.hostContextTurns, 'hostContextTurns');
-    if (hasOwn(s, 'conversationHistoryLimit')) patch.conversationHistoryLimit = nonNegativeInteger(s.conversationHistoryLimit, 'conversationHistoryLimit');
-    if (hasOwn(s, 'hostContextExtractTag')) patch.hostContextExtractTag = asText(s.hostContextExtractTag, 128);
-    if (hasOwn(s, 'hostContextExcludeTags')) patch.hostContextExcludeTags = s.hostContextExcludeTags;
-    if (hasOwn(s, 'voice')) patch.voice = asObject(s.voice);
+    if (Object.hasOwn(s, 'hostContextTurns')) patch.hostContextTurns = nonNegativeInteger(s.hostContextTurns, 'hostContextTurns');
+    if (Object.hasOwn(s, 'conversationHistoryLimit')) patch.conversationHistoryLimit = nonNegativeInteger(s.conversationHistoryLimit, 'conversationHistoryLimit');
+    if (Object.hasOwn(s, 'hostContextExtractTag')) patch.hostContextExtractTag = asText(s.hostContextExtractTag, 128);
+    if (Object.hasOwn(s, 'hostContextExcludeTags')) patch.hostContextExcludeTags = s.hostContextExcludeTags;
+    if (Object.hasOwn(s, 'voice')) patch.voice = asObject(s.voice);
     return patch;
+}
+
+export function truncateConversationHistory(messages, limit) {
+    const n = Number(limit);
+    return !Number.isInteger(n) || n <= 0 ? [...messages] : messages.slice(-n);
 }
 
 export async function readConversationHistories(repository, scopeId, ids, { limit, optional = false } = {}) {
@@ -181,18 +194,12 @@ export async function readConversationHistories(repository, scopeId, ids, { limi
     }
     return Object.fromEntries(await Promise.all(ids.map(async (id) => {
         try {
-            const messages = await repository.listMessages(scopeId, id, { limit });
-            return [id, truncateConversationHistory(messages, limit)];
+            return [id, truncateConversationHistory(await repository.listMessages(scopeId, id, { limit }), limit)];
         } catch (error) {
             if (!optional) throw error;
             return [id, []];
         }
     })));
-}
-
-export function truncateConversationHistory(messages, limit) {
-    const n = Number(limit);
-    return !Number.isInteger(n) || n <= 0 ? [...messages] : messages.slice(-n);
 }
 
 export function currentContext(host, scope) {
@@ -205,7 +212,7 @@ export function currentContext(host, scope) {
 }
 
 export function voiceBindingsForRead(selfProfile, people, library, selfName) {
-    const describe = (personId, name, profile, extra = {}) => {
+    const describe = (personId, name, profile, extra) => {
         const voice = resolveQQProfileVoice(profile, library);
         return {
             personId: asText(personId, 256),
@@ -251,8 +258,7 @@ export function createPersonReferences(people) {
 
 export function buildPrivateIdentity(conversation, people, referenceByPersonId) {
     const person = people[0];
-    if (!person) return '无';
-    return `P1：${person.formalName}（人物引用 ${referenceByPersonId.get(person.personId) || 'N1'}）`;
+    return person ? `P1：${person.formalName}（人物引用 ${referenceByPersonId.get(person.personId) || 'N1'}）` : '无';
 }
 
 export function buildGroupIdentity(conversation, group, peopleById, referenceByPersonId, friends = []) {

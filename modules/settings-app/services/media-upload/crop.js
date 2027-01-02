@@ -101,39 +101,78 @@ export async function compressDataUrl(rawDataUrl, { maxWidth = 1440, maxHeight =
 
 export function createCropRuntimeAdapter(runtime) {
     const safeRuntime = runtime && typeof runtime === 'object' ? runtime : null;
-    const cleanups = [];
+    const cleanups = new Set();
+    const track = (disposer) => {
+        if (typeof disposer !== 'function') return () => {};
+        let done = false;
+        const wrapped = () => {
+            if (done) return;
+            done = true;
+            cleanups.delete(wrapped);
+            disposer();
+        };
+        cleanups.add(wrapped);
+        return wrapped;
+    };
+
     return {
         addEventListener(target, type, handler, options) {
             if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') return () => {};
-            if (safeRuntime?.addEventListener) return safeRuntime.addEventListener(target, type, handler, options);
+            if (safeRuntime?.addEventListener) {
+                const off = safeRuntime.addEventListener(target, type, handler, options);
+                return track(typeof off === 'function' ? off : () => target.removeEventListener(type, handler, options));
+            }
             target.addEventListener(type, handler, options);
-            const off = () => target.removeEventListener(type, handler, options);
-            cleanups.push(off);
-            return off;
+            return track(() => target.removeEventListener(type, handler, options));
         },
         setTimeout(callback, delay) {
-            if (safeRuntime?.setTimeout) return safeRuntime.setTimeout(callback, delay);
-            const id = window.setTimeout(callback, delay);
-            cleanups.push(() => window.clearTimeout(id));
+            let cancel = () => {};
+            const wrappedCallback = (...args) => {
+                cleanups.delete(cancel);
+                callback?.(...args);
+            };
+            if (safeRuntime?.setTimeout) {
+                const id = safeRuntime.setTimeout(wrappedCallback, delay);
+                if (id !== null && id !== undefined) {
+                    cancel = track(() => (safeRuntime.clearTimeout ? safeRuntime.clearTimeout(id) : window.clearTimeout(id)));
+                }
+                return id;
+            }
+            const id = window.setTimeout(wrappedCallback, delay);
+            cancel = track(() => window.clearTimeout(id));
             return id;
         },
         requestAnimationFrame(callback) {
-            if (safeRuntime?.requestAnimationFrame) return safeRuntime.requestAnimationFrame(callback);
-            const id = window.requestAnimationFrame(callback);
-            cleanups.push(() => window.cancelAnimationFrame(id));
+            let cancel = () => {};
+            const wrappedCallback = (...args) => {
+                cleanups.delete(cancel);
+                callback?.(...args);
+            };
+            if (safeRuntime?.requestAnimationFrame) {
+                const id = safeRuntime.requestAnimationFrame(wrappedCallback);
+                if (id !== null && id !== undefined) {
+                    cancel = track(() => (safeRuntime.cancelAnimationFrame ? safeRuntime.cancelAnimationFrame(id) : window.cancelAnimationFrame(id)));
+                }
+                return id;
+            }
+            const id = window.requestAnimationFrame(wrappedCallback);
+            cancel = track(() => window.cancelAnimationFrame(id));
             return id;
         },
         registerCleanup(cleanup) {
             if (typeof cleanup !== 'function') return () => {};
-            if (safeRuntime?.registerCleanup) return safeRuntime.registerCleanup(cleanup);
-            cleanups.push(cleanup);
-            return () => {};
+            if (safeRuntime?.registerCleanup) {
+                const unregister = safeRuntime.registerCleanup(cleanup);
+                return track(typeof unregister === 'function' ? unregister : () => {});
+            }
+            return track(cleanup);
         },
         isDisposed() {
             return !!safeRuntime?.isDisposed?.();
         },
         cleanupAll() {
-            cleanups.splice(0).forEach((cleanup) => { try { cleanup(); } catch {} });
+            [...cleanups].forEach((cleanup) => { try { cleanup(); } catch {} });
+            cleanups.clear();
         },
     };
 }
@@ -273,6 +312,7 @@ export async function openImageCropDialog(rawDataUrl, options = {}) {
         renderCropBox();
     });
     runtime.addEventListener(window, 'pointerup', stopDragging);
+    runtime.addEventListener(window, 'pointercancel', stopDragging);
     runtime.addEventListener(window, 'keydown', (e) => { if (isDialogActive() && e.key === 'Escape') { e.preventDefault(); closeDialog(null); } });
     runtime.addEventListener(window, 'resize', syncDisplayRect);
     runtime.registerCleanup(() => { unmountOverlay(); overlay.remove(); });

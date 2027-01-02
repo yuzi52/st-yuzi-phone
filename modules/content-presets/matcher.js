@@ -1,7 +1,7 @@
 import { CONTENT_PRESET_DISPLAY_KINDS } from './constants.js';
 
 export const normalizeMatchText = value => String(value ?? '').normalize('NFKC').trim();
-export const normalizeFieldList = fields => Object.freeze((Array.isArray(fields) ? fields : []).map(normalizeMatchText).filter(Boolean));
+const normalizeFieldList = fields => Object.freeze((Array.isArray(fields) ? fields : []).map(normalizeMatchText).filter(Boolean));
 
 export function matchesPresetItem(item, table) {
     const target = item?.target && typeof item.target === 'object' ? item.target : {};
@@ -41,7 +41,7 @@ export const listMatchingPageItems = (presets, table) => listMatching(
 export const matchesDisplayTarget = (display, table) => (Array.isArray(display?.targets) ? display.targets : [])
     .some(target => matchesPresetItem({ target }, table));
 
-export const matchesDisplay = (display, tables) => {
+const matchesDisplay = (display, tables) => {
     const list = Array.isArray(tables) ? tables : [];
     return Array.isArray(display?.targets) && display.targets.length > 0
         && display.targets.every(target => list.filter(table => matchesPresetItem({ target }, table)).length === 1);
@@ -62,6 +62,3 @@ export const listMatchingPopupDisplays = (presets, table) => listMatching(
     presets, p => p?.displays, hasDisplayCapability,
     (display, preset) => (display.targets.length === 1 && matchesDisplayTarget(display, table) ? { presetId: preset.id, ...displayCandidate(display) } : null),
 );
-
-export const listMatchingPopupItems = listMatchingPopupDisplays;
-export const listMatchingItems = listMatchingPageItems;

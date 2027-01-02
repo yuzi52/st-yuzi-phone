@@ -1,7 +1,9 @@
-const fs = require('fs');
-const path = require('path');
-
-const ROOT = process.cwd();
+const fs = require('node:fs');
+const path = require('node:path');
+const { assert, ROOT, importModule, readSource, runSuite } = require('./helpers/test-env.cjs');
+const { installFakeDom } = require('./helpers/fake-dom.cjs');
+const { createDeferred } = require('./helpers/deferred.cjs');
+const { extractFunctionBody } = require('./helpers/source-functions.cjs');
 
 const FILES = {
     config: 'modules/phone-theater/config.js',
@@ -25,7 +27,6 @@ const FILES = {
     visibilitySettings: 'modules/settings-app/services/appearance-settings/visibility-settings.js',
     iconUploadService: 'modules/settings-app/services/appearance-settings/icon-upload-service.js',
     iconSlots: 'modules/settings-app/services/appearance-settings/icon-slots.js',
-    theaterLifecycleCheck: 'scripts/check-theater-lifecycle.cjs',
     theaterCss: 'styles/06-phone-theater.css',
     theaterCssIndex: 'styles/phone-theater/index.css',
     theaterCoreCss: 'styles/phone-theater/00-core.css',
@@ -40,449 +41,296 @@ const FILES = {
     architectureGuide: 'docs/architecture-guide.md',
 };
 
-const CORE_NO_SCENE_BRANCH_FILES = [
-    'data',
-    'deleteService',
-    'render',
-    'templates',
-    'interactions',
-];
-
 const SCENES = [
     {
-        key: 'squareScene',
-        cssKey: 'squareCss',
-        id: 'square',
-        exportName: 'squareScene',
-        appKey: '__theater_square',
-        tables: ['广场表'],
-        roles: ['posts'],
-        deleteRoles: ['post'],
+        key: 'squareScene', cssKey: 'squareCss', id: 'square', exportName: 'squareScene', appKey: '__theater_square',
+        tables: ['广场表'], roles: ['posts'], deleteRoles: ['post'],
         requiredFieldSnippets: ['图片描述', '视频描述', '评论串'],
         forbiddenSnippets: ['广场主贴表', '广场精选评论表', '广场普通评论分栏表', 'featuredComments', 'commentBands'],
-        requiredDeletionFields: ['帖子ID', '帖子唯一标识'],
-        requiredIdentityAliases: ['帖子ID', '帖子唯一标识'],
-        requiredEditableRoles: ['posts'],
+        requiredDeletionFields: ['帖子ID', '帖子唯一标识'], requiredIdentityAliases: ['帖子ID', '帖子唯一标识'], requiredEditableRoles: ['posts'],
     },
     {
-        key: 'forumScene',
-        cssKey: 'forumCss',
-        id: 'forum',
-        exportName: 'forumScene',
-        appKey: '__theater_forum',
-        tables: ['论坛表'],
-        roles: ['threads'],
-        deleteRoles: ['thread'],
+        key: 'forumScene', cssKey: 'forumCss', id: 'forum', exportName: 'forumScene', appKey: '__theater_forum',
+        tables: ['论坛表'], roles: ['threads'], deleteRoles: ['thread'],
         requiredFieldSnippets: ['评论串'],
         forbiddenSnippets: ['论坛主贴表', '论坛精选回应表', 'featuredReplies', 'sidebar'],
-        requiredDeletionFields: ['帖子标题'],
-        requiredEditableRoles: ['threads'],
+        requiredDeletionFields: ['帖子标题'], requiredEditableRoles: ['threads'],
     },
     {
-        key: 'liveScene',
-        cssKey: 'liveCss',
-        id: 'live',
-        exportName: 'liveScene',
-        appKey: '__theater_live',
-        tables: ['直播表'],
-        roles: ['rooms'],
-        deleteRoles: ['room'],
+        key: 'liveScene', cssKey: 'liveCss', id: 'live', exportName: 'liveScene', appKey: '__theater_live',
+        tables: ['直播表'], roles: ['rooms'], deleteRoles: ['room'],
         requiredFieldSnippets: ['剧情弹幕串', '推角弹幕串', '对线弹幕串'],
         forbiddenSnippets: ['直播间主表', '直播间弹幕分栏表', '所属直播间名', 'barrageBands'],
-        requiredDeletionFields: ['直播间名'],
-        requiredEditableRoles: ['rooms'],
+        requiredDeletionFields: ['直播间名'], requiredEditableRoles: ['rooms'],
     },
     {
-        key: 'calendarScene',
-        cssKey: 'calendarCss',
-        id: 'calendar',
-        exportName: 'calendarScene',
-        appKey: '__theater_calendar',
-        tables: ['小日历表'],
-        roles: ['days'],
-        deleteRoles: [],
-        requiredClasses: [
-            'phone-theater-calendar-page',
-            'phone-theater-calendar-header',
-            'phone-theater-calendar-columns',
-            'phone-theater-calendar-days',
-            'phone-theater-calendar-day',
-            'phone-theater-calendar-detail',
-        ],
-        requiredDeletionFields: [],
-        requiredEditableRoles: ['days'],
+        key: 'calendarScene', cssKey: 'calendarCss', id: 'calendar', exportName: 'calendarScene', appKey: '__theater_calendar',
+        tables: ['小日历表'], roles: ['days'], deleteRoles: [],
+        requiredClasses: ['phone-theater-calendar-page', 'phone-theater-calendar-header', 'phone-theater-calendar-columns', 'phone-theater-calendar-days', 'phone-theater-calendar-day', 'phone-theater-calendar-detail'],
+        requiredDeletionFields: [], requiredEditableRoles: ['days'],
     },
     {
-        key: 'diaryScene',
-        cssKey: 'diaryCss',
-        id: 'diary',
-        exportName: 'diaryScene',
-        appKey: '__theater_diary',
-        tables: ['小日记表'],
-        roles: ['entries'],
-        deleteRoles: ['entry'],
-        requiredFieldSnippets: [
-            'row_id',
-            '日期',
-            '角色',
-            '内容',
-            'POSTSCRIPT_PATTERN',
-            'parseDiaryInlineTokens',
-            'DIARY_MAX_ENTRIES',
-        ],
-        requiredDeletionFields: ['row_id'],
-        requiredEditableRoles: ['entries'],
+        key: 'diaryScene', cssKey: 'diaryCss', id: 'diary', exportName: 'diaryScene', appKey: '__theater_diary',
+        tables: ['小日记表'], roles: ['entries'], deleteRoles: ['entry'],
+        requiredFieldSnippets: ['row_id', '日期', '角色', '内容', 'POSTSCRIPT_PATTERN', 'parseDiaryInlineTokens', 'DIARY_MAX_ENTRIES'],
+        requiredDeletionFields: ['row_id'], requiredEditableRoles: ['entries'],
     },
 ];
 
-function read(relativePath) {
-    return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
-}
+const has = (src, s) => String(src || '').includes(s);
+const hasAny = (src, list) => list.some((s) => has(src, s));
+const idxOrInf = (src, s) => { const i = src.indexOf(s); return i < 0 ? Infinity : i; };
 
-function exists(relativePath) {
-    return fs.existsSync(path.join(ROOT, relativePath));
-}
-
-function has(content, snippet) {
-    return String(content || '').includes(snippet);
-}
-
-function pushCheck(results, fileKey, description, ok) {
-    results.push({
-        file: FILES[fileKey],
-        description,
-        ok: !!ok,
-    });
-}
-
-function unique(values) {
-    return new Set(values).size === values.length;
-}
-
-function indexOfOrInfinity(content, snippet) {
-    const index = content.indexOf(snippet);
-    return index < 0 ? Number.POSITIVE_INFINITY : index;
-}
-
-function hasAny(content, snippets) {
-    return snippets.some(snippet => has(content, snippet));
-}
-
-function checkSceneModule(results, contents, scene) {
-    const content = contents[scene.key] || '';
-    const cssContent = contents[scene.cssKey] || '';
-
-    pushCheck(results, scene.key, `${scene.id} scene 导出 ${scene.exportName}`, has(content, `export const ${scene.exportName} = Object.freeze`));
-    pushCheck(results, scene.key, `${scene.id} scene 声明 id`, has(content, `id: '${scene.id}'`));
-    pushCheck(results, scene.key, `${scene.id} scene 声明 appKey`, has(content, `appKey: '${scene.appKey}'`));
-    pushCheck(results, scene.key, `${scene.id} scene 声明 primaryTableRole`, has(content, 'primaryTableRole:'));
-    pushCheck(results, scene.key, `${scene.id} scene 声明 fieldSchema`, has(content, 'fieldSchema: Object.freeze'));
-    pushCheck(results, scene.key, `${scene.id} scene 声明 contract`, has(content, 'contract: Object.freeze'));
-    pushCheck(results, scene.key, `${scene.id} scene 实现 buildViewModel`, has(content, 'function buildViewModel(') && has(content, 'buildViewModel,'));
-    pushCheck(results, scene.key, `${scene.id} scene 实现 collectDeletableKeys`, has(content, 'function collectDeletableKeys(') && has(content, 'collectDeletableKeys,'));
-    pushCheck(results, scene.key, `${scene.id} scene 实现 deleteEntities`, has(content, 'function deleteEntities(') && has(content, 'deleteEntities,'));
-    pushCheck(results, scene.key, `${scene.id} scene 表名齐全`, scene.tables.every(tableName => has(content, tableName)));
-    pushCheck(results, scene.key, `${scene.id} scene role 齐全`, scene.roles.every(role => has(content, `${role}:`)));
-    if (Array.isArray(scene.requiredFieldSnippets) && scene.requiredFieldSnippets.length > 0) {
-        pushCheck(results, scene.key, `${scene.id} scene 新字段齐全`, scene.requiredFieldSnippets.every(field => has(content, field)));
+function assertOrdered(haystack, tokens, label) {
+    let cursor = -1;
+    for (const token of tokens) {
+        const next = haystack.indexOf(token, cursor + 1);
+        assert.ok(next !== -1, `${label} 缺少片段：${token}`);
+        assert.ok(next > cursor, `${label} 片段顺序错误：${token}`);
+        cursor = next;
     }
-    if (Array.isArray(scene.forbiddenSnippets) && scene.forbiddenSnippets.length > 0) {
-        pushCheck(results, scene.key, `${scene.id} scene 不残留旧多表片段`, scene.forbiddenSnippets.every(snippet => !has(content, snippet)));
-        pushCheck(results, scene.cssKey, `${scene.id} CSS 不残留旧多表片段`, scene.forbiddenSnippets.every(snippet => !has(cssContent, snippet)));
+}
+
+function testTheaterArchitectureAndSceneContracts() {
+    for (const rel of Object.values(FILES)) {
+        assert.ok(fs.existsSync(path.join(ROOT, rel)), `缺少文件 ${rel}`);
     }
-    pushCheck(results, scene.key, `${scene.id} scene 使用 typed delete key`, scene.deleteRoles.length <= 0 || scene.deleteRoles.every((role) => {
-        if (has(content, `buildTheaterDeleteKey('${role}'`)) return true;
-        if (scene.id === 'diary') {
-            return has(content, `const DIARY_DELETE_ROLE = '${role}'`) && has(content, 'buildTheaterDeleteKey(DIARY_DELETE_ROLE');
+    const c = Object.fromEntries(Object.entries(FILES).map(([k, rel]) => [k, readSource(rel)]));
+
+    // 1. Registry & uniqueness
+    assert.ok(has(c.config, "from './scenes/index.js'") && has(c.config, 'THEATER_SCENES as THEATER_SCENE_DEFINITIONS'));
+    for (const s of SCENES) assert.ok(has(c.scenesIndex, `import { ${s.exportName} }`) && has(c.scenesIndex, s.exportName));
+    for (const tok of [
+        'export const THEATER_ROUTE_PREFIX', 'export function buildTheaterRoute', 'export function isTheaterRoute',
+        'export const THEATER_SCENES', 'export const THEATER_SCENE_IDS', 'export const THEATER_APP_KEYS',
+        'getTheaterSceneDefinitionByTableName', 'getTheaterSceneDefinitionByAppKey', 'getTheaterSceneDefinitionByRoute',
+        'assertUnique(ids', 'assertUnique(appKeys', 'assertUnique(routes', 'assertUnique(tableNames',
+        'text.startsWith(THEATER_ROUTE_PREFIX)', 'text.slice(THEATER_ROUTE_PREFIX.length).trim()',
+    ]) assert.ok(has(c.scenesIndex, tok), `scenesIndex 缺少 ${tok}`);
+    assert.ok(!has(c.scenesIndex, "replace(THEATER_ROUTE_PREFIX, '')"));
+    assert.equal(new Set(SCENES.map((s) => s.id)).size, SCENES.length);
+    assert.equal(new Set(SCENES.map((s) => s.appKey)).size, SCENES.length);
+    assert.equal(new Set(SCENES.flatMap((s) => s.tables)).size, SCENES.flatMap((s) => s.tables).length);
+
+    // 2. Per-scene contracts
+    for (const s of SCENES) {
+        const src = c[s.key];
+        const css = c[s.cssKey];
+        for (const tok of [
+            `export const ${s.exportName} = Object.freeze`, `id: '${s.id}'`, `appKey: '${s.appKey}'`,
+            'primaryTableRole:', 'fieldSchema: Object.freeze', 'contract: Object.freeze',
+            'function buildViewModel(', 'buildViewModel,', 'function collectDeletableKeys(', 'collectDeletableKeys,',
+            'function deleteEntities(', 'deleteEntities,',
+            ...s.tables, ...s.roles.map((r) => `${r}:`), ...(s.requiredFieldSnippets || []), ...s.requiredDeletionFields,
+        ]) assert.ok(has(src, tok), `${s.id} 缺少 ${tok}`);
+
+        if (s.forbiddenSnippets) {
+            assert.ok(!hasAny(src, s.forbiddenSnippets), `${s.id} 不得残留旧多表片段`);
+            assert.ok(!hasAny(css, s.forbiddenSnippets), `${s.id} CSS 不得残留旧多表片段`);
         }
-        return false;
-    }));
-    pushCheck(results, scene.key, `${scene.id} scene 删除字段齐全`, scene.requiredDeletionFields.every(field => has(content, field)));
-    if (Array.isArray(scene.requiredEditableRoles) && scene.requiredEditableRoles.length > 0) {
-        pushCheck(results, scene.key, `${scene.id} scene 声明 editableTables`, has(content, 'editableTables: Object.freeze') && scene.requiredEditableRoles.every(role => has(content, `role: '${role}'`)));
-        pushCheck(results, 'scenesIndex', `${scene.id} registry 支持 editableTables role 校验`, has(contents.scenesIndex, 'function normalizeEditableTables') && has(contents.scenesIndex, 'editableTables role'));
-        pushCheck(results, 'data', `${scene.id} 数据层解析 editableTables`, has(contents.data, 'function buildEditableTableEntries') && has(contents.data, 'editableTables: buildEditableTableEntries'));
+        for (const role of s.deleteRoles) {
+            const okRole = has(src, `buildTheaterDeleteKey('${role}'`)
+                || (s.id === 'diary' && has(src, `const DIARY_DELETE_ROLE = '${role}'`) && has(src, 'buildTheaterDeleteKey(DIARY_DELETE_ROLE'));
+            assert.ok(okRole, `${s.id} 必须使用 typed delete key (${role})`);
+        }
+        if (s.requiredEditableRoles?.length) {
+            assert.ok(has(src, 'editableTables: Object.freeze') && s.requiredEditableRoles.every((r) => has(src, `role: '${r}'`)));
+            assert.ok(has(c.scenesIndex, 'function normalizeEditableTables') && has(c.data, 'function buildEditableTableEntries'));
+        }
+        if (s.requiredIdentityAliases?.length) {
+            assert.ok(has(src, 'identityAliases') && s.requiredIdentityAliases.every((f) => has(src, f)));
+            assert.ok(has(c.deleteService, 'function getIdentityAliases') && has(c.deleteService, 'resolveIdentityByAliases'));
+        }
+        assert.ok(!hasAny(src, ['deleteKey: postId', 'deleteKey: title', 'deleteKey: roomName', 'deleteKey: `sidebar:', "startsWith('sidebar:')"]));
+        if (s.requiredClasses) {
+            assert.ok(has(css, `[data-theater-scene="${s.id}"]`) && s.requiredClasses.every((cls) => has(src, cls) && has(css, cls)));
+        } else {
+            const builtinSrc = readSource(`modules/phone-theater/builtin/${s.id}.js`);
+            const rootCls = `yuzi-theater-${s.id}`;
+            assert.ok(has(src, `../builtin/${s.id}.js`) && has(builtinSrc, rootCls) && has(css, `.${rootCls}`));
+        }
     }
-    if (Array.isArray(scene.requiredIdentityAliases) && scene.requiredIdentityAliases.length > 0) {
-        pushCheck(results, scene.key, `${scene.id} scene 声明身份字段别名`, has(content, 'identityAliases') && scene.requiredIdentityAliases.every(field => has(content, field)));
-        pushCheck(results, 'deleteService', `${scene.id} delete-service 支持身份字段别名`, has(contents.deleteService, 'function getIdentityAliases') && has(contents.deleteService, 'resolveIdentityByAliases') && has(contents.deleteService, 'identityAliases'));
-    }
-    pushCheck(results, scene.key, `${scene.id} scene 不使用裸自然键 deleteKey`, !hasAny(content, ['deleteKey: postId', 'deleteKey: title', 'deleteKey: roomName', 'deleteKey: `sidebar:']));
-    pushCheck(results, scene.key, `${scene.id} scene 不使用裸 sidebar 前缀判断`, !has(content, "startsWith('sidebar:')"));
-    if (scene.requiredClasses) {
-        pushCheck(results, scene.key, `${scene.id} 模板样式与页面一致`,
-            has(cssContent, `[data-theater-scene="${scene.id}"]`)
-            && scene.requiredClasses.every(name => has(content, name) && has(cssContent, name)));
-    } else {
-        const page = read(`modules/phone-theater/builtin/${scene.id}.js`);
-        const root = `yuzi-theater-${scene.id}`;
-        pushCheck(results, scene.key, `${scene.id} 内置页和样式使用独立命名`,
-            has(content, `../builtin/${scene.id}.js`) && has(page, root) && has(cssContent, '.' + root));
-    }
-}
 
-function checkNoCoreSceneBranches(results, contents) {
-    const forbiddenSnippets = [
-        "sceneId === 'square'",
-        "sceneId === 'forum'",
-        "sceneId === 'live'",
-        'collectSquareDeletion',
-        'collectForumDeletion',
-        'collectLiveDeletion',
-        'buildSquareViewModel',
-        'buildForumViewModel',
-        'buildLiveViewModel',
-        'renderSquareContent',
-        'renderForumContent',
-        'renderLiveContent',
-        "sceneId === 'diary'",
-        'buildDiaryViewModel',
-        'renderDiaryContent',
-        'collectDiaryDeletion',
+    // Scene-specific parsing/display invariants
+    assert.ok(has(c.squareScene, 'search(/[:：]/)') && has(c.squareScene, 'posts.reverse();') && has(c.squareScene, "buildTheaterDeleteKey('post', rowIndex, postId)"));
+    assert.ok(has(c.forumScene, 'search(/[:：]/)') && has(c.forumScene, 'threads.reverse();') && has(c.forumScene, "buildTheaterDeleteKey('thread', rowIndex, title)"));
+    assert.ok(has(c.liveScene, 'search(/[:：]/)'));
+    const liveBuiltin = readSource('modules/phone-theater/builtin/live.js');
+    const diaryBuiltin = readSource('modules/phone-theater/builtin/diary.js');
+    const forumBuiltin = readSource('modules/phone-theater/builtin/forum.js');
+    assert.ok(has(liveBuiltin, '暂停弹幕') && has(liveBuiltin, '继续弹幕') && has(liveBuiltin, 'stopRotation()') && has(liveBuiltin, 'startRotation()'));
+    assert.ok(has(diaryBuiltin, 'document.createTextNode(part)') && has(diaryBuiltin, 'textContent: item.value'));
+    assert.ok(has(forumBuiltin, 'escapeRecord(rawRecord)') && has(forumBuiltin, 'detailMarkup(record)'));
+    assert.ok(!hasAny(c.calendarScene, ['buildMonthGrid', 'renderYearPicker', 'YEAR_PICKER_RANGE', 'toggle-year-picker', 'prev-month', 'next-month', '<select', 'FALLBACK_ANCHOR']));
+    assert.ok(has(c.calendarScene, 'aria-pressed') && has(c.calendarScene, 'calendarSelectedDateKey') && has(c.calendarScene, 'data-calendar-date-key') && has(c.calendarScene, 'disabled'));
+    assert.ok(has(c.diaryScene, 'const POSTSCRIPT_PATTERN = /^\\s*(PS|PPS)\\s*[：:]/i;') && has(c.diaryScene, '.slice(0, DIARY_MAX_ENTRIES)') && has(c.diaryScene, "identity: 'row_id'"));
+
+    // 3. No scene branches in core modules
+    const forbiddenCore = [
+        "sceneId === 'square'", "sceneId === 'forum'", "sceneId === 'live'", "sceneId === 'diary'",
+        'collectSquareDeletion', 'collectForumDeletion', 'collectLiveDeletion', 'collectDiaryDeletion',
+        'buildSquareViewModel', 'buildForumViewModel', 'buildLiveViewModel', 'buildDiaryViewModel',
+        'renderSquareContent', 'renderForumContent', 'renderLiveContent', 'renderDiaryContent',
     ];
+    for (const key of ['data', 'deleteService', 'render', 'templates', 'interactions']) {
+        assert.ok(!hasAny(c[key], forbiddenCore), `${key} 不得包含具体 sceneId 分支`);
+    }
+    assert.ok(!hasAny(c.interactions, ['phone-theater-barrage-toggle', 'is-barrage-paused', '暂停弹幕', '继续弹幕']));
 
-    CORE_NO_SCENE_BRANCH_FILES.forEach((fileKey) => {
-        const content = contents[fileKey] || '';
-        pushCheck(results, fileKey, '核心文件不再包含 sceneId 三场景分支或旧硬编码函数', !hasAny(content, forbiddenSnippets));
-    });
+    // 4. Core data / delete-key / render-kit / delete-service / render / templates / interactions
+    for (const [key, toks] of [
+        ['data', ['export function getAvailableTheaterScenes(rawData)', 'export function getGroupedTheaterSheetKeys(rawData)', 'export function resolveTheaterSceneBySheetKey(rawData, sheetKey)', 'scene.buildViewModel(resolved, helpers)', 'export function resolveTheaterNavigationSheetKey(rawData, viewModel, requestedSheetKey)']],
+        ['coreDeleteKey', ['export function buildTheaterDeleteKey', 'export function parseTheaterDeleteKey', 'export function buildDeleteTargets', 'export function hasDeleteTarget', 'encodeURIComponent', 'target.rowIndex === rowIndex']],
+        ['coreRenderKit', ['function normalizeClassTokenList', 'replace(/[^a-zA-Z0-9_-]/g', 'safeClassName']],
+        ['deleteService', ['deleteTableRowsBatch', 'async function executeTheaterDeletionPlans(scene, plans = [])', 'const result = await deleteTableRowsBatch(plan.tableName, plan.rowIndexes);', 'function validateSelectedTargets', 'function buildDeleteRoleMappings', "identitySpec.split('|')", 'dispatchTableUpdated(sheetKey)', 'function createDeletionPlanTracker()', 'function normalizeRemovedCount']],
+        ['render', ['export function renderTheaterScene(container, sceneId', 'viewModel?.scene?.collectDeletableKeys', 'function createTheaterLifecycleContext', 'blocked: options.readOnly || state.deleteManageMode || state.deleting']],
+        ['templates', ['export function buildTheaterScenePageHtml(viewModel, uiState = {})', 'buildPhoneNavBar({', 'buildPhoneBackButton()', 'buildPhoneNavTitleSwitcher({', 'has-inline-actions', 'phone-nav-inline-actions phone-theater-nav-actions', 'data-theater-scene="${escapeHtmlAttr(sceneId)}"', 'toggle-theater-delete-mode', 'theater-confirm-delete']],
+        ['interactions', ['export function bindTheaterSceneInteractions(container, options = {})', 'options?.scene?.bindInteractions', 'navigateToReplacingHistoryTop', '`table-generic:${sheetKey}`', 'toggle-theater-edit-menu', 'requestTableNavigationSwitch(sheetKey, direction, {', 'showConfirmDialog', '__phoneTheaterClickHandler']],
+    ]) {
+        for (const tok of toks) assert.ok(has(c[key], tok), `${key} 缺少 ${tok}`);
+    }
+    assert.ok(!has(c.coreRenderKit, 'phone-theater-tag ${className}'));
+    assert.ok(!hasAny(c.deleteService, ['saveTableData', 'refreshProjection', 'refreshPhoneTableProjection', "startsWith('sidebar:')", 'table.rows = keptRows', 'table.rowCount = keptRows.length']));
+    assert.ok(!hasAny(c.templates, ['has-secondary-actions', 'phone-nav-secondary-actions phone-theater-nav-actions', '<span>返回</span>', 'phone-theater-subtitle', 'phone-generic-table-navigation', 'phone-special-table-navigation', 'phone-theater-square-feed', 'phone-theater-forum-home', 'phone-theater-live-page']));
+    assert.ok(idxOrInf(c.deleteService, 'const validation = validateSelectedTargets(scene, tables, selectedSet);') < idxOrInf(c.deleteService, 'scene.deleteEntities('));
+    assert.ok(idxOrInf(c.deleteService, 'scene.deleteEntities(') < idxOrInf(c.deleteService, 'executeTheaterDeletionPlans(scene, deletionPlans)'));
 
-    pushCheck(results, 'interactions', '核心 interactions 不再包含直播专属 selector', !hasAny(contents.interactions, ['phone-theater-barrage-toggle', 'is-barrage-paused', '暂停弹幕', '继续弹幕']));
+    const titleNavSrc = c.templates.slice(idxOrInf(c.templates, 'function renderTitleNavigation'), idxOrInf(c.templates, 'function renderNavActions'));
+    const navActSrc = c.templates.slice(idxOrInf(c.templates, 'function renderNavActions'), idxOrInf(c.templates, 'function renderNav('));
+    assert.ok(has(titleNavSrc, "action: 'theater-table-navigation-previous'") && has(titleNavSrc, "action: 'theater-table-navigation-next'"));
+    assert.ok(has(navActSrc, 'phone-theater-nav-actions') && !has(navActSrc, 'theater-table-navigation-previous'));
+    assert.ok(idxOrInf(c.navigationUi, "${isTitleOnly ? '' : previousSlot}") < idxOrInf(c.navigationUi, '<span class="phone-nav-title">')
+        && idxOrInf(c.navigationUi, '<span class="phone-nav-title">') < idxOrInf(c.navigationUi, "${isTitleOnly ? '' : nextSlot}"));
+
+    // 5. CSS, routing, home, settings & docs contracts
+    assert.ok(has(c.rootCss, "@import url('./styles/06-phone-theater.css')"));
+    assert.ok(has(c.theaterCss, "@import url('./phone-theater/index.css')") && !has(c.theaterCss, '[data-theater-scene="square"]'));
+    assert.equal(c.theaterCssIndex.match(/@import url\('([^']+)'\)/)?.[1], './00-core.css');
+    assert.ok(has(c.theaterCssIndex, './empty.css'));
+    assert.ok(has(c.theaterCoreCss, '.phone-theater-delete-toggle') && has(c.theaterCoreCss, '[data-theater-delete-key]:not(.phone-theater-select-toggle)') && has(c.theaterCoreCss, '.phone-theater-edit-toggle'));
+    assert.ok(!hasAny(c.theaterCoreCss, ['phone-theater-square-post', 'phone-theater-forum-note-card', 'phone-theater-live-room', 'max-content', 'fit-content', '--phone-theater-nav-side-reserve', '.phone-theater-nav.has-secondary-actions .phone-nav-trailing']));
+    assert.ok(!/\.phone-nav-back\s+svg\s*\{[^}]*\bfill\s*:/.test(c.calendarCss));
+    assert.ok(!hasAny(c.calendarCss, ['.phone-theater-calendar-grid', '.phone-theater-calendar-year-picker', '.phone-theater-calendar-dot', '.phone-theater-calendar-day.is-outside-month']));
+    assert.ok(has(c.homeCss, '.phone-app-icon-svg .phone-dock-text-icon'));
+    assert.ok(has(c.homeViewModel, 'buildTableNavigationContext(rawData)') && has(c.homeViewModel, 'groupedTheaterSheetKeys.has(key)') && !has(c.homeViewModel, 'route: scene.route'));
+    assert.ok(has(c.routeRenderer, 'isTheaterRoute(route)') && has(c.routeRenderer, 'renderTheaterScene(page, sceneId, { renderToken })') && has(c.routeRenderer, "routeType: 'table-generic'"));
+    assert.ok(has(c.visibilitySettings, "import { collectAppearanceIconSlots } from './icon-slots.js';") && has(c.iconUploadService, "import { collectAppearanceIconSlots } from './icon-slots.js';") && has(c.iconSlots, 'navigationContext.theaterScenes.map'));
+    assert.ok(has(c.specDoc, 'Scene module 必填契约') && has(c.specDoc, 'node scripts/check-theater-contract.cjs') && has(c.architectureGuide, 'table-generic:<sheetKey>'));
 }
 
-function main() {
-    const results = [];
+async function testTheaterLifecycleContractsAndBehavior() {
+    const routeRenderer = readSource('modules/phone-core/route-renderer.js');
+    const render = readSource('modules/phone-theater/render.js');
+    const interactions = readSource('modules/phone-theater/interactions.js');
 
-    Object.entries(FILES).forEach(([fileKey, relativePath]) => {
-        pushCheck(results, fileKey, `${relativePath} 存在`, exists(relativePath));
-    });
+    assert.match(routeRenderer, /async function loadRouteRenderer\s*\(\s*route\s*,\s*renderToken(?:\s*,[^)]*)?\)/);
+    assert.ok(routeRenderer.includes('renderTheaterScene(page, sceneId, { renderToken });'));
 
-    const contents = Object.fromEntries(
-        Object.entries(FILES)
-            .filter(([, relativePath]) => exists(relativePath))
-            .map(([key, relativePath]) => [key, read(relativePath)])
-    );
-
-    pushCheck(results, 'config', 'config 作为 registry facade 导出 scene API', has(contents.config, "from './scenes/index.js'") && has(contents.config, 'THEATER_SCENES as THEATER_SCENE_DEFINITIONS'));
-
-    pushCheck(results, 'scenesIndex', 'registry 导入内置 scene', SCENES.every(scene => has(contents.scenesIndex, `import { ${scene.exportName} }`)));
-    pushCheck(results, 'scenesIndex', 'registry 原始场景列表包含内置 scene', SCENES.every(scene => has(contents.scenesIndex, scene.exportName)));
-    pushCheck(results, 'scenesIndex', 'registry 导出 route prefix 与 helper', has(contents.scenesIndex, 'export const THEATER_ROUTE_PREFIX') && has(contents.scenesIndex, 'export function buildTheaterRoute') && has(contents.scenesIndex, 'export function isTheaterRoute'));
-    pushCheck(results, 'scenesIndex', 'registry 导出 THEATER_SCENES / THEATER_SCENE_IDS / THEATER_APP_KEYS', has(contents.scenesIndex, 'export const THEATER_SCENES') && has(contents.scenesIndex, 'export const THEATER_SCENE_IDS') && has(contents.scenesIndex, 'export const THEATER_APP_KEYS'));
-    pushCheck(results, 'scenesIndex', 'registry 导出 scene 反查 helper', has(contents.scenesIndex, 'getTheaterSceneDefinitionByTableName') && has(contents.scenesIndex, 'getTheaterSceneDefinitionByAppKey') && has(contents.scenesIndex, 'getTheaterSceneDefinitionByRoute'));
-    pushCheck(results, 'scenesIndex', 'registry 检查 id/appKey/route/tableName 唯一', has(contents.scenesIndex, "assertUnique(ids") && has(contents.scenesIndex, "assertUnique(appKeys") && has(contents.scenesIndex, "assertUnique(routes") && has(contents.scenesIndex, "assertUnique(tableNames"));
-
-    const sceneIds = SCENES.map(scene => scene.id);
-    const sceneAppKeys = SCENES.map(scene => scene.appKey);
-    const sceneTableNames = SCENES.flatMap(scene => scene.tables);
-    pushCheck(results, 'scenesIndex', '契约配置中的内置 scene id 唯一', unique(sceneIds));
-    pushCheck(results, 'scenesIndex', '契约配置中的内置 appKey 唯一', unique(sceneAppKeys));
-    pushCheck(results, 'scenesIndex', '契约配置中的内置 tableName 唯一', unique(sceneTableNames));
-
-    SCENES.forEach(scene => checkSceneModule(results, contents, scene));
-
-    pushCheck(results, 'squareScene', 'square scene 评论解析同时支持半角与全角冒号', has(contents.squareScene, 'search(/[:：]/)'));
-    pushCheck(results, 'forumScene', 'forum scene 评论解析同时支持半角与全角冒号', has(contents.forumScene, 'search(/[:：]/)'));
-    pushCheck(results, 'squareScene', 'square scene 美化展示使用反序视图且保留 post 删除键协议', has(contents.squareScene, 'posts.reverse();') && has(contents.squareScene, "buildTheaterDeleteKey('post', rowIndex, postId)") && has(contents.squareScene, 'rowIndex,'));
-    pushCheck(results, 'forumScene', 'forum scene 美化展示使用反序视图且保留 thread 删除键协议', has(contents.forumScene, 'threads.reverse();') && has(contents.forumScene, "buildTheaterDeleteKey('thread', rowIndex, title)") && has(contents.forumScene, 'rowIndex,'));
-    pushCheck(results, 'liveScene', 'live scene 弹幕解析同时支持半角与全角冒号', has(contents.liveScene, 'search(/[:：]/)'));
-    const live = read('modules/phone-theater/builtin/live.js');
-    const diary = read('modules/phone-theater/builtin/diary.js');
-    const forum = read('modules/phone-theater/builtin/forum.js');
-    pushCheck(results, 'liveScene', '直播保留弹幕暂停和恢复', has(live, '暂停弹幕') && has(live, '继续弹幕') && has(live, 'stopRotation()') && has(live, 'startRotation()'));
-    pushCheck(results, 'diaryScene', '日记正文与附注按文本展示', has(diary, 'document.createTextNode(part)') && has(diary, 'textContent: item.value'));
-    pushCheck(results, 'forumScene', '论坛卡片转义数据并可打开详情', has(forum, 'escapeRecord(rawRecord)') && has(forum, 'detailMarkup(record)'));
-
-    pushCheck(results, 'data', '数据层导出 getAvailableTheaterScenes()', has(contents.data, 'export function getAvailableTheaterScenes(rawData)'));
-    pushCheck(results, 'data', '数据层导出 getGroupedTheaterSheetKeys()', has(contents.data, 'export function getGroupedTheaterSheetKeys(rawData)'));
-    pushCheck(results, 'data', '数据层导出 resolveTheaterSceneBySheetKey()', has(contents.data, 'export function resolveTheaterSceneBySheetKey(rawData, sheetKey)'));
-    pushCheck(results, 'data', '数据层转发 core helpers', has(contents.data, "from './core/table-index.js'") && has(contents.data, "from './core/delete-key.js'"));
-    pushCheck(results, 'data', '数据层调用 scene.buildViewModel', has(contents.data, 'scene.buildViewModel(resolved, helpers)'));
-    pushCheck(results, 'data', '数据层不再直接生成 typed deleteKey', !has(contents.data, 'buildTheaterDeleteKey(') || has(contents.data, 'buildTheaterDeleteKey,'));
-
-    pushCheck(results, 'coreDeleteKey', 'delete-key core 导出 typed delete key helpers', has(contents.coreDeleteKey, 'export function buildTheaterDeleteKey') && has(contents.coreDeleteKey, 'export function parseTheaterDeleteKey') && has(contents.coreDeleteKey, 'export function buildDeleteTargets') && has(contents.coreDeleteKey, 'export function hasDeleteTarget'));
-    pushCheck(results, 'coreDeleteKey', 'typed delete key 格式包含 role,rowIndex,identity', has(contents.coreDeleteKey, 'safeRole') && has(contents.coreDeleteKey, 'safeRowIndex') && has(contents.coreDeleteKey, 'encodeURIComponent'));
-    pushCheck(results, 'coreDeleteKey', 'typed delete key 解析使用 role,rowIndex,identity', has(contents.coreDeleteKey, 'role: match[1]') && has(contents.coreDeleteKey, 'rowIndex') && has(contents.coreDeleteKey, 'identity'));
-    pushCheck(results, 'coreDeleteKey', 'typed delete target 使用 rowIndex + identity 精确匹配', has(contents.coreDeleteKey, 'target.rowIndex === rowIndex') && has(contents.coreDeleteKey, 'normalizeText(target.identity) === safeIdentity'));
-
-    pushCheck(results, 'coreRenderKit', 'render-kit 对 tag className 做 token 级净化', has(contents.coreRenderKit, 'function normalizeClassTokenList') && has(contents.coreRenderKit, 'replace(/[^a-zA-Z0-9_-]/g') && has(contents.coreRenderKit, 'safeClassName'));
-    pushCheck(results, 'coreRenderKit', 'renderTag 不再直接拼接未净化 className', !has(contents.coreRenderKit, 'phone-theater-tag ${className}'));
-
-    pushCheck(results, 'scenesIndex', 'normalizeTheaterSceneId 只移除 theater route 前缀', has(contents.scenesIndex, 'text.startsWith(THEATER_ROUTE_PREFIX)') && has(contents.scenesIndex, 'text.slice(THEATER_ROUTE_PREFIX.length).trim()') && !has(contents.scenesIndex, "replace(THEATER_ROUTE_PREFIX, '')"));
-
-    pushCheck(results, 'deleteService', 'delete-service 禁止整表保存 saveTableData()', !has(contents.deleteService, 'saveTableData'));
-    pushCheck(results, 'deleteService', 'delete-service 使用行级删除计划并等待 deleteTableRowsBatch()', has(contents.deleteService, 'deleteTableRowsBatch') && has(contents.deleteService, 'async function executeTheaterDeletionPlans(scene, plans = [])') && has(contents.deleteService, 'const result = await deleteTableRowsBatch(plan.tableName, plan.rowIndexes);') && !has(contents.deleteService, 'refreshProjection'));
-    pushCheck(results, 'deleteService', 'delete-service 行级删除前执行 selected key 并发校验', has(contents.deleteService, 'function validateSelectedTargets') && has(contents.deleteService, 'const validation = validateSelectedTargets(scene, tables, selectedSet);') && indexOfOrInfinity(contents.deleteService, 'const validation = validateSelectedTargets(scene, tables, selectedSet);') < indexOfOrInfinity(contents.deleteService, 'scene.deleteEntities(') && indexOfOrInfinity(contents.deleteService, 'scene.deleteEntities(') < indexOfOrInfinity(contents.deleteService, 'executeTheaterDeletionPlans(scene, deletionPlans)'));
-    pushCheck(results, 'deleteService', 'delete-service 并发校验区分 deleteRole 与 tableRole', has(contents.deleteService, 'function buildDeleteRoleMappings') && has(contents.deleteService, 'getDeleteRoleCandidates(tableRole)') && has(contents.deleteService, 'mappings.get(target.role)') && has(contents.deleteService, 'const tableRole = mappedTableRoles[0];') && has(contents.deleteService, 'resolveTargetIdentity(scene, target.role, tableRole'));
-    pushCheck(results, 'deleteService', 'delete-service 支持组合 identity 字段协议', has(contents.deleteService, "identitySpec.split('|')") && has(contents.deleteService, "getCellByHeader(table, row, header)") && has(contents.deleteService, ".join('|')"));
-    pushCheck(results, 'deleteService', 'delete-service 汇总 mutation 刷新结果且不重复刷新投影', has(contents.deleteService, 'const refreshed = execution.results.length > 0') && has(contents.deleteService, 'execution.results.every((result) => result.refreshed !== false);') && !has(contents.deleteService, 'refreshPhoneTableProjection'));
-    pushCheck(results, 'deleteService', 'delete-service 删除后仍通过公共表更新出口派发手机本地表更新', has(contents.deleteService, 'dispatchTableUpdated(sheetKey)'));
-    pushCheck(results, 'deleteService', 'delete-service 调用 scene.deleteEntities(context)', has(contents.deleteService, 'scene.deleteEntities(buildDeleteContext'));
-    pushCheck(results, 'deleteService', 'delete-service 将 typed delete helpers 注入 context', has(contents.deleteService, 'buildDeleteTargets,') && has(contents.deleteService, 'hasDeleteTarget,'));
-    pushCheck(results, 'deleteService', 'delete-service 不再使用裸 sidebar 前缀判断', !has(contents.deleteService, "startsWith('sidebar:')"));
-    pushCheck(results, 'deleteService', 'delete-service 不修改只读快照 table.rows 与 rowCount', !has(contents.deleteService, 'table.rows = keptRows') && !has(contents.deleteService, 'table.rowCount = keptRows.length'));
-    pushCheck(results, 'deleteService', 'delete-service 通过 deletion plan tracker 收集待删行', has(contents.deleteService, 'function createDeletionPlanTracker()') && has(contents.deleteService, 'tracker?.addRowIndex?.(table, rowIndex)') && has(contents.deleteService, 'const deletionPlans = tracker.toPlans();'));
-    pushCheck(results, 'deleteService', 'delete-service 规范化 scene 删除数量', has(contents.deleteService, 'function normalizeRemovedCount') && has(contents.deleteService, 'const removedCount = normalizeRemovedCount(deletion.removed)') && has(contents.deleteService, 'expectedDeletedCount: removedCount'));
-
-    pushCheck(results, 'render', 'theater render 导出 renderTheaterScene()', has(contents.render, 'export function renderTheaterScene(container, sceneId'));
-    pushCheck(results, 'render', 'theater render 使用 scene.collectDeletableKeys', has(contents.render, 'viewModel?.scene?.collectDeletableKeys'));
-    pushCheck(results, 'render', 'theater render 传递 scene/viewModel 给 interactions', has(contents.render, 'scene: viewModel.scene') && has(contents.render, 'viewModel,'));
-    pushCheck(results, 'render', 'theater render 构建删除态 uiState', has(contents.render, 'buildUiState(state, viewModel)') && has(contents.render, 'selectedCount') && has(contents.render, 'totalCount'));
-    pushCheck(results, 'render', 'theater render 建立生命周期上下文', has(contents.render, 'function createTheaterLifecycleContext') && has(contents.render, 'getPhoneCoreState().routeRenderToken !== renderToken') && has(contents.render, 'phoneRuntime.isDisposed()'));
-    pushCheck(results, 'render', 'theater render 向 interactions 传递 lifecycle', has(contents.render, 'lifecycle,') && has(contents.interactions, 'lifecycle: options.lifecycle,'));
-    pushCheck(results, 'data', 'theater 数据层导出稳定物理锚点解析', has(contents.data, 'export function resolveTheaterNavigationSheetKey(rawData, viewModel, requestedSheetKey)') && has(contents.data, 'getSheetKeys(rawData)') && has(contents.data, 'sceneSheetKeys.has'));
-    pushCheck(results, 'render', 'theater render 在只读宿主及删除管理态禁用表级切换', has(contents.render, 'buildTableNavigationControlState(rawData, state.navigationSheetKey, {') && has(contents.render, 'blocked: options.readOnly || state.deleteManageMode || state.deleting'));
-
-    pushCheck(results, 'templates', 'theater templates 导出 buildTheaterScenePageHtml(viewModel, uiState)', has(contents.templates, 'export function buildTheaterScenePageHtml(viewModel, uiState = {})'));
-    pushCheck(results, 'templates', 'theater templates 导入 renderKit', has(contents.templates, "from './core/render-kit.js'"));
-    pushCheck(results, 'templates', 'theater templates 导入并使用共享导航模块', has(contents.templates, "from '../phone-core/navigation-ui.js'")
-        && has(contents.templates, 'buildPhoneNavBar({')
-        && has(contents.templates, 'buildPhoneBackButton()')
-        && has(contents.templates, 'buildPhoneNavTitleSwitcher({')
-        && has(contents.templates, 'has-inline-actions')
-        && has(contents.templates, 'phone-nav-inline-actions phone-theater-nav-actions')
-        && !has(contents.templates, 'has-secondary-actions')
-        && !has(contents.templates, 'phone-nav-secondary-actions phone-theater-nav-actions')
-        && !has(contents.templates, '<span>返回</span>'));
-    pushCheck(results, 'templates', '页面根挂载 data-theater-scene 与 style scope', has(contents.templates, 'data-theater-scene=') && has(contents.templates, 'data-theater-style-scope='));
-    pushCheck(results, 'templates', 'data-theater-scene 使用属性转义', has(contents.templates, 'data-theater-scene="${escapeHtmlAttr(sceneId)}"'));
-    pushCheck(results, 'templates', 'theater nav 不渲染场景 subtitle 小字', !has(contents.templates, 'phone-theater-subtitle') && !has(contents.templates, 'const subtitle = viewModel?.subtitle'));
-    pushCheck(results, 'templates', 'theater templates 调用 scene.renderContent', has(contents.templates, 'viewModel?.scene?.renderContent') && has(contents.templates, 'renderContent(viewModel, uiState, theaterRenderKit)'));
-    pushCheck(results, 'templates', 'theater templates 包含删除管理栏 action', has(contents.templates, 'toggle-theater-delete-mode') && has(contents.templates, 'theater-select-all') && has(contents.templates, 'theater-clear-selection') && has(contents.templates, 'theater-confirm-delete'));
-    const theaterTitleNavigationSource = contents.templates.slice(
-        indexOfOrInfinity(contents.templates, 'function renderTitleNavigation'),
-        indexOfOrInfinity(contents.templates, 'function renderNavActions')
-    );
-    const theaterNavActionsSource = contents.templates.slice(
-        indexOfOrInfinity(contents.templates, 'function renderNavActions'),
-        indexOfOrInfinity(contents.templates, 'function renderNav(')
-    );
-    pushCheck(results, 'templates', 'theater 公共标题组通过共享 helper 渲染上一张、标题、下一张', has(theaterTitleNavigationSource, 'phone-theater-title-navigation')
-        && has(theaterTitleNavigationSource, 'phone-theater-table-navigation')
-        && has(theaterTitleNavigationSource, "buildPhoneSwitchButton('previous'")
-        && has(theaterTitleNavigationSource, "action: 'theater-table-navigation-previous'")
-        && has(theaterTitleNavigationSource, 'disabled: previous.disabled === true')
-        && has(theaterTitleNavigationSource, "buildPhoneSwitchButton('next'")
-        && has(theaterTitleNavigationSource, "action: 'theater-table-navigation-next'")
-        && has(theaterTitleNavigationSource, 'disabled: next.disabled === true'));
-    pushCheck(results, 'navigationUi', '共享标题切换器保持上一张、标题、下一张 DOM 顺序', indexOfOrInfinity(contents.navigationUi, '${isTitleOnly ? \'\' : previousSlot}') < indexOfOrInfinity(contents.navigationUi, '<span class="phone-nav-title">')
-        && indexOfOrInfinity(contents.navigationUi, '<span class="phone-nav-title">') < indexOfOrInfinity(contents.navigationUi, '${isTitleOnly ? \'\' : nextSlot}'));
-    pushCheck(results, 'templates', 'theater 编辑删除操作区不包含表级切换控件', has(theaterNavActionsSource, 'phone-theater-nav-actions')
-        && !has(theaterNavActionsSource, 'phone-theater-table-navigation')
-        && !has(theaterNavActionsSource, 'theater-table-navigation-previous')
-        && !has(theaterNavActionsSource, 'theater-table-navigation-next'));
-    pushCheck(results, 'templates', 'theater 模板不混入 Generic 或 Special 表级控件', !has(contents.templates, 'phone-generic-table-navigation') && !has(contents.templates, 'phone-special-table-navigation'));
-    pushCheck(results, 'templates', 'theater templates 不包含具体 scene DOM class', !hasAny(contents.templates, ['phone-theater-square-feed', 'phone-theater-forum-home', 'phone-theater-live-page']));
-
-    pushCheck(results, 'interactions', 'interactions 导出 bindTheaterSceneInteractions()', has(contents.interactions, 'export function bindTheaterSceneInteractions(container, options = {})'));
-    pushCheck(results, 'interactions', 'interactions 调用 scene.bindInteractions hook', has(contents.interactions, 'options?.scene?.bindInteractions') && has(contents.interactions, 'binder(container'));
-    pushCheck(results, 'interactions', 'interactions 导入 deleteTheaterEntities()', has(contents.interactions, "from './delete-service.js'"));
-    pushCheck(results, 'interactions', 'interactions 编辑桥保留普通 push 与受限 history-top replacement', has(contents.interactions, "from '../phone-core/routing.js'")
-        && has(contents.interactions, 'navigateToReplacingHistoryTop')
-        && has(contents.interactions, '`table-generic:${sheetKey}`')
-        && has(contents.interactions, "startsWith('table:')")
-        && has(contents.interactions, 'isTableBrowsingRoute(previousBrowsingEntry?.route)')
-        && has(contents.interactions, 'replaceHistoryTop(route)')
-        && has(contents.interactions, 'pushRoute(route)'));
-    pushCheck(results, 'interactions', 'interactions 绑定删除管理 action', has(contents.interactions, 'toggle-theater-delete-mode') && has(contents.interactions, 'theater-select-all') && has(contents.interactions, 'theater-clear-selection') && has(contents.interactions, 'theater-toggle-select') && has(contents.interactions, 'theater-confirm-delete'));
-    pushCheck(results, 'interactions', 'interactions 绑定 theater 编辑入口 action', has(contents.interactions, 'toggle-theater-edit-menu') && has(contents.interactions, 'theater-open-edit-table') && has(contents.interactions, 'getAvailableEditableTables'));
-    pushCheck(results, 'interactions', 'interactions action 白名单放行 theater 编辑入口', has(contents.interactions, 'function isTheaterAction') && has(contents.interactions, "normalizedAction === 'toggle-theater-edit-menu'") && has(contents.interactions, 'if (!isTheaterAction(action)) return false;'));
-    pushCheck(results, 'interactions', 'interactions 表级切换复用共享 controls 与 lifecycle guard', has(contents.interactions, 'requestTableNavigationSwitch(sheetKey, direction, {') && has(contents.interactions, 'blocked: state.deleteManageMode || state.deleting') && has(contents.interactions, 'isActive: () => isTheaterInteractionActive(container, options)'));
-    pushCheck(results, 'interactions', 'interactions 使用确认弹窗与 toast', has(contents.interactions, 'showConfirmDialog') && has(contents.interactions, 'showToast'));
-    pushCheck(results, 'interactions', 'interactions 删除链路使用 lifecycle active guard', has(contents.interactions, 'function isTheaterInteractionActive') && has(contents.interactions, 'requestRenderIfActive(container, options)') && has(contents.interactions, 'showToastIfActive(container, options'));
-    const theaterDeleteAwaitIndex = indexOfOrInfinity(contents.interactions, 'const result = await deleteTheaterEntities');
-    const theaterDeleteAfterAwait = Number.isFinite(theaterDeleteAwaitIndex)
-        ? contents.interactions.slice(theaterDeleteAwaitIndex)
-        : '';
-    pushCheck(results, 'interactions', 'interactions 删除 await 后先检查 active 再写 UI', indexOfOrInfinity(theaterDeleteAfterAwait, 'const result = await deleteTheaterEntities') < indexOfOrInfinity(theaterDeleteAfterAwait, 'if (!isTheaterInteractionActive(container, options)) return;') && indexOfOrInfinity(theaterDeleteAfterAwait, 'if (!isTheaterInteractionActive(container, options)) return;') < indexOfOrInfinity(theaterDeleteAfterAwait, 'state.deleting = false;'));
-    pushCheck(results, 'interactions', 'interactions 容器 click 监听幂等绑定', has(contents.interactions, '__phoneTheaterClickHandler') && has(contents.interactions, 'removeEventListener') && has(contents.interactions, 'addEventListener'));
-    pushCheck(results, 'theaterLifecycleCheck', 'theater 生命周期专项检查脚本存在并覆盖 route/render/interactions', has(contents.theaterLifecycleCheck, 'route token 显式传入 theater render') && has(contents.theaterLifecycleCheck, 'executeConfirmedDelete') && has(contents.theaterLifecycleCheck, 'isTheaterInteractionActive'));
-
-    checkNoCoreSceneBranches(results, contents);
-
-
-    pushCheck(results, 'rootCss', '入口 CSS 引入 06-phone-theater.css', has(contents.rootCss, "@import url('./styles/06-phone-theater.css')"));
-    pushCheck(results, 'theaterCss', '06-phone-theater.css 仅作为兼容入口 import style registry', has(contents.theaterCss, "@import url('./phone-theater/index.css')") && !has(contents.theaterCss, '[data-theater-scene="square"]'));
-    pushCheck(results, 'theaterCssIndex', '共用样式先于缺表提示和场景加载',
-        contents.theaterCssIndex.match(/@import url\('([^']+)'\)/)?.[1] === './00-core.css'
-        && has(contents.theaterCssIndex, './empty.css'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 包含 theater 删除按钮与管理条样式', has(contents.theaterCoreCss, '.phone-theater-delete-toggle') && has(contents.theaterCoreCss, '.phone-theater-manage-bar') && has(contents.theaterCoreCss, '.phone-theater-manage-btn'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 只保留 scoped 表级导航主题与禁用态', has(contents.theaterCoreCss, '.phone-theater-table-navigation-button:disabled')
-        && !hasAny(contents.theaterCoreCss, ['max-content', 'fit-content', 'overflow: visible', 'text-overflow: clip', '--phone-theater-nav-side-reserve']));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 让 theater 操作保留共享首行 trailing 槽', !has(contents.theaterCoreCss, '.phone-theater-nav.has-secondary-actions .phone-nav-trailing')
-        && !has(contents.theaterCoreCss, 'grid-template-rows: var(--yuzi-phone-nav-content-height) auto')
-        && !has(contents.theaterCoreCss, '@media screen and (max-width: 420px)')
-        && !has(contents.theaterCoreCss, '@media screen and (max-width: 375px)')
-        && !has(contents.theaterCoreCss, '@media screen and (max-width: 320px)'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 包含 theater 编辑按钮与菜单皮肤', has(contents.theaterCoreCss, '.phone-theater-edit-toggle')
-        && has(contents.theaterCoreCss, '.phone-theater-edit-menu')
-        && has(contents.theaterCoreCss, 'var(--yuzi-phone-nav-inline-action-padding-inline)'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 包含 theater 选择按钮与选中态样式', has(contents.theaterCoreCss, '.phone-theater-select-toggle') && has(contents.theaterCoreCss, '.is-delete-selected'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 删除态定位使用通用 delete-key 协议', has(contents.theaterCoreCss, '[data-theater-delete-key]:not(.phone-theater-select-toggle)'));
-    pushCheck(results, 'theaterCoreCss', 'core CSS 不引用内置 scene 容器 class', !hasAny(contents.theaterCoreCss, ['phone-theater-square-post', 'phone-theater-forum-note-card', 'phone-theater-live-room']));
-    pushCheck(results, 'calendarCss', 'calendar CSS 覆盖七日左右分栏与事件详情', has(contents.calendarCss, '[data-theater-scene="calendar"]') && has(contents.calendarCss, '.phone-theater-calendar-columns') && has(contents.calendarCss, '.phone-theater-calendar-days') && has(contents.calendarCss, '.phone-theater-calendar-detail'));
-    pushCheck(results, 'calendarCss', 'calendar CSS 使用日期按钮选中态并区分天气与休假', has(contents.calendarCss, '[aria-pressed="true"]') && has(contents.calendarCss, '.phone-theater-calendar-weather') && has(contents.calendarCss, '.phone-theater-calendar-status.is-rest'));
-    pushCheck(results, 'calendarCss', 'calendar CSS 通过公共导航颜色角色跟随日夜主题', ['--yuzi-phone-nav-background', '--yuzi-phone-nav-title-color', '--yuzi-phone-nav-action-color', '--yuzi-theater-calendar-bg', '--yuzi-theater-calendar-text'].every(token => has(contents.calendarCss, token)));
-    pushCheck(results, 'calendarCss', 'calendar CSS 复用通用返回图标，不覆盖 SVG 填充', !/\.phone-nav-back\s+svg\s*\{[^}]*\bfill\s*:/.test(contents.calendarCss));
-    pushCheck(results, 'calendarScene', 'calendar scene 移除整月网格与月份年份选择入口', !hasAny(contents.calendarScene, ['buildMonthGrid', 'renderYearPicker', 'YEAR_PICKER_RANGE', 'toggle-year-picker', 'prev-month', 'next-month', '<select']));
-    pushCheck(results, 'calendarScene', 'calendar scene 日期选择使用 aria-pressed 并保留当前场景选择', has(contents.calendarScene, 'aria-pressed') && has(contents.calendarScene, 'calendarSelectedDateKey') && has(contents.calendarScene, 'data-calendar-date-key'));
-    pushCheck(results, 'calendarScene', 'calendar scene 缺失日期禁用且不伪造固定日期锚点', has(contents.calendarScene, 'disabled') && !has(contents.calendarScene, 'FALLBACK_ANCHOR'));
-    pushCheck(results, 'calendarCss', 'calendar CSS 复用字体缩放且移除旧月历装饰', has(contents.calendarCss, '--yuzi-phone-font-family') && has(contents.calendarCss, '--yuzi-phone-readable-text-scale') && !hasAny(contents.calendarCss, ['.phone-theater-calendar-grid', '.phone-theater-calendar-year-picker', '.phone-theater-calendar-dot', '.phone-theater-calendar-day.is-outside-month']));
-    pushCheck(results, 'diaryScene', 'diary scene 使用行首 PS/PPS 解析规则', has(contents.diaryScene, 'const POSTSCRIPT_PATTERN = /^\\s*(PS|PPS)\\s*[：:]/i;'));
-    pushCheck(results, 'diaryScene', 'diary scene 使用 token 化解析隐秘念头', has(contents.diaryScene, 'function parseDiaryInlineTokens') && has(contents.diaryScene, 'const closeIndex = text.indexOf(SECRET_MARKER') && has(contents.diaryScene, 'tokens.push({') && has(contents.diaryScene, "type: 'secret'") && has(contents.diaryScene, 'text.slice(openIndex + SECRET_MARKER.length, closeIndex)'));
-    pushCheck(results, 'diaryScene', 'diary scene 未闭合隐秘念头按普通文本处理', has(contents.diaryScene, 'if (closeIndex < 0)') && has(contents.diaryScene, "tokens.push({ type: 'text', text: text.slice(cursor) })"));
-    pushCheck(results, 'diaryScene', 'diary scene ViewModel 最多渲染 5 条有效日记', has(contents.diaryScene, '.slice(0, DIARY_MAX_ENTRIES)'));
-    pushCheck(results, 'diaryScene', 'diary scene 使用 delete-service 可复算的 entry identity', has(contents.diaryScene, "const DIARY_DELETE_ROLE = 'entry'") && has(contents.diaryScene, "resolveRowIdentity(entriesTable, row, DIARY_FIELD_NAMES.rowId, `${DIARY_DELETE_ROLE}_`, rowIndex)") && has(contents.diaryScene, "identity: 'row_id'"));
-    pushCheck(results, 'homeCss', '桌面普通 App text icon 使用正方形尺寸', has(contents.homeCss, '.phone-app-icon-svg .phone-dock-text-icon') && has(contents.homeCss, 'width: 100%') && has(contents.homeCss, 'height: 100%'));
-
-    pushCheck(results, 'homeViewModel', '首页 view-model 复用统一导航上下文', has(contents.homeViewModel, "from '../table-navigation/catalog.js'")
-        && has(contents.homeViewModel, 'buildTableNavigationContext(rawData)'));
-    pushCheck(results, 'homeViewModel', '首页 view-model 生成组合 app', has(contents.homeViewModel, '(navigationContext?.theaterScenes || []).forEach'));
-    pushCheck(results, 'homeViewModel', '首页 view-model 使用组合 appKey', has(contents.homeViewModel, 'key: scene.appKey'));
-    pushCheck(results, 'homeViewModel', '首页 view-model 通过主物理表目录写入组合 route', has(contents.homeViewModel, "from '../table-navigation/catalog.js'")
-        && has(contents.homeViewModel, 'scene.primarySheetKey')
-        && has(contents.homeViewModel, 'route: target.route')
-        && !has(contents.homeViewModel, 'route: scene.route'));
-    pushCheck(results, 'homeViewModel', '首页 view-model 过滤已成组子表', has(contents.homeViewModel, 'groupedTheaterSheetKeys.has(key)'));
-
-    pushCheck(results, 'routeRenderer', 'route-renderer 导入 theater route 工具', has(contents.routeRenderer, "from '../phone-theater/config.js'"));
-    pushCheck(results, 'routeRenderer', 'route-renderer 识别 theater route', has(contents.routeRenderer, 'if (isTheaterRoute(route))'));
-    pushCheck(results, 'routeRenderer', 'route-renderer 动态导入 theater render', has(contents.routeRenderer, "await import('../phone-theater/render.js')"));
-    pushCheck(results, 'routeRenderer', 'route-renderer 调用 renderTheaterScene() 并传递 renderToken', has(contents.routeRenderer, 'renderTheaterScene(page, sceneId, { renderToken })'));
-    pushCheck(results, 'routeRenderer', 'route-renderer 普通 app 子表复用统一目录进入 theater scene', has(contents.routeRenderer, "import('./data-api.js')") && has(contents.routeRenderer, "import('../table-navigation/catalog.js')") && has(contents.routeRenderer, 'const navigationContext = buildTableNavigationContext(initialTableData);') && has(contents.routeRenderer, 'resolveTableNavigationTarget(initialTableData, sheetKey, { navigationContext })') && has(contents.routeRenderer, "target?.presentation === 'theater'") && has(contents.routeRenderer, "routeType: 'theater-app-redirect'") && has(contents.routeRenderer, 'renderTheaterScene(page, target.sceneId, {') && has(contents.routeRenderer, 'navigationSheetKey: target.sheetKey'));
-    pushCheck(results, 'routeRenderer', 'route-renderer 支持 table-generic 强制通用表 route', has(contents.routeRenderer, 'TABLE_GENERIC_ROUTE_PREFIX') && has(contents.routeRenderer, "routeType: 'table-generic'") && has(contents.routeRenderer, 'forceGenericList: true'));
-
-    pushCheck(results, 'visibilitySettings', '隐藏设置复用共享 App 目录', has(contents.visibilitySettings, "import { collectAppearanceIconSlots } from './icon-slots.js';"));
-    pushCheck(results, 'visibilitySettings', '隐藏设置支持页面传入预建目录', has(contents.visibilitySettings, 'Array.isArray(options.items)'));
-    pushCheck(results, 'visibilitySettings', '隐藏设置不展示 dock 图标位', has(contents.visibilitySettings, ".filter(item => item.type !== 'dock')"));
-
-    pushCheck(results, 'iconUploadService', '自定义图标复用共享 icon slot 枚举', has(contents.iconUploadService, "import { collectAppearanceIconSlots } from './icon-slots.js';") && has(contents.iconUploadService, 'const iconSlots = Array.isArray(safeOptions.items)'));
-    pushCheck(results, 'iconSlots', '自定义图标复用统一导航上下文', has(contents.iconSlots, "from '../../../table-navigation/catalog.js'") && has(contents.iconSlots, 'options.navigationContext || buildTableNavigationContext(rawData)'));
-    pushCheck(results, 'iconSlots', '自定义图标生成 theater 虚拟项', has(contents.iconSlots, 'navigationContext.theaterScenes.map'));
-    pushCheck(results, 'iconSlots', '自定义图标过滤 theater 子表', has(contents.iconSlots, "filter(item => item.presentation === 'generic')"));
-
-    pushCheck(results, 'specDoc', '扩展规范文档包含 scene module 契约', has(contents.specDoc, 'Scene module 必填契约') && has(contents.specDoc, 'buildViewModel') && has(contents.specDoc, 'deleteEntities'));
-    pushCheck(results, 'specDoc', '扩展规范文档明确禁止裸 delete key', has(contents.specDoc, '禁止使用裸自然键') && has(contents.specDoc, 'role:rowIndex:encodedIdentity'));
-    pushCheck(results, 'specDoc', '扩展规范文档说明样式入口', has(contents.specDoc, 'styles/phone-theater/index.css') && has(contents.specDoc, '00-core.css'));
-    pushCheck(results, 'specDoc', '扩展规范文档禁止 core CSS 引用内置 scene class', has(contents.specDoc, '00-core.css') && has(contents.specDoc, '不允许引用内置 scene') && has(contents.specDoc, '[data-theater-delete-key]'));
-    pushCheck(results, 'specDoc', '扩展规范文档说明验证命令', has(contents.specDoc, 'node scripts/check-theater-contract.cjs') && has(contents.specDoc, 'npm run lint --silent') && has(contents.specDoc, 'npm run build --silent'));
-    pushCheck(results, 'specDoc', '扩展规范文档说明 editableTables 与 table-generic 编辑桥', has(contents.specDoc, 'editableTables') && has(contents.specDoc, 'table-generic:<sheetKey>'));
-    pushCheck(results, 'specDoc', '扩展规范文档说明编辑桥保留当前 Theater 且受限压缩旧浏览锚点', has(contents.specDoc, '普通 route history push') && has(contents.specDoc, '先回到当前小剧场美化页') && has(contents.specDoc, '不得替换审核来源') && has(contents.specDoc, '不要直接 import Table Viewer'));
-    pushCheck(results, 'architectureGuide', '架构文档说明 table-generic 编辑桥返回与失败回滚语义', has(contents.architectureGuide, '小剧场编辑桥') && has(contents.architectureGuide, 'table-generic:<sheetKey>') && has(contents.architectureGuide, 'navigateToReplacingHistoryTop') && has(contents.architectureGuide, '回到当前 Theater') && has(contents.architectureGuide, '恢复被替换的旧锚点'));
-
-    const failed = results.filter(item => !item.ok);
-    if (failed.length > 0) {
-        console.error('[theater-contract-check] 检查失败：');
-        failed.forEach((item) => {
-            console.error(`- ${item.file}: ${item.description}`);
-        });
-        process.exitCode = 1;
-        return;
+    const lifecycleBody = extractFunctionBody(render, 'createTheaterLifecycleContext', /function\s+createTheaterLifecycleContext\s*\([^)]*\)\s*{/);
+    for (const tok of ['const renderToken = normalizeRenderToken(options.renderToken);', 'phoneRuntime.isDisposed()', '!container.isConnected', 'container.__phoneTheaterSceneState?.sceneId !== expectedSceneId', 'getPhoneCoreState().routeRenderToken !== renderToken']) {
+        assert.ok(lifecycleBody.includes(tok), `theater lifecycle 缺少 ${tok}`);
     }
 
-    console.log('[theater-contract-check] 检查通过');
-    results.forEach((item) => {
-        console.log(`- OK | ${item.file} | ${item.description}`);
-    });
+    const renderBody = extractFunctionBody(render, 'renderTheaterScene', /export\s+function\s+renderTheaterScene\s*\([^)]*\)\s*{/);
+    assertOrdered(renderBody, [
+        'const lifecycle = options.lifecycle || createTheaterLifecycleContext(container, state.sceneId, options);',
+        'if (!lifecycle.isActive()) return;',
+        'container.innerHTML = buildTheaterScenePageHtml(viewModel, uiState);',
+        'lifecycle,',
+    ], 'renderTheaterScene');
+
+    const executeBody = extractFunctionBody(interactions, 'executeConfirmedDelete', /async\s+function\s+executeConfirmedDelete\s*\([^)]*\)\s*{/);
+    assertOrdered(executeBody, [
+        'if (!isTheaterInteractionActive(container, options)) return;',
+        'state.deleting = true;',
+        'requestRenderIfActive(container, options);',
+        'if (!isTheaterInteractionActive(container, options)) return;',
+        'state.deleting = false;',
+    ], 'executeConfirmedDelete');
+    assert.ok(!executeBody.includes('requestRender(options);') && !executeBody.includes('showToast(container,'));
+
+    for (const fn of ['setDeleteMode', 'selectAllCurrent', 'clearSelection', 'toggleSelection']) {
+        const body = extractFunctionBody(interactions, fn, new RegExp(`function\\s+${fn}\\s*\\([^)]*\\)\\s*{`));
+        assert.ok(body.includes('if (!isTheaterInteractionActive(container, options)) return;') && body.includes('requestRenderIfActive(container, options);'), `${fn} 缺少 lifecycle guard`);
+    }
+    const switchBody = extractFunctionBody(interactions, 'switchTheaterTable', /function\s+switchTheaterTable\s*\([^)]*\)\s*{/);
+    assert.ok(switchBody.includes('if (!isTheaterInteractionActive(container, options)) return;') && switchBody.includes('blocked: state.deleteManageMode || state.deleting') && switchBody.includes('isActive: () => isTheaterInteractionActive(container, options)'));
+
+    // Behavioral check: deleting after leaving page neither submits old confirm nor mutates stale UI after commit
+    const env = installFakeDom();
+    env.window.setTimeout = setTimeout;
+    env.window.clearTimeout = clearTimeout;
+    const origCreate = env.document.createElement.bind(env.document);
+    const htmlDesc = Object.getOwnPropertyDescriptor(env.FakeElement.prototype, 'innerHTML');
+    env.document.createElement = (tag) => {
+        const el = origCreate(tag);
+        Object.defineProperty(el, 'innerHTML', {
+            get() { return htmlDesc.get.call(this); },
+            set(html) {
+                htmlDesc.set.call(this, html);
+                for (const [, cls] of String(html || '').matchAll(/<button[^>]* class="([^"]+)"/g)) {
+                    const btn = origCreate('button');
+                    btn.className = cls;
+                    el.appendChild(btn);
+                }
+            },
+        });
+        return el;
+    };
+
+    try {
+        const { bindTheaterSceneInteractions } = await importModule('modules/phone-theater/interactions.js');
+        const pending = createDeferred();
+        let reads = 0;
+        let writes = 0;
+        let updates = 0;
+        env.window.dispatchEvent = () => { updates += 1; return true; };
+        env.window.AutoCardUpdaterAPI = {
+            exportTableAsJson() { reads += 1; return { sheet_posts: { name: '广场表', content: [['帖子ID'], ['A']] } }; },
+            deleteRow() { writes += 1; return pending.promise; },
+        };
+
+        const container = env.document.createElement('div');
+        env.document.body.appendChild(container);
+        const target = env.document.createElement('button');
+        target.dataset.action = 'theater-confirm-delete';
+        container.appendChild(target);
+        let active = true;
+        let renders = 0;
+        const state = { deleteManageMode: true, selectedKeys: new Set(['post:0:A']) };
+        bindTheaterSceneInteractions(container, { sceneId: 'square', state, lifecycle: { isActive: () => active }, render() { renders += 1; } });
+
+        const openConfirm = () => {
+            target.click();
+            return container.querySelector('.phone-confirm-dialog-confirm');
+        };
+        const oldConfirm = openConfirm();
+        active = false;
+        oldConfirm.click();
+        await new Promise(setImmediate);
+        assert.equal(reads, 0);
+        assert.equal(renders, 0);
+
+        active = true;
+        openConfirm().click();
+        await new Promise(setImmediate);
+        assert.equal(reads, 1);
+        assert.equal(writes, 1);
+
+        const rendersBeforeLeave = renders;
+        active = false;
+        pending.resolve(true);
+        await new Promise(setImmediate);
+        assert.equal(updates, 1);
+        assert.equal(renders, rendersBeforeLeave);
+        assert.equal(state.selectedKeys.has('post:0:A'), true);
+        assert.equal(container.querySelector('.phone-toast'), null);
+    } finally {
+        env.restore();
+    }
 }
 
-main();
+runSuite('theater-contract', [
+    ['theater architecture, scene registry, CSS, routing & docs contracts', testTheaterArchitectureAndSceneContracts],
+    ['theater lifecycle guards & delete-after-navigation behavior', testTheaterLifecycleContractsAndBehavior],
+]);

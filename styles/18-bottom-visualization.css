@@ -26,9 +26,10 @@
 .yuzi-bottom-content[data-beautified="true"] {
     min-width:0; padding:0; gap:0;
     flex-flow:column nowrap; align-items:stretch; overflow:hidden;
+    contain: layout style paint; isolation: isolate;
     --yuzi-phone-app-nav-top-padding:0px;
 }
-.yuzi-bottom-content[data-staging="true"] { position:absolute; inset:0; visibility:hidden; opacity:0; pointer-events:none; }
+.yuzi-bottom-content[data-staging="true"] { position:absolute; inset:0; visibility:hidden; opacity:0; pointer-events:none; contain: layout style paint; }
 .yuzi-bottom-content[data-beautified="true"] > :is(.phone-content-preset-root,.phone-app-page) { flex:1 1 auto; min-height:0; width:100%; }
 .yuzi-bottom-content[data-beautified="true"] > .yuzi-phone-theater-builtin { font-family:inherit; }
 .yuzi-bottom-card { width:var(--yuzi-phone-bottom-card-width,260px); max-width:100%; flex:0 0 auto; background:var(--yuzi-theme-surface); border:1px solid var(--yuzi-theme-border-strong); border-radius:10px; overflow-wrap:anywhere; user-select:text; }

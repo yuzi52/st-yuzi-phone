@@ -1,13 +1,13 @@
 /*
  * QQ v2 consumes only the semantic tokens declared in 00-phone-tokens.css.
  *
- * 目录（快速定位，保持原始层叠顺序）：
- *   1. 基础容器、导航、列表与表单布局              ~L1 - L1030
- *   2. Figma 02 视觉映射（顶栏/列表/聊天/资料/表单） ~L1031 - L1882
- *   3. Figma 02 生产细化、设置二级页与弹窗主题映射    ~L1883 - L2899
- *   4. 头像框校准、当前资料页与二级页通用排版契约      ~L2900 - L3984
- *   5. 聊天背景、输入栏、表情、生图/语音与长按菜单     ~L3985 - L4808
- *   6. 助手页、可选发送键与个人装饰层                 ~L4809 - 末尾
+ * 目录（已去重收敛，严格保留有效层叠顺序）：
+ *   1. 基础容器、顶栏导航、列表、表单、聊天核心与弹窗基础       ~L1 - L1203
+ *   2. 视觉皮肤细节（身份顶栏、列表区、聊天头部、资料与设置）    ~L1204 - L1728
+ *   3. 消息多选、设置根页 / 二级页、图库资源包与弹窗主题映射    ~L1729 - L2600
+ *   4. 头像框校准、当前资料页与二级页通用排版契约              ~L2601 - L3605
+ *   5. 聊天背景、输入栏、表情、生图 / 语音、引用与长按菜单      ~L3606 - L4409
+ *   6. 助手页、可选发送键、个人装饰层与减弱动效规则             ~L4410 - 末尾
  */
 
 .yuzi-qq-app,
@@ -18,6 +18,10 @@
 .yuzi-qq-app {
     font-family: var(--yuzi-phone-font-family);
     font-weight: var(--yuzi-qq-body-weight);
+    color: var(--yuzi-qq-text);
+    font-size: var(--yuzi-qq-body-size);
+    line-height: var(--yuzi-qq-body-line-height);
+    background: var(--yuzi-qq-page);
 }
 
 :where(.yuzi-qq-app) :where(button, input, textarea, select) {
@@ -60,6 +64,11 @@
     min-block-size: 100%;
     overflow: hidden;
     isolation: isolate;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+    margin-inline: 0;
+    background: var(--yuzi-qq-page);
 }
 
 .yuzi-qq-view {
@@ -69,20 +78,33 @@
     flex-direction: column;
     inline-size: 100%;
     min-block-size: 0;
-    padding: var(--yuzi-qq-safe-top) var(--yuzi-qq-page-padding) var(--yuzi-qq-page-padding);
     overflow: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+    margin-inline: 0;
+    gap: var(--yuzi-qq-square-radius);
+    padding-block-start: calc(var(--yuzi-qq-safe-top) + var(--yuzi-qq-detail-top-gap));
+    padding-inline: var(--yuzi-qq-square-radius);
+    padding-block-end: var(--yuzi-qq-square-radius);
+    background: var(--yuzi-qq-page);
 }
 
 .yuzi-qq-header {
     display: flex;
     align-items: center;
+    flex: 0 0 var(--yuzi-qq-chat-header-height);
+    min-block-size: var(--yuzi-qq-chat-header-height);
+    padding-inline: var(--yuzi-qq-chat-header-padding-inline);
+    gap: var(--yuzi-qq-chat-header-gap);
+    background: var(--yuzi-qq-chat-header-surface);
 }
 
 .yuzi-qq-header-spacer,
 .yuzi-qq-header-actions {
     display: flex;
-    flex: 0 0 var(--yuzi-qq-header-action-width);
+    flex: 0 0 var(--yuzi-qq-chat-header-action-size);
     align-items: center;
+    min-inline-size: var(--yuzi-qq-chat-header-action-size);
 }
 
 .yuzi-qq-header-actions {
@@ -96,29 +118,79 @@
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--yuzi-qq-text);
+    font-size: var(--yuzi-qq-root-title-size);
+    font-weight: var(--yuzi-qq-title-weight);
+    line-height: var(--yuzi-qq-root-title-line-height);
 }
 
 .yuzi-qq-icon-button,
 .yuzi-qq-chat-person-button {
     display: inline-grid;
     place-items: center;
+    inline-size: var(--yuzi-qq-chat-header-action-size);
+    block-size: var(--yuzi-qq-chat-header-action-size);
+    border-radius: var(--yuzi-phone-radius-pill);
+    color: var(--yuzi-qq-icon);
 }
 
+/* The Figma tab widths are the 402px baseline; the live bar fills the phone. */
 .yuzi-qq-nav {
     display: flex;
-    padding: var(--yuzi-qq-nav-padding-block) var(--yuzi-qq-nav-padding-inline);
     z-index: var(--yuzi-qq-nav-z-index);
+    flex: 0 0 var(--yuzi-qq-nav-height);
+    inline-size: 100%;
+    max-inline-size: none;
+    min-block-size: var(--yuzi-qq-nav-height);
+    margin-inline: 0;
+    padding-block: var(--yuzi-qq-nav-padding-block);
+    padding-inline: var(--yuzi-qq-nav-padding-inline);
+    justify-content: flex-start;
+    gap: var(--yuzi-qq-nav-gap);
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-block-start: none;
+    background: var(--yuzi-qq-tab-surface);
+    box-shadow: none;
+    scrollbar-width: none;
 }
 
 .yuzi-qq-nav-item {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    display: flex;
+    flex: 1 1 var(--yuzi-qq-nav-item-width);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--yuzi-qq-touch-size);
+    max-inline-size: none;
+    min-block-size: var(--yuzi-qq-nav-item-height);
+    border-radius: var(--yuzi-qq-square-radius);
+    background: var(--yuzi-qq-tab-surface);
+    font-size: var(--yuzi-qq-nav-label-size);
+    font-weight: var(--yuzi-qq-nav-label-weight);
+    line-height: var(--yuzi-qq-nav-label-line-height);
+    gap: var(--yuzi-qq-nav-item-gap);
+    color: var(--yuzi-qq-icon);
 }
 
 .yuzi-qq-search {
     display: flex;
     align-items: center;
+    flex: 0 0 var(--yuzi-qq-search-height);
+    min-block-size: var(--yuzi-qq-search-height);
+    margin-inline: var(--yuzi-qq-page-padding);
+    margin-block-end: var(--yuzi-qq-list-search-sheet-padding-block);
+    padding-inline: var(--yuzi-qq-search-padding-inline);
+    border-radius: var(--yuzi-qq-search-radius);
+    color: var(--yuzi-qq-weak);
+    background: var(--yuzi-qq-control);
+    font-size: var(--yuzi-qq-row-preview-size);
+    line-height: var(--yuzi-qq-row-preview-line-height);
+    gap: var(--yuzi-qq-inline-gap);
+    justify-content: center;
 }
 
 .yuzi-qq-presence,
@@ -153,6 +225,7 @@
     --yuzi-qq-swipe-offset: 0px;
     position: relative;
     overflow: hidden;
+    border-radius: var(--yuzi-qq-square-radius);
 }
 
 .yuzi-qq-conversation-row {
@@ -160,10 +233,11 @@
     display: flex;
     align-items: center;
     inline-size: 100%;
-    padding: var(--yuzi-qq-list-row-padding);
     text-align: start;
     touch-action: pan-y;
     transform: translateX(var(--yuzi-qq-swipe-offset));
+    z-index: var(--yuzi-qq-nav-z-index);
+    transition: transform var(--yuzi-qq-transition);
 }
 
 .yuzi-qq-swipe-row.is-dragging .yuzi-qq-conversation-row {
@@ -179,6 +253,10 @@
     place-items: center;
     visibility: hidden;
     pointer-events: none;
+    inline-size: var(--yuzi-qq-swipe-reveal-width);
+    border-radius: var(--yuzi-qq-swipe-reveal-radius);
+    color: var(--yuzi-qq-on-accent);
+    background: var(--yuzi-qq-danger);
 }
 
 .yuzi-qq-swipe-row.is-swiped .yuzi-qq-swipe-delete {
@@ -197,6 +275,7 @@
     flex-direction: column;
     min-inline-size: 0;
     overflow: hidden;
+    gap: var(--yuzi-qq-row-copy-gap);
 }
 
 .yuzi-qq-row-title,
@@ -204,12 +283,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--yuzi-qq-text);
+}
+
+.yuzi-qq-row-title {
+    font-size: var(--yuzi-qq-row-title-size);
+    font-weight: var(--yuzi-qq-row-title-weight);
+    line-height: var(--yuzi-qq-row-title-line-height);
 }
 
 .yuzi-qq-row-preview {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: var(--yuzi-qq-row-preview-size);
+    font-weight: var(--yuzi-qq-body-weight);
+    line-height: var(--yuzi-qq-row-preview-line-height);
 }
 
 .yuzi-qq-row-meta {
@@ -217,12 +306,21 @@
     flex: 0 0 auto;
     flex-direction: column;
     align-items: flex-end;
+    inline-size: var(--yuzi-qq-conversation-meta-width);
+    font-weight: var(--yuzi-qq-body-weight);
+    gap: var(--yuzi-qq-row-meta-gap);
 }
 
 .yuzi-qq-badge {
     display: grid;
     place-items: center;
     border-radius: var(--yuzi-phone-radius-pill);
+    min-inline-size: var(--yuzi-qq-root-action-size);
+    min-block-size: var(--yuzi-qq-root-action-size);
+    color: var(--yuzi-qq-on-accent);
+    background: var(--yuzi-qq-unread);
+    font-size: var(--yuzi-qq-caption-size);
+    padding-inline: var(--yuzi-qq-badge-padding-inline);
 }
 
 .yuzi-qq-avatar {
@@ -240,7 +338,8 @@
     -webkit-appearance: none;
 }
 
-.yuzi-qq-avatar img {
+.yuzi-qq-avatar img,
+.yuzi-qq-identity-avatar img {
     inline-size: 100%;
     block-size: 100%;
     object-fit: cover;
@@ -277,10 +376,6 @@
     font-size: 0.52em;
 }
 
-.yuzi-qq-avatar-large {
-    align-self: center;
-}
-
 .yuzi-qq-contact-utilities {
     display: flex;
     flex-direction: column;
@@ -293,8 +388,6 @@
     display: flex;
     align-items: center;
     inline-size: 100%;
-    gap: var(--yuzi-qq-row-gap);
-    padding: var(--yuzi-qq-list-row-padding);
     text-align: start;
 }
 
@@ -310,14 +403,24 @@
 
 .yuzi-qq-contact-name {
     flex: 1 1 auto;
+    font-size: var(--yuzi-qq-contact-primary-size);
+    font-weight: var(--yuzi-qq-contact-primary-weight);
+    line-height: var(--yuzi-qq-contact-primary-line-height);
 }
 
 .yuzi-qq-profile-view {
     align-items: stretch;
+    padding-block-start: calc(var(--yuzi-qq-safe-top) + var(--yuzi-qq-detail-top-gap));
+    background: var(--yuzi-qq-page);
 }
 
 .yuzi-qq-profile-name {
     margin: 0;
+    color: var(--yuzi-qq-text);
+    font-size: var(--yuzi-qq-profile-name-size);
+    font-weight: var(--yuzi-qq-profile-name-weight);
+    line-height: var(--yuzi-qq-profile-name-line-height);
+    text-align: start;
 }
 
 .yuzi-qq-profile-actions {
@@ -329,19 +432,24 @@
 .yuzi-qq-danger-button {
     padding-inline: var(--yuzi-qq-page-padding);
     text-align: center;
+    min-block-size: var(--yuzi-qq-dialog-action-height);
+    border-radius: var(--yuzi-qq-radius);
 }
 
 .yuzi-qq-field {
     display: flex;
     flex-direction: column;
+    color: var(--yuzi-qq-muted);
+    font-size: var(--yuzi-qq-row-preview-size);
+    line-height: var(--yuzi-qq-row-preview-line-height);
+    gap: var(--yuzi-qq-form-group-gap);
 }
 
 .yuzi-qq-field input,
 .yuzi-qq-field select,
 .yuzi-qq-dialog-form input:not([type="checkbox"]):not([type="radio"]),
 .yuzi-qq-dialog-form textarea,
-.yuzi-qq-dialog-form select,
-.yuzi-qq-composer-input {
+.yuzi-qq-dialog-form select {
     inline-size: 100%;
     min-inline-size: 0;
     max-inline-size: 100%;
@@ -379,35 +487,38 @@
 .yuzi-qq-message-stream {
     position: relative;
     isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: var(--yuzi-qq-chat-gap);
+    padding-block: var(--yuzi-qq-message-stream-padding-block);
+    padding-inline: var(--yuzi-qq-message-stream-padding-inline);
+    background: var(--yuzi-qq-page);
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    contain: layout style;
 }
 
-.yuzi-qq-chat-view > * {
-    position: relative;
-    z-index: var(--yuzi-qq-nav-z-index);
-}
-
+.yuzi-qq-chat-view > *,
 .yuzi-qq-message-stream > * {
     position: relative;
     z-index: var(--yuzi-qq-nav-z-index);
 }
 
-.yuzi-qq-message-stream {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-}
-
 .yuzi-qq-message {
     display: flex;
+    gap: var(--yuzi-qq-message-gap);
+    inline-size: 100%;
+    min-inline-size: 0;
+    align-items: flex-start;
 }
 
 .yuzi-qq-message.is-self {
     align-self: flex-end;
-}
-
-.yuzi-qq-message-stack {
-    display: flex;
-    flex-direction: column;
+    margin-inline-start: auto;
+    flex-direction: row-reverse;
 }
 
 .yuzi-qq-group-message-identity {
@@ -612,9 +723,17 @@
 .yuzi-qq-quote-preview {
     background: color-mix(in srgb, var(--yuzi-qq-muted) 10%, transparent);
     padding: 0.48em 0.65em;
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    padding-inline-start: var(--yuzi-qq-bubble-padding-inline);
+    border-inline-start: var(--yuzi-qq-line-width) solid var(--yuzi-qq-line);
+    gap: var(--yuzi-qq-quote-preview-gap);
+    inline-size: 100%;
 }
 
-.yuzi-qq-quote-preview-text {
+.yuzi-qq-quote-preview-text,
+.yuzi-qq-quote-preview > span {
     flex: 1 1 auto;
     min-inline-size: 0;
     overflow: hidden;
@@ -622,10 +741,16 @@
     white-space: nowrap;
 }
 
-.yuzi-qq-quote-preview-close {
+.yuzi-qq-quote-preview-close,
+.yuzi-qq-quote-card-close {
     display: grid;
     place-items: center;
     padding: 0;
+    flex: 0 0 auto;
+    inline-size: var(--yuzi-qq-tool-size);
+    block-size: var(--yuzi-qq-tool-size);
+    border-radius: var(--yuzi-phone-radius-pill);
+    color: var(--yuzi-qq-icon);
 }
 
 .yuzi-qq-mention-panel {
@@ -672,15 +797,16 @@
 .yuzi-qq-sticker-message {
     display: flex;
     flex-direction: column;
-}
-
-.yuzi-qq-voice-message,
-.yuzi-qq-transfer-card {
-    text-align: start;
-}
-
-.yuzi-qq-voice-original {
-    display: none;
+    max-inline-size: var(--yuzi-qq-chat-bubble-max-width);
+    padding: var(--yuzi-qq-bubble-padding-block) var(--yuzi-qq-bubble-padding-inline);
+    border-radius: var(--yuzi-qq-bubble-radius);
+    color: var(--yuzi-qq-text);
+    background: var(--yuzi-qq-bubble-other);
+    box-shadow: none;
+    font-size: var(--yuzi-qq-body-size);
+    font-weight: var(--yuzi-qq-body-weight);
+    line-height: var(--yuzi-qq-body-line-height);
+    gap: var(--yuzi-qq-bubble-content-gap);
 }
 
 .yuzi-qq-voice-message.is-expanded .yuzi-qq-voice-original {
@@ -704,6 +830,10 @@
     place-items: center;
     align-self: flex-end;
     border-radius: var(--yuzi-phone-radius-pill);
+    inline-size: var(--yuzi-qq-root-action-size);
+    block-size: var(--yuzi-qq-root-action-size);
+    color: var(--yuzi-qq-danger);
+    background: var(--yuzi-qq-composer-surface);
 }
 
 .yuzi-qq-message.is-selected-for-delete .yuzi-qq-message-stack {
@@ -750,7 +880,6 @@
     line-height: var(--yuzi-qq-caption-line-height);
 }
 
-
 .yuzi-qq-time-divider,
 .yuzi-qq-system-message {
     align-self: center;
@@ -758,47 +887,49 @@
     padding: var(--yuzi-qq-tool-gap) var(--yuzi-qq-bubble-padding-inline);
     border-radius: var(--yuzi-phone-radius-pill);
     text-align: center;
+    background: var(--yuzi-qq-tab-surface);
+    font-size: var(--yuzi-qq-time-divider-size);
+    font-weight: var(--yuzi-qq-body-weight);
 }
 
 .yuzi-qq-composer {
     display: flex;
     flex-direction: column;
-    padding: var(--yuzi-qq-composer-padding-block);
-}
-
-.yuzi-qq-quote-preview {
-    display: flex;
-    align-items: center;
+    flex: 0 0 var(--yuzi-qq-composer-height);
+    min-block-size: var(--yuzi-qq-composer-height);
+    padding-inline: var(--yuzi-qq-composer-padding-inline);
+    gap: var(--yuzi-qq-composer-gap);
+    border: none;
+    border-radius: var(--yuzi-qq-square-radius);
+    background: var(--yuzi-qq-composer-surface);
+    padding-block: var(--yuzi-qq-composer-padding-block-start) var(--yuzi-qq-composer-padding-block-end);
+    inline-size: 100%;
     min-inline-size: 0;
-    padding-inline-start: var(--yuzi-qq-bubble-padding-inline);
-    border-inline-start: var(--yuzi-qq-line-width) solid var(--yuzi-qq-line);
-}
-
-.yuzi-qq-quote-preview > span {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.yuzi-qq-quote-preview-close {
-    flex: 0 0 auto;
-    inline-size: var(--yuzi-qq-tool-size);
-    block-size: var(--yuzi-qq-tool-size);
-    border-radius: var(--yuzi-phone-radius-pill);
-    color: var(--yuzi-qq-icon);
+    max-inline-size: none;
+    margin: 0;
 }
 
 .yuzi-qq-tool-bar {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
+    min-block-size: var(--yuzi-qq-tool-bar-height);
+    justify-content: flex-start;
+    gap: var(--yuzi-qq-tool-interval);
+    inline-size: 100%;
+    min-inline-size: 0;
 }
 
 .yuzi-qq-tool-button {
     display: grid;
     place-items: center;
+    flex: 0 0 var(--yuzi-qq-tool-size);
+    inline-size: var(--yuzi-qq-tool-size);
+    block-size: var(--yuzi-qq-tool-size);
+    border-radius: var(--yuzi-phone-radius-pill);
+    color: var(--yuzi-qq-icon);
+    font-size: var(--yuzi-qq-tool-icon-size);
+    line-height: var(--yuzi-qq-tool-icon-size);
 }
 
 .yuzi-qq-composer-input {
@@ -806,6 +937,21 @@
     max-block-size: min(var(--yuzi-qq-composer-input-max-height), 22cqb,
         calc(var(--yuzi-qq-composer-input-max-lines) * 1lh + 2 * var(--yuzi-qq-composer-input-padding-block)));
     overflow-y: auto;
+    min-block-size: var(--yuzi-qq-composer-input-height);
+    padding-block: var(--yuzi-qq-composer-input-padding-block);
+    border: none;
+    border-radius: var(--yuzi-qq-search-radius);
+    color: var(--yuzi-qq-text);
+    font-size: var(--yuzi-qq-body-size);
+    font-weight: var(--yuzi-qq-composer-weight);
+    line-height: var(--yuzi-qq-composer-line-height);
+    resize: none;
+    padding-inline: var(--yuzi-qq-composer-input-padding-inline);
+    background: var(--yuzi-qq-content-surface);
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    box-sizing: border-box;
 }
 
 .yuzi-qq-emoji-panel {
@@ -815,11 +961,24 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(var(--yuzi-qq-emoji-item-min-size), 1fr));
     overflow: auto;
+    inset-block-end: var(--yuzi-qq-emoji-panel-bottom);
+    max-block-size: var(--yuzi-qq-emoji-panel-height);
+    gap: var(--yuzi-qq-emoji-panel-gap);
+    padding: var(--yuzi-qq-emoji-panel-padding);
+    border-block-start: var(--yuzi-qq-line-width) solid var(--yuzi-qq-line);
+    background: var(--yuzi-qq-list-surface);
+    box-shadow: var(--yuzi-qq-shadow-dialog);
 }
 
 .yuzi-qq-emoji-item {
     min-inline-size: var(--yuzi-qq-emoji-item-min-size);
     min-block-size: var(--yuzi-qq-emoji-item-min-size);
+    border-radius: var(--yuzi-qq-radius);
+    color: var(--yuzi-qq-text);
+    background: var(--yuzi-qq-composer-surface);
+    font-size: var(--yuzi-qq-row-preview-size);
+    line-height: var(--yuzi-qq-row-preview-line-height);
+    padding: var(--yuzi-qq-emoji-item-padding);
 }
 
 .yuzi-qq-jump-button {
@@ -838,10 +997,23 @@
     background-position: center;
     background-size: cover;
     text-align: center;
+    border-radius: var(--yuzi-qq-editor-group-radius);
+    color: var(--yuzi-qq-text);
+    background-color: var(--yuzi-qq-control);
 }
 
 .yuzi-qq-setting-row {
+    gap: var(--yuzi-qq-row-gap);
     justify-content: space-between;
+    min-block-size: var(--yuzi-qq-conversation-row-height);
+    padding-block: var(--yuzi-qq-settings-group-padding-block);
+    padding-inline: var(--yuzi-qq-settings-group-padding-inline);
+    border-radius: var(--yuzi-qq-square-radius);
+    border-block-end: var(--yuzi-qq-line-width) solid var(--yuzi-qq-settings-outline);
+    color: var(--yuzi-qq-text);
+    background: var(--yuzi-qq-settings-group);
+    font-size: var(--yuzi-qq-row-title-size);
+    line-height: var(--yuzi-qq-row-title-line-height);
 }
 
 .yuzi-qq-overlay {
@@ -854,6 +1026,8 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
+    padding: var(--yuzi-qq-page-padding);
+    background: var(--yuzi-qq-overlay);
 }
 
 .yuzi-qq-anchored-menu-layer {
@@ -976,15 +1150,14 @@
     transition: none;
 }
 
-.yuzi-qq-dialog-menu {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
 .yuzi-qq-dialog-menu-item {
     padding-inline: var(--yuzi-qq-page-padding);
     text-align: start;
+    color: var(--yuzi-qq-text);
+    background: var(--yuzi-qq-dialog-muted);
+    font-size: var(--yuzi-qq-row-preview-size);
+    line-height: var(--yuzi-qq-row-preview-line-height);
+    min-block-size: var(--yuzi-qq-dialog-menu-row-height);
 }
 
 .yuzi-qq-message-add-menu {
@@ -1000,14 +1173,6 @@
     border-radius: var(--yuzi-qq-dialog-menu-radius);
     background: var(--yuzi-qq-dialog-surface);
     box-shadow: var(--yuzi-qq-message-add-menu-shadow);
-}
-
-.yuzi-qq-message-add-menu-item {
-    display: flex;
-    align-items: center;
-    inline-size: 100%;
-    padding-inline: 0;
-    gap: var(--yuzi-qq-inline-gap);
 }
 
 .yuzi-qq-confirm-copy {
@@ -1029,75 +1194,17 @@
     place-items: center;
     border-radius: var(--yuzi-phone-radius-pill);
     font-weight: var(--yuzi-qq-title-weight);
+    inline-size: var(--yuzi-qq-dialog-illustration-size);
+    block-size: var(--yuzi-qq-dialog-illustration-size);
+    color: var(--yuzi-qq-on-accent);
+    background: var(--yuzi-qq-danger);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .yuzi-qq-app {
-        --yuzi-qq-transition: var(--yuzi-qq-reduced-transition);
-    }
-}
-
-/*
- * Figma 02 mapping layer.  This deliberately follows the QQ v2 DOM in
- * modules/qq-v2/ui/app.js; every visual value resolves through a QQ role
- * token declared in 00-phone-tokens.css.
- */
-.yuzi-qq-app {
-    color: var(--yuzi-qq-text);
-    font-size: var(--yuzi-qq-body-size);
-    line-height: var(--yuzi-qq-body-line-height);
-}
-
-.yuzi-qq-viewport {
-    inline-size: 100%;
-    min-inline-size: 0;
-    max-inline-size: none;
-    margin-inline: 0;
-    background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-view {
-    min-inline-size: 0;
-    max-inline-size: none;
-    margin-inline: 0;
-    gap: var(--yuzi-qq-square-radius);
-    padding-block-start: calc(var(--yuzi-qq-safe-top) + var(--yuzi-qq-detail-top-gap));
-    padding-inline: var(--yuzi-qq-square-radius);
-    padding-block-end: var(--yuzi-qq-square-radius);
-}
-
+/* --- 2. 视觉皮肤细节：身份顶栏、列表区、聊天头部、资料与设置 --- */
 .yuzi-qq-list-view {
     padding-block-start: var(--yuzi-qq-safe-top);
     background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-header {
-    flex: 0 0 var(--yuzi-qq-chat-header-height);
-    min-block-size: var(--yuzi-qq-chat-header-height);
-    padding-inline: var(--yuzi-qq-chat-header-padding-inline);
-    gap: var(--yuzi-qq-chat-header-gap);
-    background: var(--yuzi-qq-chat-header-surface);
-}
-
-.yuzi-qq-header-spacer,
-.yuzi-qq-header-actions {
-    flex-basis: var(--yuzi-qq-chat-header-action-size);
-    min-inline-size: var(--yuzi-qq-chat-header-action-size);
-}
-
-.yuzi-qq-title {
-    color: var(--yuzi-qq-text);
-    font-size: var(--yuzi-qq-root-title-size);
-    font-weight: var(--yuzi-qq-title-weight);
-    line-height: var(--yuzi-qq-root-title-line-height);
-}
-
-.yuzi-qq-icon-button,
-.yuzi-qq-chat-person-button {
-    inline-size: var(--yuzi-qq-chat-header-action-size);
-    block-size: var(--yuzi-qq-chat-header-action-size);
-    border-radius: var(--yuzi-phone-radius-pill);
-    color: var(--yuzi-qq-icon);
+    overflow: hidden;
 }
 
 .yuzi-qq-icon-button:hover,
@@ -1116,6 +1223,7 @@
     min-block-size: var(--yuzi-qq-root-header-height);
     padding-inline: var(--yuzi-qq-root-header-padding-inline);
     gap: var(--yuzi-qq-root-header-gap);
+    background: var(--yuzi-qq-page);
 }
 
 .yuzi-qq-identity-avatar {
@@ -1129,12 +1237,8 @@
     border-radius: var(--yuzi-phone-radius-pill);
     font-size: var(--yuzi-qq-row-preview-size);
     font-weight: var(--yuzi-qq-title-weight);
-}
-
-.yuzi-qq-identity-avatar img {
-    inline-size: 100%;
-    block-size: 100%;
-    object-fit: cover;
+    color: var(--yuzi-qq-on-accent);
+    background: var(--yuzi-qq-accent);
 }
 
 .yuzi-qq-identity-copy,
@@ -1171,6 +1275,7 @@
     color: var(--yuzi-qq-muted);
     font-size: var(--yuzi-qq-root-status-size);
     line-height: var(--yuzi-qq-root-status-line-height);
+    gap: var(--yuzi-qq-status-inline-gap);
 }
 
 .yuzi-qq-identity-status-dot,
@@ -1199,43 +1304,8 @@
     font-size: var(--yuzi-phone-nav-icon-size);
 }
 
-/* The Figma tab widths are the 402px baseline; the live bar fills the phone. */
-.yuzi-qq-nav {
-    flex: 0 0 var(--yuzi-qq-nav-height);
-    inline-size: 100%;
-    max-inline-size: none;
-    min-block-size: var(--yuzi-qq-nav-height);
-    margin-inline: 0;
-    padding-block: var(--yuzi-qq-nav-padding-block);
-    padding-inline: var(--yuzi-qq-nav-padding-inline);
-    justify-content: flex-start;
-    gap: var(--yuzi-qq-nav-gap);
-    overflow-x: auto;
-    overflow-y: hidden;
-    border-block-start: none;
-    background: var(--yuzi-qq-tab-surface);
-    box-shadow: none;
-    scrollbar-width: none;
-}
-
 .yuzi-qq-nav::-webkit-scrollbar {
     display: none;
-}
-
-.yuzi-qq-nav-item {
-    display: flex;
-    flex: 1 1 var(--yuzi-qq-nav-item-width);
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-inline-size: var(--yuzi-qq-touch-size);
-    max-inline-size: none;
-    min-block-size: var(--yuzi-qq-nav-item-height);
-    border-radius: var(--yuzi-qq-square-radius);
-    background: var(--yuzi-qq-tab-surface);
-    font-size: var(--yuzi-qq-nav-label-size);
-    font-weight: var(--yuzi-qq-nav-label-weight);
-    line-height: var(--yuzi-qq-nav-label-line-height);
 }
 
 .yuzi-qq-nav-item.is-active {
@@ -1267,19 +1337,9 @@
     min-block-size: 0;
     padding-block-start: var(--yuzi-qq-list-search-sheet-padding-block);
     background: var(--yuzi-qq-list-surface);
-}
-
-.yuzi-qq-search {
-    flex: 0 0 var(--yuzi-qq-search-height);
-    min-block-size: var(--yuzi-qq-search-height);
-    margin-inline: var(--yuzi-qq-page-padding);
-    margin-block-end: var(--yuzi-qq-list-search-sheet-padding-block);
-    padding-inline: var(--yuzi-qq-search-padding-inline);
-    border-radius: var(--yuzi-qq-search-radius);
-    color: var(--yuzi-qq-weak);
-    background: var(--yuzi-qq-control);
-    font-size: var(--yuzi-qq-row-preview-size);
-    line-height: var(--yuzi-qq-row-preview-line-height);
+    overflow: hidden;
+    border-radius: var(--yuzi-qq-list-sheet-radius);
+    contain: layout style;
 }
 
 .yuzi-qq-contact-root-search {
@@ -1298,14 +1358,9 @@
 }
 
 .yuzi-qq-conversation-list,
-.yuzi-qq-contact-list,
-.yuzi-qq-settings-list {
+.yuzi-qq-contact-list {
     gap: var(--yuzi-qq-square-radius);
     background: var(--yuzi-qq-list-surface);
-}
-
-.yuzi-qq-list-view {
-    overflow: hidden;
 }
 
 .yuzi-qq-message-root-list,
@@ -1320,10 +1375,6 @@
 
 .yuzi-qq-root-scroll-list > * {
     flex: 0 0 auto;
-}
-
-.yuzi-qq-swipe-row {
-    border-radius: var(--yuzi-qq-square-radius);
 }
 
 .yuzi-qq-conversation-row,
@@ -1343,22 +1394,11 @@
     min-block-size: var(--yuzi-qq-contact-utility-row-height);
 }
 
-.yuzi-qq-conversation-row {
-    z-index: var(--yuzi-qq-nav-z-index);
-    transition: transform var(--yuzi-qq-transition);
-}
-
 .yuzi-qq-swipe-row.is-swiped {
     --yuzi-qq-swipe-offset: calc(var(--yuzi-qq-swipe-reveal-width) * -1);
 }
 
-.yuzi-qq-swipe-delete {
-    inline-size: var(--yuzi-qq-swipe-reveal-width);
-    border-radius: var(--yuzi-qq-swipe-reveal-radius);
-    color: var(--yuzi-qq-on-accent);
-    background: var(--yuzi-qq-danger);
-}
-
+/* 保留在群头像子类（.yuzi-qq-group-avatar-member / .yuzi-qq-group-details-avatar）之后的尺寸层叠位 */
 .yuzi-qq-avatar {
     flex-basis: var(--yuzi-qq-conversation-avatar-size);
     inline-size: var(--yuzi-qq-conversation-avatar-size);
@@ -1367,48 +1407,11 @@
     background: var(--yuzi-qq-avatar-surface);
 }
 
-.yuzi-qq-row-title,
-.yuzi-qq-contact-name {
-    color: var(--yuzi-qq-text);
-    font-size: var(--yuzi-qq-row-title-size);
-    font-weight: var(--yuzi-qq-row-title-weight);
-    line-height: var(--yuzi-qq-row-title-line-height);
-}
-
-.yuzi-qq-contact-name {
-    font-size: var(--yuzi-qq-contact-primary-size);
-    font-weight: var(--yuzi-qq-contact-primary-weight);
-    line-height: var(--yuzi-qq-contact-primary-line-height);
-}
-
-.yuzi-qq-row-preview,
 .yuzi-qq-contact-presence {
     color: var(--yuzi-qq-muted);
-    font-size: var(--yuzi-qq-row-preview-size);
-    font-weight: var(--yuzi-qq-body-weight);
-    line-height: var(--yuzi-qq-row-preview-line-height);
-}
-
-.yuzi-qq-contact-presence {
     font-size: var(--yuzi-qq-contact-secondary-size);
     font-weight: var(--yuzi-qq-contact-secondary-weight);
     line-height: var(--yuzi-qq-contact-secondary-line-height);
-}
-
-.yuzi-qq-row-meta {
-    inline-size: var(--yuzi-qq-conversation-meta-width);
-    color: var(--yuzi-qq-muted);
-    font-size: var(--yuzi-qq-caption-size);
-    font-weight: var(--yuzi-qq-body-weight);
-    line-height: var(--yuzi-qq-caption-line-height);
-}
-
-.yuzi-qq-badge {
-    min-inline-size: var(--yuzi-qq-root-action-size);
-    min-block-size: var(--yuzi-qq-root-action-size);
-    color: var(--yuzi-qq-on-accent);
-    background: var(--yuzi-qq-unread);
-    font-size: var(--yuzi-qq-caption-size);
 }
 
 .yuzi-qq-contact-utility-icon,
@@ -1425,15 +1428,18 @@
 }
 
 /* Chat has its own 62 + 8 + 54 top structure and a full-width composer. */
-.yuzi-qq-chat-view {
-    padding-block-start: calc(var(--yuzi-qq-safe-top) + var(--yuzi-qq-detail-top-gap));
-}
-
 .yuzi-qq-chat-header {
     display: flex;
     align-items: center;
-    padding-inline: var(--yuzi-qq-chat-header-padding-inline);
     gap: var(--yuzi-qq-chat-header-gap);
+    padding-inline-start: var(--yuzi-qq-chat-header-padding-inline-start);
+    padding-inline-end: var(--yuzi-qq-chat-header-padding-inline-end);
+    position: relative;
+    z-index: var(--yuzi-qq-nav-z-index);
+    flex: 0 0 var(--yuzi-qq-secondary-header-height);
+    min-block-size: var(--yuzi-qq-secondary-header-height);
+    block-size: var(--yuzi-qq-secondary-header-height);
+    background: var(--yuzi-qq-chat-header-surface);
 }
 
 .yuzi-qq-chat-heading-copy {
@@ -1454,49 +1460,13 @@
 .yuzi-qq-chat-header-actions {
     display: flex;
     align-items: center;
+    gap: var(--yuzi-qq-inline-gap);
 }
 
-.yuzi-qq-header-avatar,
-.yuzi-qq-message-avatar {
+.yuzi-qq-header-avatar {
     flex-basis: var(--yuzi-qq-chat-avatar-size);
     inline-size: var(--yuzi-qq-chat-avatar-size);
     block-size: var(--yuzi-qq-chat-avatar-size);
-}
-
-.yuzi-qq-message-stream {
-    gap: var(--yuzi-qq-chat-gap);
-    padding-block: var(--yuzi-qq-message-stream-padding-block);
-    padding-inline: var(--yuzi-qq-message-stream-padding-inline);
-    background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-message {
-    gap: var(--yuzi-qq-message-gap);
-}
-
-.yuzi-qq-message.is-self {
-    margin-inline-start: auto;
-}
-
-.yuzi-qq-message-stack {
-    max-inline-size: var(--yuzi-qq-chat-bubble-max-width);
-    gap: var(--yuzi-qq-message-gap);
-}
-
-.yuzi-qq-message-bubble,
-.yuzi-qq-voice-message,
-.yuzi-qq-narrative-card,
-.yuzi-qq-transfer-card,
-.yuzi-qq-sticker-message {
-    max-inline-size: var(--yuzi-qq-chat-bubble-max-width);
-    padding: var(--yuzi-qq-bubble-padding-block) var(--yuzi-qq-bubble-padding-inline);
-    border-radius: var(--yuzi-qq-bubble-radius);
-    color: var(--yuzi-qq-text);
-    background: var(--yuzi-qq-bubble-other);
-    box-shadow: none;
-    font-size: var(--yuzi-qq-body-size);
-    font-weight: var(--yuzi-qq-body-weight);
-    line-height: var(--yuzi-qq-body-line-height);
 }
 
 .yuzi-qq-message-bubble {
@@ -1520,22 +1490,6 @@
     line-height: var(--yuzi-qq-caption-line-height);
 }
 
-.yuzi-qq-time-divider,
-.yuzi-qq-system-message {
-    color: var(--yuzi-qq-muted);
-    background: var(--yuzi-qq-tab-surface);
-    font-size: var(--yuzi-qq-time-divider-size);
-    font-weight: var(--yuzi-qq-body-weight);
-    line-height: var(--yuzi-qq-caption-line-height);
-}
-
-.yuzi-qq-retry-button {
-    inline-size: var(--yuzi-qq-root-action-size);
-    block-size: var(--yuzi-qq-root-action-size);
-    color: var(--yuzi-qq-danger);
-    background: var(--yuzi-qq-composer-surface);
-}
-
 .yuzi-qq-resume-reply {
     padding: 0 var(--yuzi-qq-inline-gap);
     border: 0;
@@ -1557,65 +1511,11 @@
     line-height: var(--yuzi-qq-caption-line-height);
 }
 
-.yuzi-qq-composer {
-    flex: 0 0 var(--yuzi-qq-composer-height);
-    min-block-size: var(--yuzi-qq-composer-height);
-    padding-inline: var(--yuzi-qq-composer-padding-inline);
-    gap: var(--yuzi-qq-composer-gap);
-    border: none;
-    border-radius: var(--yuzi-qq-square-radius);
-    background: var(--yuzi-qq-composer-surface);
-}
-
-.yuzi-qq-composer-input {
-    min-block-size: var(--yuzi-qq-composer-input-height);
-    padding-block: var(--yuzi-qq-composer-input-padding-block);
-    border: none;
-    border-radius: var(--yuzi-qq-search-radius);
-    color: var(--yuzi-qq-text);
-    font-size: var(--yuzi-qq-body-size);
-    font-weight: var(--yuzi-qq-composer-weight);
-    line-height: var(--yuzi-qq-composer-line-height);
-    resize: none;
-}
-
-.yuzi-qq-tool-bar {
-    min-block-size: var(--yuzi-qq-tool-bar-height);
-}
-
 .yuzi-qq-tool-icon {
     display: block;
     flex: 0 0 auto;
     inline-size: 1em;
     block-size: 1em;
-}
-
-.yuzi-qq-tool-button {
-    flex: 0 0 var(--yuzi-qq-tool-size);
-    inline-size: var(--yuzi-qq-tool-size);
-    block-size: var(--yuzi-qq-tool-size);
-    border-radius: var(--yuzi-phone-radius-pill);
-    color: var(--yuzi-qq-icon);
-    font-size: var(--yuzi-qq-tool-icon-size);
-    line-height: var(--yuzi-qq-tool-icon-size);
-}
-
-.yuzi-qq-emoji-panel {
-    inset-block-end: var(--yuzi-qq-emoji-panel-bottom);
-    max-block-size: var(--yuzi-qq-emoji-panel-height);
-    gap: var(--yuzi-qq-emoji-panel-gap);
-    padding: var(--yuzi-qq-emoji-panel-padding);
-    border-block-start: var(--yuzi-qq-line-width) solid var(--yuzi-qq-line);
-    background: var(--yuzi-qq-list-surface);
-    box-shadow: var(--yuzi-qq-shadow-dialog);
-}
-
-.yuzi-qq-emoji-item {
-    border-radius: var(--yuzi-qq-radius);
-    color: var(--yuzi-qq-text);
-    background: var(--yuzi-qq-composer-surface);
-    font-size: var(--yuzi-qq-row-preview-size);
-    line-height: var(--yuzi-qq-row-preview-line-height);
 }
 
 .yuzi-qq-jump-button,
@@ -1628,21 +1528,24 @@
     color: var(--yuzi-qq-accent);
     background: var(--yuzi-qq-elevated);
     box-shadow: var(--yuzi-qq-shadow);
+    padding: var(--yuzi-qq-jump-padding);
+    border: var(--yuzi-qq-jump-border-width) solid var(--yuzi-qq-line);
+    border-radius: var(--yuzi-qq-jump-radius);
+    font-size: var(--yuzi-qq-jump-label-size);
+    line-height: var(--yuzi-qq-jump-label-size);
 }
 
 /* Profile information sheet and bottom three-action bar. */
-.yuzi-qq-profile-view {
-    padding-block-start: calc(var(--yuzi-qq-safe-top) + var(--yuzi-qq-detail-top-gap));
-    background: var(--yuzi-qq-page);
-}
-
 .yuzi-qq-profile-sheet {
     margin-inline: var(--yuzi-qq-page-padding);
     color: var(--yuzi-qq-text);
+    border-radius: var(--yuzi-qq-profile-sheet-radius);
+    background: var(--yuzi-qq-list-surface);
 }
 
 .yuzi-qq-profile-view > .yuzi-qq-profile-sheet:not(.yuzi-qq-profile-editor-sheet) {
     margin-block-start: var(--yuzi-qq-profile-sheet-offset);
+    margin-inline: var(--yuzi-qq-square-radius);
 }
 
 .yuzi-qq-profile-row {
@@ -1652,21 +1555,13 @@
 }
 
 .yuzi-qq-avatar-large {
+    align-self: center;
     flex-basis: var(--yuzi-qq-profile-avatar-size);
     inline-size: var(--yuzi-qq-profile-avatar-size);
     block-size: var(--yuzi-qq-profile-avatar-size);
 }
 
-.yuzi-qq-profile-name {
-    color: var(--yuzi-qq-text);
-    font-size: var(--yuzi-qq-profile-name-size);
-    font-weight: var(--yuzi-qq-profile-name-weight);
-    line-height: var(--yuzi-qq-profile-name-line-height);
-    text-align: start;
-}
-
 .yuzi-qq-profile-status {
-    color: var(--yuzi-qq-muted);
     font-size: var(--yuzi-qq-profile-copy-size);
     font-weight: var(--yuzi-qq-profile-summary-weight);
     line-height: var(--yuzi-qq-profile-copy-line-height);
@@ -1712,20 +1607,9 @@
 }
 
 .yuzi-qq-settings-list {
+    gap: var(--yuzi-qq-square-radius);
     overflow: hidden;
     background: var(--yuzi-qq-settings-group);
-}
-
-.yuzi-qq-setting-row {
-    min-block-size: var(--yuzi-qq-conversation-row-height);
-    padding-block: var(--yuzi-qq-settings-group-padding-block);
-    padding-inline: var(--yuzi-qq-settings-group-padding-inline);
-    border-radius: var(--yuzi-qq-square-radius);
-    border-block-end: var(--yuzi-qq-line-width) solid var(--yuzi-qq-settings-outline);
-    color: var(--yuzi-qq-text);
-    background: var(--yuzi-qq-settings-group);
-    font-size: var(--yuzi-qq-row-title-size);
-    line-height: var(--yuzi-qq-row-title-line-height);
 }
 
 .yuzi-qq-setting-arrow {
@@ -1738,29 +1622,12 @@
     gap: var(--yuzi-qq-dialog-gap);
 }
 
-.yuzi-qq-field {
-    color: var(--yuzi-qq-muted);
-    font-size: var(--yuzi-qq-row-preview-size);
-    line-height: var(--yuzi-qq-row-preview-line-height);
-}
-
 .yuzi-qq-field input,
 .yuzi-qq-field select,
 .yuzi-qq-dialog-form input:not([type="checkbox"]):not([type="radio"]),
 .yuzi-qq-dialog-form textarea {
-    min-block-size: var(--yuzi-qq-dialog-input-height);
     padding-inline: var(--yuzi-qq-search-padding-inline);
-    border: var(--yuzi-qq-line-width) solid var(--yuzi-qq-line);
     border-radius: var(--yuzi-qq-search-radius);
-    color: var(--yuzi-qq-text);
-    background: var(--yuzi-qq-input);
-}
-
-.yuzi-qq-primary-button,
-.yuzi-qq-secondary-button,
-.yuzi-qq-danger-button {
-    min-block-size: var(--yuzi-qq-dialog-action-height);
-    border-radius: var(--yuzi-qq-radius);
 }
 
 .yuzi-qq-primary-button {
@@ -1776,11 +1643,6 @@
 .yuzi-qq-danger-button {
     color: var(--yuzi-qq-on-accent);
     background: var(--yuzi-qq-danger);
-}
-
-.yuzi-qq-overlay {
-    padding: var(--yuzi-qq-page-padding);
-    background: var(--yuzi-qq-overlay);
 }
 
 .yuzi-qq-sticker-upload-dialog {
@@ -1855,101 +1717,15 @@
     }
 }
 
-.yuzi-qq-dialog-menu {
-    align-self: center;
-    inline-size: var(--yuzi-qq-dialog-menu-width);
-    min-block-size: var(--yuzi-qq-dialog-menu-height);
-}
-
-.yuzi-qq-dialog-menu-item {
-    color: var(--yuzi-qq-text);
-    background: var(--yuzi-qq-dialog-muted);
-    font-size: var(--yuzi-qq-row-preview-size);
-    line-height: var(--yuzi-qq-row-preview-line-height);
-}
-
-.yuzi-qq-dialog-illustration {
-    inline-size: var(--yuzi-qq-dialog-illustration-size);
-    block-size: var(--yuzi-qq-dialog-illustration-size);
-    color: var(--yuzi-qq-on-accent);
-    background: var(--yuzi-qq-danger);
-}
-
 .yuzi-qq-assistant-view {
     background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-background-preview {
-    border-radius: var(--yuzi-qq-editor-group-radius);
-    color: var(--yuzi-qq-text);
-    background-color: var(--yuzi-qq-control);
 }
 
 ::selection {
     background: var(--yuzi-qq-text-selection-color);
 }
 
-
-/* Figma 02 production layer. */
-.yuzi-qq-app,
-.yuzi-qq-view {
-    background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-identity-header {
-    background: var(--yuzi-qq-page);
-}
-
-.yuzi-qq-identity-avatar {
-    color: var(--yuzi-qq-on-accent);
-    background: var(--yuzi-qq-accent);
-}
-
-.yuzi-qq-identity-status,
-.yuzi-qq-chat-status {
-    gap: var(--yuzi-qq-status-inline-gap);
-}
-
-.yuzi-qq-nav-item {
-    gap: var(--yuzi-qq-nav-item-gap);
-}
-
-.yuzi-qq-list-sheet {
-    overflow: hidden;
-    border-radius: var(--yuzi-qq-list-sheet-radius);
-    contain: layout style;
-}
-
-.yuzi-qq-search,
-.yuzi-qq-chat-header-actions {
-    gap: var(--yuzi-qq-inline-gap);
-}
-
-.yuzi-qq-row-main {
-    gap: var(--yuzi-qq-row-copy-gap);
-}
-
-.yuzi-qq-row-meta {
-    gap: var(--yuzi-qq-row-meta-gap);
-}
-
-.yuzi-qq-badge {
-    padding-inline: var(--yuzi-qq-badge-padding-inline);
-}
-
-.yuzi-qq-chat-header {
-    padding-inline-start: var(--yuzi-qq-chat-header-padding-inline-start);
-    padding-inline-end: var(--yuzi-qq-chat-header-padding-inline-end);
-}
-
-.yuzi-qq-message-bubble,
-.yuzi-qq-voice-message,
-.yuzi-qq-narrative-card,
-.yuzi-qq-transfer-card,
-.yuzi-qq-sticker-message {
-    gap: var(--yuzi-qq-bubble-content-gap);
-}
-
+/* --- 3. 系统消息、消息多选、设置根页 / 二级页、图库资源包与弹窗主题映射 --- */
 .yuzi-qq-system-message {
     padding-block: var(--yuzi-qq-system-message-padding-block);
 }
@@ -2020,51 +1796,11 @@
     background: var(--yuzi-qq-danger);
 }
 
-.yuzi-qq-quote-preview {
-    gap: var(--yuzi-qq-quote-preview-gap);
-}
-
-.yuzi-qq-composer {
-    padding-block: var(--yuzi-qq-composer-padding-block-start) var(--yuzi-qq-composer-padding-block-end);
-}
-
-.yuzi-qq-composer-input {
-    padding-inline: var(--yuzi-qq-composer-input-padding-inline);
-    background: var(--yuzi-qq-content-surface);
-}
-
-.yuzi-qq-tool-bar {
-    justify-content: flex-start;
-    gap: var(--yuzi-qq-tool-interval);
-}
-
-.yuzi-qq-emoji-item {
-    padding: var(--yuzi-qq-emoji-item-padding);
-}
-
-.yuzi-qq-jump-button,
-.yuzi-qq-jump-bubble {
-    padding: var(--yuzi-qq-jump-padding);
-    border: var(--yuzi-qq-jump-border-width) solid var(--yuzi-qq-line);
-    border-radius: var(--yuzi-qq-jump-radius);
-    font-size: var(--yuzi-qq-jump-label-size);
-    line-height: var(--yuzi-qq-jump-label-size);
-}
-
 .yuzi-qq-jump-icon {
     inline-size: var(--yuzi-qq-jump-icon-size);
     block-size: var(--yuzi-qq-jump-icon-size);
     font-size: var(--yuzi-qq-jump-icon-size);
     line-height: var(--yuzi-qq-jump-icon-size);
-}
-
-.yuzi-qq-profile-view > .yuzi-qq-profile-sheet:not(.yuzi-qq-profile-editor-sheet) {
-    margin-inline: var(--yuzi-qq-square-radius);
-}
-
-.yuzi-qq-profile-sheet {
-    border-radius: var(--yuzi-qq-profile-sheet-radius);
-    background: var(--yuzi-qq-list-surface);
 }
 
 .yuzi-qq-profile-editor-sheet {
@@ -2073,10 +1809,7 @@
     gap: var(--yuzi-qq-form-group-gap);
     border-radius: var(--yuzi-qq-editor-group-radius);
     background: var(--yuzi-qq-content-surface);
-}
-
-.yuzi-qq-profile-action-bar {
-    padding-block-end: var(--yuzi-qq-profile-action-padding-bottom);
+    margin-block-start: var(--yuzi-qq-page-padding);
 }
 
 .yuzi-qq-settings-view,
@@ -2104,6 +1837,7 @@
     font-size: var(--yuzi-qq-settings-root-title-size);
     font-weight: var(--yuzi-qq-settings-root-title-weight);
     line-height: var(--yuzi-qq-settings-root-title-line-height);
+    margin: 0;
 }
 
 .yuzi-qq-settings-root-groups {
@@ -2169,6 +1903,8 @@
 
 .yuzi-qq-settings-detail-view {
     gap: var(--yuzi-qq-settings-detail-scroll-gap);
+    padding-block-start: var(--yuzi-qq-safe-top);
+    padding-inline: 0;
 }
 
 .yuzi-qq-settings-detail-view .yuzi-qq-settings-sheet,
@@ -2195,33 +1931,31 @@
     line-height: var(--yuzi-qq-settings-detail-field-label-line-height);
 }
 
-.yuzi-qq-field {
-    gap: var(--yuzi-qq-form-group-gap);
-}
-
 .yuzi-qq-dialog-menu {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    align-self: center;
+    inline-size: var(--yuzi-qq-dialog-menu-width);
+    min-block-size: var(--yuzi-qq-dialog-menu-height);
     padding: var(--yuzi-qq-dialog-menu-padding);
     gap: var(--yuzi-qq-dialog-menu-row-gap);
     border-radius: var(--yuzi-qq-dialog-menu-radius);
     background: var(--yuzi-qq-menu);
 }
 
-.yuzi-qq-dialog-menu-item {
-    min-block-size: var(--yuzi-qq-dialog-menu-row-height);
-}
-
-
+/* 保留在 .yuzi-qq-settings-root-list / .yuzi-qq-settings-detail-list 之后的圆角层叠位 */
 .yuzi-qq-settings-list {
     border-radius: var(--yuzi-qq-settings-detail-card-radius);
 }
 
-
-/* Figma 02 root-page detail mappings. */
-.yuzi-qq-search {
-    justify-content: center;
-}
-
+/* Root-page menu & contact section detail mappings. */
 .yuzi-qq-message-add-menu-item {
+    display: flex;
+    align-items: center;
+    inline-size: 100%;
+    padding-inline: 0;
+    gap: var(--yuzi-qq-inline-gap);
     min-block-size: var(--yuzi-qq-dialog-menu-row-height);
     background: transparent;
 }
@@ -2257,11 +1991,7 @@
     background: var(--yuzi-qq-list-surface);
 }
 
-/* QQ Figma refinement: profile, settings, and media library. */
-.yuzi-qq-nav-item {
-    color: var(--yuzi-qq-icon);
-}
-
+/* Profile editor, conversation settings, and media library. */
 .yuzi-qq-profile-content-sheet {
     background: var(--yuzi-qq-list-surface);
 }
@@ -2272,7 +2002,8 @@
 }
 
 .yuzi-qq-profile-editor-view,
-.yuzi-qq-conversation-settings-view {
+.yuzi-qq-conversation-settings-view,
+.yuzi-qq-profile-edit-view {
     padding-block-start: var(--yuzi-qq-safe-top);
     padding-inline: 0;
     gap: 0;
@@ -2286,45 +2017,32 @@
     background: var(--yuzi-qq-settings-page);
 }
 
-.yuzi-qq-profile-editor-header {
-    position: sticky;
-}
-
-.yuzi-qq-settings-detail-header {
-    position: sticky;
-}
-
-.yuzi-qq-conversation-settings-header {
-    position: sticky;
-}
-
+.yuzi-qq-profile-editor-header,
+.yuzi-qq-conversation-settings-header,
+.yuzi-qq-settings-detail-header,
 .yuzi-qq-image-library-header {
     position: sticky;
-}
-
-.yuzi-qq-profile-editor-header,
-.yuzi-qq-conversation-settings-header {
     inset-block-start: 0;
     z-index: var(--yuzi-qq-nav-z-index);
     flex: 0 0 var(--yuzi-qq-header-height);
     min-block-size: var(--yuzi-qq-header-height);
     padding-inline: var(--yuzi-qq-page-padding);
+}
+
+.yuzi-qq-profile-editor-header,
+.yuzi-qq-conversation-settings-header {
     background: var(--yuzi-qq-content-surface);
 }
 
 .yuzi-qq-settings-detail-header,
 .yuzi-qq-image-library-header {
-    inset-block-start: 0;
-    z-index: var(--yuzi-qq-nav-z-index);
-    flex: 0 0 var(--yuzi-qq-header-height);
-    min-block-size: var(--yuzi-qq-header-height);
-    padding-inline: var(--yuzi-qq-page-padding);
     background: var(--yuzi-qq-settings-page);
 }
 
 .yuzi-qq-profile-editor-group,
 .yuzi-qq-conversation-settings-form,
-.yuzi-qq-image-library-group {
+.yuzi-qq-image-library-group,
+.yuzi-qq-profile-edit-card {
     margin-inline: var(--yuzi-qq-page-padding);
     padding: var(--yuzi-qq-editor-group-padding-block) var(--yuzi-qq-editor-group-padding-inline);
     border-radius: var(--yuzi-qq-editor-group-radius);
@@ -2334,10 +2052,6 @@
 .yuzi-qq-profile-editor-group,
 .yuzi-qq-conversation-settings-form {
     gap: var(--yuzi-qq-form-group-gap);
-}
-
-.yuzi-qq-settings-detail-sheet {
-    background: var(--yuzi-qq-settings-group);
 }
 
 .yuzi-qq-settings-detail-view .yuzi-qq-field,
@@ -2414,10 +2128,7 @@
     visibility: hidden;
 }
 
-.yuzi-qq-image-library-tick[aria-hidden="false"] {
-    visibility: visible;
-}
-
+.yuzi-qq-image-library-tick[aria-hidden="false"],
 .yuzi-qq-image-library-view.is-selection-mode .yuzi-qq-image-library-tick {
     visibility: visible;
 }
@@ -2430,6 +2141,7 @@
 .yuzi-qq-image-library-upload-action {
     border: var(--yuzi-qq-line-width) dashed var(--yuzi-qq-weak);
     background: transparent;
+    color: var(--yuzi-qq-accent);
 }
 
 .yuzi-qq-image-library-upload-content {
@@ -2475,7 +2187,8 @@
     background: var(--yuzi-qq-control);
 }
 
-.yuzi-qq-profile-library-picker-item > img {
+.yuzi-qq-profile-library-picker-item > img,
+.yuzi-qq-profile-asset-thumb > img {
     display: block;
     inline-size: 100%;
     block-size: 100%;
@@ -2485,10 +2198,6 @@
 .yuzi-qq-profile-library-picker-item.is-selected {
     outline: var(--yuzi-qq-focus-ring-width) solid var(--yuzi-qq-accent);
     outline-offset: calc(var(--yuzi-qq-focus-ring-width) * -1);
-}
-
-.yuzi-qq-image-library-upload-action {
-    color: var(--yuzi-qq-accent);
 }
 
 .yuzi-qq-image-library-delete-action {
@@ -2554,14 +2263,6 @@
 .yuzi-qq-app .yuzi-qq-anchored-menu-layer button.yuzi-qq-dialog-menu-item:is(:hover, :active, :focus-visible) {
     outline: none;
     background: var(--yuzi-qq-control);
-}
-
-.yuzi-qq-settings-root-title {
-    margin: 0;
-}
-
-.yuzi-qq-settings-root-sheet {
-    margin-inline: 0;
 }
 
 /* QQ 设置二级页：复用设置分组列表的结构，但保留 QQ 自己的白色 / 深色主题色。 */
@@ -2713,7 +2414,8 @@
 .yuzi-qq-settings-stepper .phone-ios-stepper-btn:focus-visible,
 .yuzi-qq-settings-segment-row .phone-ios-seg-item:focus-visible,
 .yuzi-qq-settings-text-input:focus-visible,
-.yuzi-qq-number-editor-form input:focus-visible {
+.yuzi-qq-number-editor-form input:focus-visible,
+.yuzi-qq-settings-switch > input[type="checkbox"]:focus-visible + .phone-ios-switch-track {
     outline: var(--yuzi-qq-focus-ring-width) solid var(--yuzi-qq-accent);
     outline-offset: 2px;
 }
@@ -2798,11 +2500,6 @@
     background: var(--yuzi-qq-accent);
 }
 
-.yuzi-qq-settings-switch > input[type="checkbox"]:focus-visible + .phone-ios-switch-track {
-    outline: var(--yuzi-qq-focus-ring-width) solid var(--yuzi-qq-accent);
-    outline-offset: 2px;
-}
-
 .yuzi-qq-settings-range-row .phone-ios-slider-row {
     gap: var(--yuzi-qq-inline-gap);
 }
@@ -2871,7 +2568,9 @@
     background: var(--yuzi-qq-line);
 }
 
-.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-sheet-title {
+.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-sheet-title,
+.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-row,
+.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-field-label {
     color: var(--yuzi-qq-text);
 }
 
@@ -2890,14 +2589,6 @@
     background: var(--yuzi-qq-settings-group);
 }
 
-.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-row {
-    color: var(--yuzi-qq-text);
-}
-
-.phone-ios-layer.yuzi-qq-settings-layer .phone-ios-field-label {
-    color: var(--yuzi-qq-text);
-}
-
 .phone-ios-layer.yuzi-qq-settings-layer .phone-ios-row + .phone-ios-row::before {
     background: var(--yuzi-qq-settings-outline);
 }
@@ -2907,6 +2598,7 @@
     background: var(--yuzi-qq-control);
 }
 
+/* --- 4. 头像框校准、当前资料页与二级页通用排版契约 --- */
 /* QQ 的头像框校准沿用公共居中裁剪弹窗，但不借用设置页的中性色。 */
 .phone-avatar-frame-calibration-overlay {
     background: var(--yuzi-qq-overlay);
@@ -3033,11 +2725,6 @@
     white-space: nowrap;
 }
 
-.yuzi-qq-settings-detail-view {
-    padding-block-start: var(--yuzi-qq-safe-top);
-    padding-inline: 0;
-}
-
 .yuzi-qq-settings-detail-view .yuzi-qq-secondary-scroll,
 .yuzi-qq-image-library-view .yuzi-qq-secondary-scroll {
     padding-block-start: 0;
@@ -3118,10 +2805,6 @@
     margin-block-start: var(--yuzi-qq-settings-detail-scroll-padding-top);
 }
 
-.yuzi-qq-profile-editor-sheet {
-    margin-block-start: var(--yuzi-qq-page-padding);
-}
-
 .yuzi-qq-conversation-settings-form {
     margin-block-start: var(--yuzi-qq-page-padding);
 }
@@ -3145,44 +2828,19 @@
     line-height: var(--yuzi-qq-profile-copy-line-height);
 }
 
-.yuzi-qq-profile-background {
+.yuzi-qq-profile-background,
+.yuzi-qq-current-profile-view.has-profile-background {
     background-position: center;
     background-size: cover;
     background-repeat: no-repeat;
 }
 
-.yuzi-qq-profile-edit-view {
-    padding-block-start: var(--yuzi-qq-safe-top);
-    padding-inline: 0;
-    gap: 0;
-    background: var(--yuzi-qq-deep-page);
-}
-
-.yuzi-qq-profile-edit-card {
-    margin-inline: var(--yuzi-qq-page-padding);
-    padding: var(--yuzi-qq-editor-group-padding-block) var(--yuzi-qq-editor-group-padding-inline);
-    border-radius: var(--yuzi-qq-editor-group-radius);
-    background: var(--yuzi-qq-content-surface);
-}
-
-.yuzi-qq-image-library-view:not(.is-selection-mode) .yuzi-qq-image-library-delete-action {
+.yuzi-qq-image-library-view .yuzi-qq-image-library-delete-action {
     display: inline-grid;
 }
 
 .yuzi-qq-image-library-view.is-selection-mode .yuzi-qq-image-library-pack-action {
     display: none;
-}
-
-.yuzi-qq-image-library-view.is-selection-mode .yuzi-qq-image-library-delete-action {
-    display: inline-grid;
-}
-
-
-/* QQ Figma refinement: current-profile route details. */
-.yuzi-qq-current-profile-view.has-profile-background {
-    background-position: center;
-    background-size: cover;
-    background-repeat: no-repeat;
 }
 
 .yuzi-qq-current-profile-sheet {
@@ -3239,8 +2897,7 @@
 .yuzi-qq-header.phone-nav-bar,
 .yuzi-qq-chat-header.phone-nav-bar {
     display: grid;
-    grid-template-columns:
-        var(--yuzi-phone-nav-side-slot-width)
+    grid-template-columns: var(--yuzi-phone-nav-side-slot-width)
         minmax(0, 1fr)
         var(--yuzi-phone-nav-side-slot-width);
     align-items: center;
@@ -3730,11 +3387,9 @@
     flex: 0 0 var(--yuzi-qq-profile-action-content-height);
     min-block-size: var(--yuzi-qq-profile-action-content-height);
     block-size: var(--yuzi-qq-profile-action-content-height);
-    margin-block-start: auto;
     padding: var(--yuzi-qq-profile-action-padding-top)
         var(--yuzi-qq-profile-action-padding-inline)
         var(--yuzi-qq-profile-action-padding-bottom);
-    gap: var(--yuzi-qq-profile-action-gap);
     background: var(--yuzi-qq-content-surface);
 }
 
@@ -3877,13 +3532,6 @@
     inline-size: calc(var(--yuzi-settings-thumb-size) * 3 / 4);
 }
 
-.yuzi-qq-profile-asset-thumb > img {
-    display: block;
-    inline-size: 100%;
-    block-size: 100%;
-    object-fit: cover;
-}
-
 .yuzi-qq-profile-library-picker-sheet .yuzi-qq-profile-library-picker-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     max-block-size: none;
@@ -3908,15 +3556,6 @@
     background: var(--yuzi-qq-chat-header-surface);
 }
 
-.yuzi-qq-chat-header {
-    position: relative;
-    z-index: var(--yuzi-qq-nav-z-index);
-    flex: 0 0 var(--yuzi-qq-secondary-header-height);
-    min-block-size: var(--yuzi-qq-secondary-header-height);
-    block-size: var(--yuzi-qq-secondary-header-height);
-    background: var(--yuzi-qq-chat-header-surface);
-}
-
 .yuzi-qq-chat-header.is-left-aligned {
     grid-template-columns: var(--yuzi-phone-nav-side-slot-width) minmax(0, 1fr) max-content;
 }
@@ -3936,25 +3575,6 @@
     text-align: start;
 }
 
-.yuzi-qq-message-stream {
-    flex: 1 1 auto;
-    min-block-size: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    contain: layout style;
-}
-
-.yuzi-qq-message {
-    inline-size: 100%;
-    min-inline-size: 0;
-    align-items: flex-start;
-}
-
-.yuzi-qq-message.is-self {
-    flex-direction: row-reverse;
-}
-
 .yuzi-qq-message-avatar {
     flex: 0 0 var(--yuzi-qq-chat-avatar-size);
     inline-size: var(--yuzi-qq-chat-avatar-size);
@@ -3963,6 +3583,9 @@
 }
 
 .yuzi-qq-message-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--yuzi-qq-message-gap);
     /* Follow the phone container; cap long lines in proportion to the live text size. */
     --yuzi-qq-chat-bubble-max-width: min(75cqi, calc(28 * var(--yuzi-qq-body-size)));
     min-inline-size: 0;
@@ -3972,26 +3595,7 @@
     );
 }
 
-.yuzi-qq-composer {
-    inline-size: 100%;
-    min-inline-size: 0;
-    max-inline-size: none;
-    margin: 0;
-    border-inline: 0;
-}
-
-.yuzi-qq-composer-input {
-    inline-size: 100%;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    box-sizing: border-box;
-}
-
-.yuzi-qq-tool-bar {
-    inline-size: 100%;
-    min-inline-size: 0;
-}
-
+/* --- 5. 聊天背景、输入栏、表情、生图 / 语音、引用与长按菜单 --- */
 /* Private and group chat share the background, composer and emoji layout. */
 .yuzi-qq-private-chat-view,
 .yuzi-qq-group-chat-view {
@@ -4166,7 +3770,8 @@
 }
 
 .yuzi-qq-emoji-image > img,
-.yuzi-qq-image-library-sticker > img {
+.yuzi-qq-image-library-sticker > img,
+.yuzi-qq-sticker-message > img {
     inline-size: 100%;
     block-size: 100%;
     object-fit: contain;
@@ -4223,6 +3828,7 @@
 
 .yuzi-qq-voice-message {
     min-inline-size: var(--yuzi-qq-private-voice-min-width);
+    text-align: start;
 }
 
 .yuzi-qq-voice-summary {
@@ -4233,6 +3839,7 @@
 }
 
 .yuzi-qq-voice-original {
+    display: none;
     padding-block-start: var(--yuzi-qq-inline-gap);
     border-block-start: var(--yuzi-qq-line-width) solid color-mix(in srgb, currentColor 20%, transparent);
     white-space: pre-wrap;
@@ -4287,10 +3894,6 @@
 
 .yuzi-qq-voice-transcript-icon {
     font-size: var(--yuzi-qq-private-voice-transcript-size);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .yuzi-qq-voice-spinner { animation: none; }
 }
 
 .yuzi-qq-narrative-card,
@@ -4392,6 +3995,8 @@
     color: currentColor;
     opacity: 0.52;
     font-size: calc(var(--yuzi-qq-private-card-icon-font-size) * 1.35);
+    gap: var(--yuzi-qq-inline-gap);
+    padding: var(--yuzi-qq-bubble-padding-block) var(--yuzi-qq-bubble-padding-inline);
 }
 
 .yuzi-qq-generated-image-description {
@@ -4455,12 +4060,6 @@
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .yuzi-qq-image-generate-button.is-loading::after {
-        animation: none;
-    }
-}
-
 .yuzi-qq-transfer-copy,
 .yuzi-qq-transfer-copy > * {
     white-space: normal;
@@ -4481,13 +4080,6 @@
     overflow: hidden;
     background: transparent !important;
 }
-
-.yuzi-qq-sticker-message > img {
-    inline-size: 100%;
-    block-size: 100%;
-    object-fit: contain;
-}
-
 
 .yuzi-qq-generated-image-card.is-placeholder {
     inline-size: fit-content;
@@ -4542,11 +4134,6 @@
 .yuzi-qq-generated-image-card.has-image .yuzi-qq-generated-image {
     inline-size: auto;
     max-inline-size: 100%;
-}
-
-.yuzi-qq-generated-image-placeholder {
-    gap: var(--yuzi-qq-inline-gap);
-    padding: var(--yuzi-qq-bubble-padding-block) var(--yuzi-qq-bubble-padding-inline);
 }
 
 .yuzi-qq-generated-image-placeholder .yuzi-qq-generated-image-description {
@@ -4689,17 +4276,6 @@
     line-height: 1.35;
 }
 
-.yuzi-qq-quote-card-close {
-    display: grid;
-    flex: 0 0 auto;
-    inline-size: var(--yuzi-qq-tool-size);
-    block-size: var(--yuzi-qq-tool-size);
-    place-items: center;
-    padding: 0;
-    border-radius: var(--yuzi-phone-radius-pill);
-    color: var(--yuzi-qq-icon);
-}
-
 .yuzi-qq-quoted-message {
     gap: var(--yuzi-qq-inline-gap);
     padding: var(--yuzi-qq-inline-gap);
@@ -4754,10 +4330,6 @@
 .yuzi-qq-message-quote .yuzi-qq-quote-card-content {
     font-size: var(--yuzi-qq-message-quote-content-size);
     line-height: var(--yuzi-qq-message-quote-line-height);
-}
-
-.yuzi-qq-quote-preview {
-    inline-size: 100%;
 }
 
 /* Message long-press actions stay inside the phone, beside the target bubble. */
@@ -4816,6 +4388,7 @@
     bottom: calc(var(--yuzi-qq-inline-gap) / -2);
 }
 
+/* --- 6. 助手页、可选发送键、个人装饰层与减弱动效规则 --- */
 /* 助手只添加人物选择与人设编辑布局，其余沿用 QQ 皮肤和会话组件。 */
 .yuzi-qq-app .yuzi-qq-assistant-characters {
     display: flex;
@@ -4823,10 +4396,12 @@
     max-height: var(--yuzi-settings-group-scroll-max-height);
     overflow-y: auto;
 }
+
 .yuzi-qq-app .yuzi-qq-assistant-character-row {
     flex-shrink: 0;
     flex-wrap: nowrap;
 }
+
 .yuzi-qq-app .yuzi-qq-person-picker-choice {
     display: flex;
     align-items: center;
@@ -4837,6 +4412,7 @@
     padding: 0;
     text-align: start;
 }
+
 :is(.yuzi-qq-assistant-settings-view, .yuzi-qq-conversation-settings-view) {
     --yuzi-phone-form-surface: var(--yuzi-qq-content-surface);
     --yuzi-phone-form-placeholder: var(--yuzi-qq-muted);
@@ -4908,10 +4484,6 @@
     transform: translateX(calc(var(--yuzi-qq-send-switch-width) - var(--yuzi-qq-send-switch-height)));
 }
 
-@media (prefers-reduced-motion: reduce) {
-    :is(.yuzi-qq-app .yuzi-qq-send-button-switch, .yuzi-bottom-enable-switch)::before { transition: none; }
-}
-
 #yuzi-phone-standalone[lang="en"] .yuzi-qq-image-library-heading::after {
     content: none;
 }
@@ -4923,9 +4495,11 @@
     overflow: visible;
     isolation: isolate;
 }
+
 .yuzi-qq-app [data-qq-avatar-frame] > img {
     border-radius: inherit;
 }
+
 .yuzi-qq-app [data-qq-avatar-frame]::after,
 .yuzi-phone-fullscreen-overlay-message-notification [data-qq-avatar-frame]::after {
     content: '';
@@ -4938,8 +4512,28 @@
     pointer-events: none;
     z-index: 1;
 }
+
 .yuzi-qq-app [data-qq-bubble] {
     min-inline-size: 0;
     overflow-wrap: anywhere;
     background-clip: padding-box;
+}
+
+/* Reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+    .yuzi-qq-app {
+        --yuzi-qq-transition: var(--yuzi-qq-reduced-transition);
+    }
+
+    .yuzi-qq-voice-spinner {
+        animation: none;
+    }
+
+    .yuzi-qq-image-generate-button.is-loading::after {
+        animation: none;
+    }
+
+    :is(.yuzi-qq-app .yuzi-qq-send-button-switch, .yuzi-bottom-enable-switch)::before {
+        transition: none;
+    }
 }

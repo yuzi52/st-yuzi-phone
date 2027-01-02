@@ -1,6 +1,9 @@
 import { t } from '../../i18n/index.js';
 import { createPhoneNavIconElement } from '../../phone-core/navigation-ui.js';
 import { asObject } from '../../utils/value-coercion.js';
+import { QQ_PLATFORM_ID } from '../platforms.js';
+import { getConversationPresence, getGlobalUxSettings } from '../storage/ux-state-store.js';
+import { getPresenceUiForPlatform, isPacingTyping } from './pacing-engine.js';
 import { asText, createButton, createElement } from './qq-elements.js';
 import { chatStatusText, chatTitle } from './conversation-model.js';
 import { createQQFigmaIconElement } from './figma-icons.js';
@@ -10,7 +13,7 @@ import { createQQFigmaIconElement } from './figma-icons.js';
  * and bottom root tabbar builders for the QQ v2 UI shell.
  */
 export function createQQAppHeaders({
-    tabs, tabMeta, facade, getTab, getCurrentContext, identityAvatar, createIcon,
+    tabs, tabMeta, facade, getTab, getCurrentContext, identityAvatar, createIcon, getScopeId = () => '',
 }) {
     const makeHeader = (title, {
         back = false,
@@ -98,6 +101,24 @@ export function createQQAppHeaders({
         return header;
     };
 
+    const resolvePrivatePresenceUi = (conversation) => {
+        if (conversation?.kind !== 'private' || conversation?.assistantCharacterId) return null;
+        if (getGlobalUxSettings().pacingEnabled !== true) return null;
+        const resolvedScopeId = asText(getScopeId?.());
+        if (!resolvedScopeId) return null;
+        const presence = getConversationPresence(resolvedScopeId, conversation.conversationId);
+        const effectivePresence = presence?.deferred && !presence.statusText
+            ? { ...presence, statusText: presence.deferred.statusText }
+            : presence;
+        const isTyping = ['queued', 'running'].includes(conversation.request?.phase)
+            || isPacingTyping(resolvedScopeId, conversation.conversationId);
+        return getPresenceUiForPlatform(QQ_PLATFORM_ID, effectivePresence, {
+            isTyping,
+            defaultOnlineLabel: t('在线'),
+            pacingEnabled: true,
+        });
+    };
+
     const makeChatHeader = (conversation) => {
         const chatKind = conversation?.kind === 'group' ? 'group' : 'private';
         const header = createElement('header', `phone-nav-bar is-embedded yuzi-qq-chat-header yuzi-qq-${chatKind}-chat-header is-left-aligned`);
@@ -112,10 +133,12 @@ export function createQQAppHeaders({
         const heading = createElement('h1', `phone-nav-title yuzi-qq-chat-title yuzi-qq-${chatKind}-chat-title`);
         heading.textContent = chatTitle(conversation);
         const status = createElement('span', `yuzi-qq-chat-status yuzi-qq-${chatKind}-chat-status`);
-        const label = createElement('span', '', chatStatusText(conversation));
+        const presenceUi = resolvePrivatePresenceUi(conversation);
+        const label = createElement('span', '', presenceUi?.headerSub || chatStatusText(conversation));
         if (chatKind === 'private') {
             const dot = createElement('span', 'yuzi-qq-chat-status-dot');
             dot.setAttribute('aria-hidden', 'true');
+            if (presenceUi?.dotColor) dot.style.background = presenceUi.dotColor;
             status.append(dot);
         }
         status.append(label);

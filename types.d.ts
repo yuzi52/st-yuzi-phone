@@ -154,8 +154,6 @@ export type BeautifySourceMode = 'builtin' | 'user';
 export type PhoneBeautifyGenericRendererKey = 'generic_table';
 export type PhoneBeautifyRendererKey = PhoneBeautifyGenericRendererKey;
 export type PhoneBeautifyTemplateSource = 'builtin' | 'user';
-export type PhoneBeautifyTemplateBindings = Record<string, string>;
-export type PhoneBeautifyTemplateExportMode = 'runtime' | 'annotated';
 
 export interface PhoneBeautifyTemplateMeta {
     author: string;
@@ -204,26 +202,12 @@ export interface PhoneBeautifyTemplate {
     meta: PhoneBeautifyTemplateMeta;
 }
 
-export interface PhoneBeautifyTemplateStore {
-    schemaVersion: string;
-    updatedAt: number;
-    templates: PhoneBeautifyTemplate[];
-    bindings: PhoneBeautifyTemplateBindings;
-}
-
 export interface PhoneBeautifyTemplateSourceModeRuntime {
     preferredMode: BeautifySourceMode;
     effectiveMode: BeautifySourceMode | 'active_template';
     fallbackApplied: boolean;
     hasUserTemplates: boolean;
     templates: PhoneBeautifyTemplate[];
-}
-
-export interface PhoneBeautifyTemplateValidationResult {
-    ok: boolean;
-    errors: string[];
-    warnings: string[];
-    template: PhoneBeautifyTemplate | null;
 }
 
 export interface PhoneBeautifyTemplateQueryOptions {
@@ -235,15 +219,6 @@ export interface PhoneBeautifyTemplateQueryOptions {
 
 export interface PhoneBeautifyTemplateSourceModeRuntimeOptions {
     enabledOnly?: boolean;
-}
-
-export interface PhoneBeautifyTemplateExportOptions {
-    templateType?: BeautifyTemplateType;
-    builtinOnly?: boolean;
-    userOnly?: boolean;
-    templateIds?: string[];
-    exportMode?: PhoneBeautifyTemplateExportMode;
-    packName?: string;
 }
 
 export interface PhoneBeautifyTemplateImportOptions {
@@ -274,29 +249,6 @@ export interface PhoneBeautifyTemplateResetResult {
     code: PhoneBeautifyTemplateResetCode;
     message: string;
     verification?: { ok: boolean; checks: Record<string, boolean> };
-}
-
-export interface PhoneBeautifyTemplatePackMeta {
-    name?: string;
-    exportedAt?: string;
-    exporter?: string;
-    exportMode?: PhoneBeautifyTemplateExportMode;
-    schemaCompatMin?: string;
-    schemaCompatMax?: string;
-    [key: string]: unknown;
-}
-
-export interface PhoneBeautifyTemplateImportPack {
-    format: string;
-    schemaVersion: string;
-    packMeta: PhoneBeautifyTemplatePackMeta;
-    templates: PhoneBeautifyTemplate[];
-}
-
-export interface PhoneBeautifyTemplateExportResult {
-    success: boolean;
-    count: number;
-    pack: PhoneBeautifyTemplateImportPack;
 }
 
 export interface PhoneBeautifyTemplateImportResult {
@@ -982,9 +934,7 @@ export interface IntegrationModule {
     // 事件系统
     EventTypes: Record<string, SillyTavernEventType>;
     onEvent(eventType: string, listener: Function, options?: EventListenerOptions): Promise<() => void>;
-    onceEvent(eventType: string, listener: Function): Promise<() => void>;
     triggerEvent(eventType: string, data?: any): Promise<void>;
-    waitForEvent(eventType: string, timeout?: number): Promise<any>;
 
     // 便捷事件监听器
     onChatChanged(callback: Function, options?: EventListenerOptions): Promise<() => void>;
@@ -999,10 +949,7 @@ export interface IntegrationModule {
     onMessageSwiped(callback: Function, options?: EventListenerOptions): Promise<() => void>;
     onGenerationStarted(callback: Function, options?: EventListenerOptions): Promise<() => void>;
     onGenerationEnded(callback: Function, options?: EventListenerOptions): Promise<() => void>;
-    onGenerationStopped(callback: Function, options?: EventListenerOptions): Promise<() => void>;
     onGenerationAfterCommands(callback: Function, options?: EventListenerOptions): Promise<() => void>;
-    onChatCreated(callback: Function, options?: EventListenerOptions): Promise<() => void>;
-    onSettingsLoaded(callback: Function, options?: EventListenerOptions): Promise<() => void>;
 
     // TavernHelper API
     getTavernHelper(): TavernHelper | null;
@@ -1522,7 +1469,6 @@ export interface UtilsModule {
     escapeHtml(str: string): string;
     escapeHtmlAttr(value: string): string;
     safeText(value: any): string;
-    safeTrim(value: any): string;
 
     // 性能工具
     debounce<T extends Function>(func: T, wait?: number, options?: { leading?: boolean; trailing?: boolean }): T & { cancel: () => void; flush: () => void };
@@ -1565,19 +1511,15 @@ export interface ErrorHandlerModule {
 }
 
 export interface PhoneBeautifyTemplatesModule {
-    getBeautifyTemplateSourceMode(templateType: BeautifyTemplateType): BeautifySourceMode;
     setBeautifyTemplateSourceMode(templateType: BeautifyTemplateType, sourceMode: BeautifySourceMode): PhoneBeautifyTemplateSourceModeResult;
     getActiveBeautifyTemplateIdByType(templateType: BeautifyTemplateType, options?: { withFallback?: boolean; persist?: boolean }): string;
     setActiveBeautifyTemplateIdByType(templateType: BeautifyTemplateType, templateId: string): PhoneBeautifyTemplateActivationResult;
     getBeautifyTemplateSourceModeRuntime(templateType: BeautifyTemplateType, options?: PhoneBeautifyTemplateSourceModeRuntimeOptions): PhoneBeautifyTemplateSourceModeRuntime;
     getBuiltinPhoneBeautifyTemplates(): PhoneBeautifyTemplate[];
-    getPhoneBeautifyTemplateStore(): PhoneBeautifyTemplateStore;
     getAllPhoneBeautifyTemplates(options?: PhoneBeautifyTemplateQueryOptions): PhoneBeautifyTemplate[];
     getPhoneBeautifyTemplatesByType(templateType: BeautifyTemplateType, options?: PhoneBeautifyTemplateQueryOptions): PhoneBeautifyTemplate[];
-    validatePhoneBeautifyTemplate(rawTemplate: any): PhoneBeautifyTemplateValidationResult;
     savePhoneBeautifyUserTemplate(rawTemplate: any, options?: { overwrite?: boolean }): PhoneBeautifyTemplateSaveResult;
     deletePhoneBeautifyUserTemplate(templateId: string): PhoneBeautifyTemplateBindingResult;
-    exportPhoneBeautifyPack(options?: PhoneBeautifyTemplateExportOptions): PhoneBeautifyTemplateExportResult;
     importPhoneBeautifyPackFromData(input: string | object, options?: PhoneBeautifyTemplateImportOptions): PhoneBeautifyTemplateImportResult;
     detectGenericTemplateForTable(payload?: { sheetKey?: string; tableName?: string; headers?: string[] }): PhoneBeautifyTemplateMatchResult | null;
     bindSheetToBeautifyTemplate(sheetKey: string, templateId: string): PhoneBeautifyTemplateBindingResult;
@@ -1592,9 +1534,7 @@ export interface SlashCommandsModule {
     registerSlashCommands(): boolean;
     unregisterSlashCommands(): void;
     registerCommandHandler(command: string, handler: (action?: string) => any): void;
-    unregisterCommandHandler(command: string): void;
     isSlashCommandsRegistered(): boolean;
-    getRegisteredCommands(): string[];
 }
 
 /**

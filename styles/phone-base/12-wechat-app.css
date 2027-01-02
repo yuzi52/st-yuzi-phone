@@ -218,13 +218,6 @@
     color: var(--yuzi-chat-text);
 }
 
-.yuzi-wx-header-btn svg,
-.yuzi-wx-cell-icon svg {
-    inline-size: 22px;
-    block-size: 22px;
-    display: block;
-}
-
 .yuzi-wx-back-unread {
     display: inline-flex;
     align-items: center;
@@ -471,10 +464,6 @@
     transform: translate3d(-152px, 0, 0);
 }
 
-.yuzi-wx-chat-row-top {
-    align-items: baseline;
-}
-
 .yuzi-wx-contacts-shell {
     position: relative;
     flex: 1 1 auto;
@@ -691,26 +680,9 @@
     font-weight: 500;
 }
 
-.yuzi-wx-profile-action + .yuzi-wx-profile-action::before {
-    content: '';
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline: 0;
-    block-size: 0.5px;
-    background: var(--yuzi-chat-border);
-}
-
 .yuzi-wx-profile-action svg {
     inline-size: 19px;
     block-size: 19px;
-}
-
-.yuzi-wx-tab-btn {
-    padding: 2px 0;
-}
-
-.yuzi-wx-tab-label {
-    line-height: 1.2;
 }
 
 /* ---------- 微信聊天室、1:1 气泡与转账/语音/位置卡片 ---------- */
@@ -959,10 +931,6 @@
     color: var(--yuzi-wx-green);
 }
 
-.yuzi-wx-location-map svg {
-    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
-}
-
 .yuzi-wx-media-card {
     max-inline-size: 170px;
     border-radius: 6px;
@@ -977,10 +945,6 @@
     padding: 12px 14px;
     font-size: 13.5px;
     color: var(--yuzi-chat-text-secondary);
-}
-
-.yuzi-wx-sticker-img {
-    cursor: pointer;
 }
 
 /* ---------- 消息长按网格菜单 / 输入栏 / 面板 ---------- */
@@ -1033,18 +997,11 @@
 }
 
 .yuzi-wx-msg-menu-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
     gap: 3px;
-    min-inline-size: 0;
     padding: 7px 4px;
     border-radius: 6px;
     color: var(--yuzi-wx-popover-text);
     font-size: 11px;
-    line-height: 1.2;
-    white-space: nowrap;
 }
 
 .yuzi-wx-msg-menu-btn:active {
@@ -1316,15 +1273,10 @@
 
 .yuzi-wx-primary-btn {
     inline-size: 188px;
-    block-size: 46px;
     border-radius: 8px;
     background: var(--yuzi-wx-green);
-    color: #FFFFFF;
     font-size: 16.5px;
     font-weight: 600;
-    display: grid;
-    place-items: center;
-    margin-top: auto;
 }
 
 .yuzi-wx-primary-btn:active {

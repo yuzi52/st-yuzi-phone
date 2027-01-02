@@ -5,49 +5,77 @@ import { pickJsonPackFile } from '../../qq-v2/ui/json-pack-actions.js';
 import { downloadTextFile } from '../services/media-upload/download.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { showToast } from '../ui/toast.js';
-import { CHEVRON_HTML, iosActionRow, iosMiniBtn, iosSwitchControl } from '../ui/ios-builders.js';
+import { CHEVRON_HTML, iosActionRow, iosFooter, iosMiniBtn, iosSwitchControl, iosSwitchRow } from '../ui/ios-builders.js';
+import { createBusyRunner } from '../ui/page-helpers.js';
+
+export const buildBodyPromptEditorHtml = ({
+    id, label, value, dirty = false, busy = false,
+    editorAttrs = '', textareaAttrs = '', restoreAttrs = '', dirtyAttrs = '', saveAttrs = '',
+    dirtyHidden = !dirty, saveDisabled = !dirty || busy,
+}) => `<div class="yuzi-body-prompt-editor"${editorAttrs ? ` ${editorAttrs}` : ''}>
+    <label class="phone-ios-field-label" for="${attr(id)}">${esc(label)}</label>
+    <textarea class="phone-ios-field" id="${attr(id)}"${textareaAttrs ? ` ${textareaAttrs}` : ''}>${esc(value)}</textarea>
+    <div class="yuzi-body-prompt-actions">${iosMiniBtn({ label: '恢复默认', attrs: restoreAttrs })}<span class="phone-ios-badge is-danger"${dirtyAttrs ? ` ${dirtyAttrs}` : ''}${dirtyHidden ? ' hidden' : ''}>未保存</span>${iosMiniBtn({ label: '保存', disabled: saveDisabled, attrs: saveAttrs })}</div>
+</div>`;
+
+export const buildBodyDisclosureHtml = ({ panelId, title, content, expanded = false, expandAttr = '', toggleHtml = '', footerHtml = '' }) => `<div class="yuzi-body-module"><div class="yuzi-body-module-head"><button type="button" class="phone-ios-row is-tappable" ${expandAttr} aria-expanded="${expanded}" aria-controls="${attr(panelId)}"><span class="phone-ios-row-label">${esc(title)}</span>${CHEVRON_HTML}</button>${toggleHtml}</div><div class="yuzi-body-module-content" id="${attr(panelId)}"${expanded ? '' : ' hidden'}>${content}</div>${footerHtml}</div>`;
+
+export function toggleBodyDisclosure(root, expanded, id, button, panelPrefix) {
+    if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+    const isOpen = expanded.has(id);
+    button.setAttribute('aria-expanded', String(isOpen));
+    const escapedId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(id)
+        : String(id).replace(/["\\]/g, '\\$&');
+    const panel = root.querySelector(`#${panelPrefix}${escapedId}`);
+    if (panel) panel.hidden = !isOpen;
+}
 
 /** The host builds the settings controls; author code only runs in enabled prose views. */
 export function createBodyModuleSettings({ container, pageRuntime, onChange }) {
-    let root = null, events = null, disposed = false, busy = false, confirmation = null, cancelPick = () => {};
+    let root = null, events = null, disposed = false, confirmation = null, cancelPick = () => {};
     let entries = service.getModules();
     const drafts = new Map(), expanded = new Set();
     const key = (id, control = '') => `${id}:${control}`;
     const findPrompt = (entry, control) => (control ? entry.controls.find(i => i.id === control)?.prompt : entry.prompt);
     const toast = (value, isError = false) => { if (!disposed) showToast(container, isError ? (value?.message || String(value)) : value, isError, pageRuntime); };
     const error = value => toast(value, true);
-
+    const runner = createBusyRunner({ isActive: () => !disposed, onError: error });
+    const toggleAttrs = (entry, control) => `data-module-toggle="${attr(entry.id)}" data-module-control="${attr(control?.id || '')}"`;
     const switchHtml = (entry, control) => iosSwitchControl({
-        role: 'switch',
-        checked: control ? control.value : entry.enabled,
-        ariaLabel: control?.label || entry.name,
-        attrs: `data-module-toggle="${attr(entry.id)}" data-module-control="${attr(control?.id || '')}"`,
+        role: 'switch', checked: control ? control.value : entry.enabled,
+        ariaLabel: control?.label || entry.name, attrs: toggleAttrs(entry, control),
     });
     const editor = (entry, control = '') => {
         const prompt = findPrompt(entry, control), draftKey = key(entry.id, control);
         if (!drafts.has(draftKey)) drafts.set(draftKey, prompt.value);
-        const id = `yuzi-body-module-prompt-${entry.id}-${control ? `control-${control}` : 'main'}`;
-        return `<div class="yuzi-body-prompt-editor" data-module-editor="${attr(entry.id)}" data-module-control="${attr(control)}">
-            <label class="phone-ios-field-label" for="${attr(id)}">${control ? '附加提示词' : '模块提示词'}</label>
-            <textarea class="phone-ios-field" id="${attr(id)}" data-module-prompt="${attr(entry.id)}" data-module-control="${attr(control)}">${esc(drafts.get(draftKey))}</textarea>
-            <div class="yuzi-body-prompt-actions">${iosMiniBtn({ label: '恢复默认', attrs: 'data-module-restore' })}<span class="phone-ios-badge is-danger" data-module-dirty hidden>未保存</span>${iosMiniBtn({ label: '保存', attrs: 'data-module-save' })}</div></div>`;
+        return buildBodyPromptEditorHtml({
+            id: `yuzi-body-module-prompt-${entry.id}-${control ? `control-${control}` : 'main'}`,
+            label: control ? '附加提示词' : '模块提示词', value: drafts.get(draftKey),
+            dirtyHidden: true, saveDisabled: false,
+            editorAttrs: `data-module-editor="${attr(entry.id)}" data-module-control="${attr(control)}"`,
+            textareaAttrs: `data-module-prompt="${attr(entry.id)}" data-module-control="${attr(control)}"`,
+            restoreAttrs: 'data-module-restore', dirtyAttrs: 'data-module-dirty', saveAttrs: 'data-module-save',
+        });
     };
-    const disclosure = (id, label, toggle, content, footer = '') => `<div class="yuzi-body-module"><div class="yuzi-body-module-head">
-        <button type="button" class="phone-ios-row is-tappable" data-module-expand="${attr(id)}" aria-expanded="${expanded.has(id)}" aria-controls="yuzi-body-module-panel-${attr(id)}"><span class="phone-ios-row-label">${esc(label)}</span>${CHEVRON_HTML}</button>${toggle}</div>
-        <div class="yuzi-body-module-content" id="yuzi-body-module-panel-${attr(id)}"${expanded.has(id) ? '' : ' hidden'}>${content}</div>${footer}</div>`;
+    const disclosure = (id, label, toggle, content, footerHtml = '') => buildBodyDisclosureHtml({
+        panelId: `yuzi-body-module-panel-${id}`, title: label, content,
+        expanded: expanded.has(id), expandAttr: `data-module-expand="${attr(id)}"`, toggleHtml: toggle, footerHtml,
+    });
 
     function render() {
         if (!root || disposed) return;
         const scroll = root.closest('.phone-settings-scroll'), top = scroll?.scrollTop;
-        const desc = text => (text ? `<p class="phone-ios-group-footer">${esc(text)}</p>` : '');
-        root.innerHTML = entries.map(entry => disclosure(entry.id, entry.name, switchHtml(entry),
-            desc(entry.description) + editor(entry)
-            + entry.controls.map(control => (control.prompt
-                ? disclosure(`${entry.id}--${control.id}`, control.label, switchHtml(entry, control), desc(control.description) + editor(entry, control.id))
-                : `<label class="phone-ios-row"><span class="phone-ios-row-label">${esc(control.label)}</span>${switchHtml(entry, control)}</label>${desc(control.description)}`)).join('')
-            + (entry.id === BODY_TIME_ID ? '' : iosActionRow({ label: '删除模块', danger: true, attrs: `data-module-delete="${attr(entry.id)}"` })),
-            `<p class="phone-ios-group-footer is-danger" data-module-error="${attr(entry.id)}" role="status" hidden></p>`)).join('')
-            + '<p class="phone-ios-group-footer is-danger" data-module-error="library" role="status" hidden></p>'
+        root.innerHTML = entries.map(entry => disclosure(
+            entry.id, entry.name, switchHtml(entry),
+            iosFooter(entry.description) + editor(entry)
+                + entry.controls.map(control => (control.prompt
+                    ? disclosure(`${entry.id}--${control.id}`, control.label, switchHtml(entry, control), iosFooter(control.description) + editor(entry, control.id))
+                    : iosSwitchRow({ label: control.label, role: 'switch', checked: control.value, ariaLabel: control.label, inputAttrs: toggleAttrs(entry, control) }) + iosFooter(control.description))).join('')
+                + (entry.id === BODY_TIME_ID ? '' : iosActionRow({ label: '删除模块', danger: true, attrs: `data-module-delete="${attr(entry.id)}"` })),
+            iosFooter('', { className: 'is-danger', role: 'status', hidden: true, attrs: `data-module-error="${attr(entry.id)}"` }),
+        )).join('')
+            + iosFooter('', { className: 'is-danger', role: 'status', hidden: true, attrs: 'data-module-error="library"' })
             + iosActionRow({ label: '导入模块', attrs: 'data-module-import' })
             + iosActionRow({ label: '导出模块', attrs: 'data-module-export' });
         update();
@@ -68,8 +96,8 @@ export function createBodyModuleSettings({ container, pageRuntime, onChange }) {
         const input = node.querySelector('textarea');
         if (input.value !== draft) input.value = draft;
         node.querySelector('[data-module-dirty]').hidden = !dirty;
-        node.querySelector('[data-module-save]').disabled = busy || !dirty;
-        node.querySelector('[data-module-restore]').disabled = busy;
+        node.querySelector('[data-module-save]').disabled = runner.busy || !dirty;
+        node.querySelector('[data-module-restore]').disabled = runner.busy;
     }
     function update() {
         if (!root || disposed) return;
@@ -77,10 +105,10 @@ export function createBodyModuleSettings({ container, pageRuntime, onChange }) {
         root.querySelectorAll('[data-module-toggle]').forEach((input) => {
             const entry = entries.find(i => i.id === input.dataset.moduleToggle), control = input.dataset.moduleControl;
             input.checked = control ? entry.controls.find(i => i.id === control).value : entry.enabled;
-            input.disabled = busy;
+            input.disabled = runner.busy;
         });
         root.querySelectorAll('[data-module-editor]').forEach(updateEditor);
-        root.querySelectorAll('[data-module-import], [data-module-export], [data-module-delete]').forEach(btn => { btn.disabled = busy; });
+        root.querySelectorAll('[data-module-import], [data-module-export], [data-module-delete]').forEach(btn => { btn.disabled = runner.busy; });
     }
     function sync() {
         const next = service.getModules(), changed = next.map(e => e.id).join('|') !== entries.map(e => e.id).join('|');
@@ -104,23 +132,13 @@ export function createBodyModuleSettings({ container, pageRuntime, onChange }) {
         if (changed) render(); else update();
         onChange();
     }
-    async function run(operation) {
-        if (busy || disposed) return;
-        busy = true; update();
-        try { await operation(); }
-        catch (failure) { error(failure); }
-        finally { busy = false; if (!disposed) update(); }
-    }
+    const run = operation => runner.run(operation, { onStart: update, onFinally: () => { if (!disposed) update(); } });
+
     function click(event) {
-        const button = event.target.closest('button'); if (!button || !root.contains(button)) return;
-        const expandId = button.dataset.moduleExpand;
-        if (expandId) {
-            if (expanded.has(expandId)) expanded.delete(expandId); else expanded.add(expandId);
-            button.setAttribute('aria-expanded', String(expanded.has(expandId)));
-            root.querySelector(`#yuzi-body-module-panel-${CSS.escape(expandId)}`).hidden = !expanded.has(expandId);
-            return;
-        }
-        if (busy) return;
+        const button = event.target.closest('button');
+        if (!button || !root.contains(button)) return;
+        if (button.dataset.moduleExpand) { toggleBodyDisclosure(root, expanded, button.dataset.moduleExpand, button, 'yuzi-body-module-panel-'); return; }
+        if (runner.busy) return;
         const promptNode = button.closest('[data-module-editor]');
         if (promptNode) {
             const id = promptNode.dataset.moduleEditor, controlId = promptNode.dataset.moduleControl;
@@ -166,7 +184,7 @@ export function createBodyModuleSettings({ container, pageRuntime, onChange }) {
             root.addEventListener('change', (e) => {
                 const id = e.target.dataset.moduleToggle, controlId = e.target.dataset.moduleControl;
                 if (!id) return;
-                if (busy) { update(); return; }
+                if (runner.busy) { update(); return; }
                 void run(() => service.saveModule(id, controlId ? { controlId, controlValue: e.target.checked } : { enabled: e.target.checked }));
             }, opts);
         },

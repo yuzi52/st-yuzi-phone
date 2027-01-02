@@ -81,6 +81,9 @@ export function createBottomVisualization(initialSettings) {
     });
     scope.registerCleanup(() => beautify.dispose());
     function captureScroll() {
+        if (content.dataset.beautified === 'true') {
+            return { top: content.scrollTop, left: content.scrollLeft, cards: new Map() };
+        }
         return { top: content.scrollTop, left: content.scrollLeft, cards: new Map([...content.querySelectorAll('[data-row]')].filter(node => !node.closest('[data-staging]')).map(node => [node.dataset.row, node.scrollTop])) };
     }
     function render(preserveScroll = false, { capturePreviousScroll = true, layoutIfChanged = false } = {}) {
@@ -158,7 +161,9 @@ export function createBottomVisualization(initialSettings) {
         if (editor.active && (contentChanged || layoutChanged)) resizeEditFields();
         if (active && (contentChanged || beautified || layoutChanged)) {
             content.scrollTop = scroll?.top || 0; content.scrollLeft = scroll?.left || 0;
-            if (scroll) content.querySelectorAll('[data-row]').forEach(node => { node.scrollTop = scroll.cards.get(node.dataset.row) || 0; });
+            if (scroll && !beautified && scroll.cards.size > 0) {
+                content.querySelectorAll('[data-row]').forEach(node => { node.scrollTop = scroll.cards.get(node.dataset.row) || 0; });
+            }
         }
         renderedSheet = active; renderedMode = mode;
     }
@@ -356,7 +361,7 @@ export function createBottomVisualization(initialSettings) {
     connect();
     scope.registerCleanup(subscribeReviewState(() => {
         if (active === 'review') queueRefresh(false);
-    }));
+    }, { notifyOnly: true }));
     return { applySettings, dispose: () => scope.dispose() };
 }
 

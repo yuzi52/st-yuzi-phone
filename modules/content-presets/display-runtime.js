@@ -135,7 +135,10 @@ export function createContentPresetDisplayRuntime(options = {}) {
                     presetAssets: options.presetAssets, resolveAsset: assetRuntime.resolveAsset,
                 });
                 moduleRuntime = await runtimeDeps.importContentPresetModule({
-                    ...options.moduleOptions, source: decodePresetFileText(record, display.entry.mount, true), signal,
+                    cacheKey: record.id && display.entry?.mount ? `${record.id}\0${display.entry.mount}` : '',
+                    ...options.moduleOptions,
+                    source: decodePresetFileText(record, display.entry.mount, true),
+                    signal,
                 });
                 if (disposed || signal.aborted) throw abortError();
                 const disposer = await runtimeDeps.invokeContentPresetMount({

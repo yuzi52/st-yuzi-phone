@@ -11,7 +11,6 @@ import { getSillyTavernSlashCommandRegistrar, getSillyTavernSlashCommandUnregist
 import {
     clearCommandHandlers,
     clearRegisteredCommands,
-    deleteCommandHandler,
     getRegisteredCommandsSnapshot,
     hasSlashCommandsRegistered,
     setCommandHandler,
@@ -87,15 +86,6 @@ export function registerCommandHandler(command, handler) {
 }
 
 /**
- * 注销命令处理器
- * @param {string} command - 命令名称
- */
-export function unregisterCommandHandler(command) {
-    deleteCommandHandler(command);
-    Logger.debug(`注销命令处理器: ${command}`);
-}
-
-/**
  * 注销所有 Slash 命令
  */
 export function unregisterSlashCommands() {
@@ -121,12 +111,4 @@ export function unregisterSlashCommands() {
  */
 export function isSlashCommandsRegistered() {
     return hasSlashCommandsRegistered();
-}
-
-/**
- * 获取已注册的命令列表
- * @returns {string[]} 命令列表
- */
-export function getRegisteredCommands() {
-    return getRegisteredCommandsSnapshot();
 }

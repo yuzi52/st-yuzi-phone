@@ -11,15 +11,23 @@ import {
     openPlatformMediaViewer, openPlatformWorldbookSheet, restoreScrollAnchor,
 } from './platform-chat-core.js';
 import {
-    bindPlatformRowSwipe, buildPlatformMessageActions, createPlatformModalKit, launchPlatformCall,
-    openPlatformAddFriendDialog, openPlatformChatStickerSheet, openPlatformCreateGroupDialog,
-    openPlatformMigrateSheet, openPlatformProfileMediaSheet, openPlatformTransferDialog,
-    positionAnchoredMessageMenu,
+    bindPlatformRowSwipe, buildActionMenuList, buildPlatformMessageActions, buildReactionBar,
+    createPlatformModalKit, launchPlatformCall, openPlatformAddFriendDialog,
+    openPlatformChatStickerSheet, openPlatformCreateGroupDialog, openPlatformMigrateSheet,
+    openPlatformProfileMediaSheet, openPlatformReactionContextOverlay, openPlatformStatusDialog,
+    openPlatformTransferDialog, positionAnchoredMessageMenu,
 } from './platform-dialogs-kit.js';
 import { createComposerAutoHeightController } from './composer.js';
 import { getPhoneSettings } from '../../settings.js';
-import { patchConvPrefs } from '../storage/ux-state-store.js';
-import { listBookmarks, removeBookmarkById } from './client-store.js';
+import { getConvPrefs, patchConvPrefs } from '../storage/ux-state-store.js';
+import {
+    getMessageReactions, isMessageBookmarked, listBookmarks, removeBookmarkById,
+    toggleMessageBookmark, toggleMessageReaction,
+} from './client-store.js';
+import { buildSocialFeedStreamNode } from './social-feed.js';
+import { openSettingsEntry } from '../../settings-app/navigation-intent.js';
+import { showConfirmDialog } from '../../settings-app/ui/confirm-dialog.js';
+import { pickImageFiles } from '../../settings-app/services/media-upload.js';
 import {
     createPlatformImageGenController, createPlatformVoiceController,
     hasPlatformAvatarOverride, hasPlatformCoverOverride,
@@ -27,9 +35,11 @@ import {
 } from './media-kit.js';
 import {
     asArray, asObject, asText, bindPlatformAppHostHooks, btn, createOpenedConversationSync,
-    createPlatformOverlayManager, createPlatformSceneViewport, el, hashSeed, initialChar,
-    mountPlatformTemporaryOverlay, pickPaletteColor, svgIcon,
+    createPlatformOverlayManager, createPlatformSceneViewport, el, frag, hashSeed, iconBtn,
+    initialChar, mountPlatformTemporaryOverlay, pickPaletteColor, svgIcon, textEl,
 } from './platform-shell-kit.js';
+
+export { frag, iconBtn, textEl };
 
 const SHARED_ICON_SPECS = Object.freeze({
     search: [[{ tag: 'circle', cx: '10.8', cy: '10.8', r: '6.5' }, { d: 'm19 19-3.6-3.6' }]],
@@ -55,6 +65,7 @@ const SHARED_ICON_SPECS = Object.freeze({
     pin: [[{ d: 'M14.5 4.5 19.5 9.5l-2 2-2.2-.6-3.8 3.8.6 2.3-1.4 1.4-3.5-3.5L4 18l3.1-3.2-3.5-3.5 1.4-1.4 2.3.6 3.8-3.8-.6-2.2 2-2Z' }]],
     location: [[{ d: 'M12 20.5s6.5-5.6 6.5-10.3a6.5 6.5 0 1 0-13 0c0 4.7 6.5 10.3 6.5 10.3Z' }, { tag: 'circle', cx: '12', cy: '10.2', r: '2.2' }]],
     wallet: [[{ tag: 'rect', x: '3.5', y: '6', width: '17', height: '12.5', rx: '2.4' }, { d: 'M15 10.2h5.5v4.2H15a2.1 2.1 0 0 1 0-4.2Z' }]],
+    transfer: [[{ d: 'M7 9.5h10l-2.6-2.6M17 14.5H7l2.6 2.6' }], { strokeWidth: '2' }],
     spark: [[{ d: 'M12 3l2.2 6.2L20.5 12l-6.3 2.2L12 20.5l-2.2-6.3L3.5 12l6.3-2.8L12 3Z' }]],
     reply: [[{ d: 'M9 7 4 12l5 5M4 12h10.5a5 5 0 0 1 5 5v1' }]],
     copy: [[{ tag: 'rect', x: '8', y: '8', width: '11', height: '12', rx: '1.6' }, { d: 'M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15' }]],
@@ -86,7 +97,6 @@ export function openWallpaperPresetSheet(ctx, conv, {
     openMediaPicker = null,
 } = {}) {
     const isGroup = conv?.kind === 'group';
-    const pickMedia = openMediaPicker || ctx.openProfileMediaSheet;
     ctx.modalKit.openActionSheet({
         title,
         items: [
@@ -104,31 +114,32 @@ export function openWallpaperPresetSheet(ctx, conv, {
             })),
             {
                 label: uploadLabel,
-                onSelect: () => pickMedia({
-                    title: uploadTitle,
-                    owner: isGroup ? 'group' : 'private',
-                    conversationId: conv.conversationId,
-                    fieldName: 'backgroundAssetId',
-                    mediaKind: 'background',
-                    library: 'chat-background',
-                    currentAssetId: conv.backgroundAssetId,
-                }),
+                onSelect: () => ctx.pickProfileMedia('background', { conv, title: uploadTitle, openMediaPicker }),
             },
         ],
     });
 }
 
-export function textEl(tag, className = '', text = '', attrs = {}) {
-    const node = el(tag, className, attrs);
-    if (text !== undefined && text !== null && text !== '') node.textContent = String(text);
-    return node;
+export function makeGroupSection(className, ...rows) {
+    const section = el('section', className);
+    rows.flat().filter(Boolean).forEach((row) => section.append(row));
+    return section;
 }
 
-export function iconBtn(icon, className = '', label = '', onClick = null, attrs = {}) {
-    const node = btn('', className, { ...(label ? { 'aria-label': label } : {}), ...attrs });
-    if (icon) node.append(typeof icon === 'function' ? icon() : icon);
-    if (typeof onClick === 'function') node.addEventListener('click', onClick);
-    return node;
+export function getGroupMemberCount(conv, { ignoreSelfExited = false } = {}) {
+    const members = asArray(conv?.group?.members).length || asArray(conv?.group?.memberIds).length;
+    const includeSelf = ignoreSelfExited ? true : conv?.group?.selfExited !== true;
+    return members + (includeSelf ? 1 : 0);
+}
+
+function formatWorldbookStatus(conv, stateData) {
+    const wbOn = stateData?.globalSettings?.worldbook?.enabled === true;
+    if (!wbOn) return '全局未开';
+    return conv?.injection?.enabled === true ? '已开启' : '已关闭';
+}
+
+function formatVoiceLabel(entity, configuredText = '已配置') {
+    return asText(entity?.voice?.name) || (asText(entity?.voiceId) ? configuredText : '未配置');
 }
 
 export function makeCellRow({
@@ -163,7 +174,7 @@ export function makeCellRow({
     return row;
 }
 
-export function makeSwitchRow({
+function makeSwitchRow({
     cellClass = '', labelClass = '', switchClass = '', trackClass = '',
     label = '', checked = false, attrs = {}, inputAttrs = {}, onChange = null,
 } = {}) {
@@ -197,9 +208,9 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     const rootClass = `yuzi-${p}-app`;
     const viewportClass = `yuzi-${p}-viewport`;
     const sceneClass = `yuzi-${p}-scene`;
-    const bodyClass = spec.bodyClass || `yuzi-${p}-body`;
-    const streamSelector = spec.streamSelector || `[data-${p}-stream]`;
-    const inputSelector = spec.inputSelector || `[data-${p}-input="1"]`;
+    const bodyClass = `yuzi-${p}-body`;
+    const streamSelector = `[data-${p}-stream]`;
+    const inputSelector = `[data-${p}-input="1"]`;
     const rootIsContainer = spec.rootMode === 'container';
 
     let root = null;
@@ -210,7 +221,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     const ready = new Promise((res) => { resolveReady = res; });
     const settleReady = (ok) => { resolveReady?.(ok); resolveReady = null; };
 
-    let activeTab = spec.defaultTab || 'chats';
+    let activeTab = 'chats';
     const pageStack = [];
     let lastNavDepth = 0;
     let lastSceneKey = '';
@@ -219,15 +230,102 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     let activeCallHandle = null;
     let activeChatView = null;
     let forceScrollBottomConvId = '';
-    let pendingScrollRestore = null;
     let refreshTimer = null;
     let refreshQueued = false;
     let pendingReloadChat = false;
+    let activeDrawer = '';
+    let animateDrawerNext = false;
+    let drawerSyncFn = null;
+    let pendingSearchConvId = '';
 
     const sceneScrollTops = new Map();
     const activeOverlayElements = new Set();
+    const drafts = new Map();
+    const quoteDrafts = new Map();
+    const expandedTranscripts = new Set();
+    const localUnreadOverrides = new Map();
     const mediaCache = createPlatformMediaCache(facade);
     const composerAutoHeight = createComposerAutoHeightController();
+
+    const bindDrawerSync = (fn) => {
+        drawerSyncFn = typeof fn === 'function' ? fn : null;
+        return () => {
+            if (drawerSyncFn === fn) drawerSyncFn = null;
+        };
+    };
+    const clearDrawerState = () => {
+        activeDrawer = '';
+        animateDrawerNext = false;
+        drawerSyncFn?.();
+    };
+    const getDrawer = () => activeDrawer;
+    const setDrawer = (kind = '') => {
+        const next = asText(kind);
+        if (!next) animateDrawerNext = false;
+        activeDrawer = next;
+        drawerSyncFn?.();
+    };
+    const toggleDrawer = (kind, { rerender = true } = {}) => {
+        const next = activeDrawer === kind ? '' : asText(kind);
+        if (next && !activeDrawer) animateDrawerNext = true;
+        if (!next) animateDrawerNext = false;
+        activeDrawer = next;
+        if (!next || !rerender) drawerSyncFn?.();
+        if (rerender) void render();
+        return activeDrawer;
+    };
+    const consumeDrawerAnimate = () => {
+        const flag = animateDrawerNext;
+        animateDrawerNext = false;
+        return flag;
+    };
+    const requestInChatSearch = (cid) => {
+        pendingSearchConvId = asText(cid);
+    };
+    const consumeInChatSearch = (cid) => {
+        if (pendingSearchConvId && pendingSearchConvId === cid) {
+            pendingSearchConvId = '';
+            return true;
+        }
+        return false;
+    };
+
+    const getEffectiveUnread = (conv) => {
+        const base = Number(conv?.unreadCount) || 0;
+        const override = localUnreadOverrides.get(conv?.conversationId);
+        if (override === true) return Math.max(1, base);
+        if (override === false) return 0;
+        return base;
+    };
+    const toggleLocalUnread = (conv) => {
+        if (!conv?.conversationId) return;
+        localUnreadOverrides.set(conv.conversationId, getEffectiveUnread(conv) === 0);
+    };
+    const markAllLocalRead = (convs) => {
+        asArray(convs).forEach((c) => {
+            if (c?.conversationId) localUnreadOverrides.set(c.conversationId, false);
+        });
+    };
+    const isTranscriptExpanded = (mid) => expandedTranscripts.has(mid);
+    const toggleVoiceTranscript = (mid, rerender = true) => {
+        if (!mid) return false;
+        const next = !expandedTranscripts.has(mid);
+        if (next) expandedTranscripts.add(mid);
+        else expandedTranscripts.delete(mid);
+        if (rerender) void render();
+        return next;
+    };
+    const playVoiceMessage = (cid, msg, { onBeforePlay = null } = {}) => {
+        onBeforePlay?.();
+        return voiceController.togglePlay({
+            conversationId: cid,
+            message: msg,
+            onFallbackTranscript: () => {
+                expandedTranscripts.add(msg.messageId);
+                void render();
+            },
+        });
+    };
 
     const topPage = () => pageStack[pageStack.length - 1] || null;
     const currentSceneKey = () => {
@@ -260,7 +358,6 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
             if (!elNode?.isConnected) { activeOverlayElements.delete(elNode); continue; }
             if (elNode.getAttribute?.('data-yuzi-phone-theme') !== mode) elNode.setAttribute('data-yuzi-phone-theme', mode);
         }
-        spec.onSyncTheme?.(root, mode, ctx);
         return mode;
     };
 
@@ -308,6 +405,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     };
 
     const clearActiveChatView = () => {
+        drawerSyncFn = null;
         if (!activeChatView) return;
         const prev = activeChatView;
         activeChatView = null;
@@ -426,6 +524,15 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         return body;
     };
 
+    const computeUnreadForList = (convs) => (
+        typeof spec.computeUnreadTotal === 'function'
+            ? spec.computeUnreadTotal(convs, ctx)
+            : convs.reduce((sum, c) => sum + Math.max(0, Math.trunc(Number(c?.unreadCount) || 0)), 0)
+    );
+    const getOtherUnreadCount = (stateData, excludeCid) => computeUnreadForList(
+        asArray(stateData?.conversations).filter((c) => c.conversationId !== excludeCid),
+    );
+
     const fetchState = async () => {
         const state = await session.loadState();
         let context = asObject(state.context);
@@ -435,14 +542,18 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         const nextScope = asText(state.scopeId || context.scopeId);
         if (nextScope) activeScopeId = nextScope;
         const { conversations, allFriends } = state;
-        const unreadTotal = typeof spec.computeUnreadTotal === 'function'
-            ? spec.computeUnreadTotal(conversations, ctx)
-            : conversations.reduce((sum, c) => sum + Math.max(0, Math.trunc(Number(c?.unreadCount) || 0)), 0);
+        const unreadTotal = computeUnreadForList(conversations);
         return {
             scopeId: activeScopeId, context, conversations, allFriends,
             selfProfile: asObject(state.currentProfile), globalSettings: asObject(state.globalSettings),
             totalUnread: unreadTotal, unreadTotal,
         };
+    };
+
+    const findConvOrPop = (stateData, cid) => {
+        const conv = asArray(stateData?.conversations).find((c) => c.conversationId === cid) || null;
+        if (!conv) pageStack.pop();
+        return conv;
     };
 
     const pushPage = (next) => {
@@ -458,11 +569,19 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         if (!cid || disposed) return;
         closeOverlays();
         clearActiveChatView();
+        clearDrawerState();
+        if (pendingSearchConvId !== cid) pendingSearchConvId = '';
+        localUnreadOverrides.delete(cid);
         spec.onOpenChat?.(cid, ctx);
-        if (resetStack) { activeTab = spec.defaultTab || 'chats'; pageStack.length = 0; }
+        if (resetStack) {
+            activeTab = 'chats';
+            pageStack.length = 0;
+        }
         forceScrollBottomConvId = cid;
         pageStack.push({ type: 'chat', conversationId: cid });
-        try { await syncRuntimeOpenedConversation.openNow(cid); } catch {}
+        try {
+            await syncRuntimeOpenedConversation.openNow(cid);
+        } catch {}
         await session.loadMessages(cid, { prepend: false, retain: false });
         clearPendingRefresh();
         await render();
@@ -479,7 +598,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         closeOverlays();
         voiceController.stop();
         clearActiveChatView();
-        spec.onBeforePop?.(ctx);
+        clearDrawerState();
         pageStack.pop();
         void render();
     };
@@ -489,6 +608,8 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         closeOverlays();
         voiceController.stop();
         clearActiveChatView();
+        clearDrawerState();
+        pendingSearchConvId = '';
         spec.onTabSwitch?.(tabId, ctx);
         activeTab = tabId;
         pageStack.length = 0;
@@ -500,15 +621,18 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         dragScrimVar: `--yuzi-${p}-drag-scrim`,
         stackingMode: spec.stackingMode || 'prepend',
         pushDurationMs: 365, popDurationMs: 345, swipeSettleMs: 225, edgeThresholdPx: 28,
-        canStartDrag: () => pageStack.length > 0 && !hasActiveOverlay() && (adapters?.canStartDrag ? adapters.canStartDrag() : true),
+        canStartDrag: () => pageStack.length > 0 && !hasActiveOverlay(),
         isDisposed: () => disposed,
         onBeforeDragPop: () => {
             closeOverlays();
             voiceController.stop();
             clearActiveChatView();
-            spec.onBeforePop?.(ctx);
+            clearDrawerState();
         },
-        onPopCommitted: () => { pageStack.pop(); void render(); },
+        onPopCommitted: () => {
+            pageStack.pop();
+            void render();
+        },
     });
 
     const startCall = (conv, mode, stateData) => {
@@ -561,7 +685,9 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     });
 
     const openCreateGroup = (friendsList, opts = {}) => openPlatformCreateGroupDialog({
-        facade, platform: platformId, friends: asArray(friendsList).filter((c) => (
+        facade, platform: platformId,
+        listClass: `yuzi-${p}-picker-list`, itemClass: `yuzi-${p}-picker-row`,
+        friends: asArray(friendsList).filter((c) => (
             normalizeMessagingPlatform(c?.platform) === platformId && c?.kind === 'private'
             && !c?.assistantCharacterId && ['active', 'contact'].includes(c?.status) && asText(c?.personId)
         )),
@@ -574,11 +700,18 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         ...opts,
     });
 
-    const openTransfer = (conv, opts = {}) => openPlatformTransferDialog({
-        session, conv, platform: platformId, modalKit, showToast, reportError, ui: spec.ui || {},
-        onSent: async () => { await reloadChat(conv.conversationId, { retain: true, scrollBottom: true }); },
-        ...opts,
-    });
+    const openTransfer = (conv, opts = {}) => {
+        const userOnSent = opts.onSent;
+        return openPlatformTransferDialog({
+            session, conv, platform: platformId, modalKit, showToast, reportError, ui: spec.ui || {},
+            ...opts,
+            onSent: async (...args) => {
+                clearDrawerState();
+                if (typeof userOnSent === 'function') await userOnSent(...args);
+                else await reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
+            },
+        });
+    };
 
     const openStickerSheet = (conv, opts = {}) => openPlatformChatStickerSheet({
         facade, session, mediaCache, conv, getRoot: () => root, showToast,
@@ -599,35 +732,177 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
         if (rerender) void render();
     };
 
-    const confirmDeleteConv = (conv, { resetStack = false, title = '', confirmText = '', onDeleted = null } = {}) => {
+    const confirmDeleteConv = (conv, { resetStack = false, title = '', body = '', confirmText = '', successMsg = '', errorMsg = '操作失败', onDeleted = null } = {}) => {
         const isGroup = conv.kind === 'group';
-        modalKit.openDialog({
-            title: title || (isGroup ? `确定清空“${conv.title}”的群聊记录？` : `确定删除与“${conv.title}”的会话？`),
-            confirmText: confirmText || (isGroup ? '清空' : '删除'),
-            danger: true,
-            onConfirm: async () => {
-                const res = await facade.intent.deleteConversation?.({ conversationId: conv.conversationId });
-                if (!res?.ok) throw new Error(res?.error?.message || '操作失败');
-                session.resetMessages(conv.conversationId);
-                onDeleted?.(conv.conversationId);
-                if (resetStack) { clearActiveChatView(); pageStack.length = 0; }
-                showToast(isGroup ? '已清空群聊记录' : '已删除会话');
-                await render();
+        const resolvedTitle = title || (isGroup ? `确定清空“${conv.title}”的群聊记录？` : `确定删除与“${conv.title}”的会话？`);
+        const resolvedConfirm = confirmText || (isGroup ? '清空' : '删除');
+        const resolvedSuccess = successMsg || (isGroup ? '已清空群聊记录' : '已删除会话');
+        const execDelete = async () => {
+            const res = await facade.intent.deleteConversation?.({ conversationId: conv.conversationId });
+            if (!res?.ok) throw new Error(res?.error?.message || errorMsg);
+            session.resetMessages(conv.conversationId);
+            drafts.delete(conv.conversationId);
+            quoteDrafts.delete(conv.conversationId);
+            onDeleted?.(conv.conversationId);
+            if (resetStack) {
+                clearActiveChatView();
+                pageStack.length = 0;
+            }
+            showToast(resolvedSuccess);
+            await render();
+        };
+        if (body) {
+            if (root) showConfirmDialog(root, resolvedTitle, body, () => execDelete().catch((err) => reportError(err)), resolvedConfirm, '取消');
+            return;
+        }
+        modalKit.openDialog({ title: resolvedTitle, confirmText: resolvedConfirm, danger: true, onConfirm: execDelete });
+    };
+
+    const promptSendMedia = (conv, kind, { title, placeholder, confirmText = '发送', multiline = false, onSent = null } = {}) => {
+        const isGroup = conv?.kind === 'group';
+        return modalKit.openPromptDialog({
+            title, placeholder, confirmText, multiline,
+            onConfirm: async (val) => {
+                if (!val) {
+                    showToast('请输入内容');
+                    return true;
+                }
+                const res = kind === 'voice'
+                    ? await session.sendVoice(conv.conversationId, val, { isGroup })
+                    : kind === 'video'
+                        ? await session.sendVideo(conv.conversationId, val, { isGroup })
+                        : kind === 'image'
+                            ? await session.sendImage(conv.conversationId, val, { isGroup })
+                            : await session.sendText(conv.conversationId, `[位置] ${val}`, { isGroup });
+                if (!res?.ok) throw new Error(res?.error?.message || '发送失败');
+                clearDrawerState();
+                await onSent?.();
+                await reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
+                return false;
             },
         });
     };
 
-    const promptSendText = (conv, { title, placeholder, confirmText = '发送', multiline = false, sendFn, onSent = null } = {}) => modalKit.openPromptDialog({
-        title, placeholder, confirmText, multiline,
-        onConfirm: async (val) => {
-            if (!val) { showToast('请输入内容'); return true; }
-            const res = await sendFn(val);
-            if (!res?.ok) throw new Error(res?.error?.message || '发送失败');
-            await onSent?.();
-            await reloadChat(conv.conversationId, { retain: true, scrollBottom: true });
-            return false;
+    const pickAndSaveChatImage = (conv, { mediaKind = 'image', onSaved = null, readErrorText = '图片读取失败' } = {}) => pickImageFiles(async ([sel]) => {
+        if (!sel?.file || disposed) return;
+        try {
+            const saved = await facade.intent.saveMedia?.({
+                media: { kind: mediaKind, conversationId: conv.conversationId, mimeType: sel.file.type || 'image/png', blob: sel.file },
+            });
+            if (!saved?.ok || !saved.media?.assetId) throw new Error(saved?.error?.message || '图片保存失败');
+            await onSaved?.(saved.media.assetId, saved.media);
+        } catch (err) { reportError(err); }
+    }, { multiple: false, maxSizeMB: 8, onError: (m) => showToast(m || readErrorText) });
+
+    const pickProfileMedia = (kind, { conv = null, stateData = null, isSelf = false, title = '', openMediaPicker = null, onAfterApply = null } = {}) => {
+        const isGroup = !isSelf && conv?.kind === 'group';
+        const target = isSelf ? stateData?.selfProfile : conv;
+        const displayName = isSelf ? '' : (conv?.remark || conv?.formalName || conv?.title || '');
+        const picker = openMediaPicker || openProfileMediaSheet;
+        const cfg = kind === 'cover'
+            ? {
+                title: title || (isSelf ? `更换${spec.mediaCoverLabel || '封面'}` : `更换「${displayName}」的封面背景`),
+                fieldName: 'profileBackgroundAssetId', mediaKind: 'profile-background', library: 'profile-background',
+                currentAssetId: resolvePlatformCoverAssetId(target, platformId),
+                hasOverride: hasPlatformCoverOverride(target, platformId),
+            }
+            : kind === 'background'
+                ? {
+                    title: title || '设置当前聊天背景',
+                    fieldName: 'backgroundAssetId', mediaKind: 'background', library: 'chat-background',
+                    currentAssetId: conv?.backgroundAssetId, hasOverride: false,
+                }
+                : {
+                    title: title || (isSelf ? `更换我的 ${spec.platformLabel} 头像` : `更换「${displayName}」的头像`),
+                    fieldName: 'avatarAssetId', mediaKind: 'avatar', library: 'avatar',
+                    currentAssetId: resolvePlatformAvatarAssetId(target, platformId),
+                    currentUrl: asText(isSelf ? stateData?.context?.user?.avatar : conv?.avatarUrl),
+                    hasOverride: !isGroup && hasPlatformAvatarOverride(target, platformId),
+                };
+        return picker({
+            owner: isSelf ? 'current' : (isGroup ? 'group' : 'private'),
+            conversationId: isSelf ? '' : asText(conv?.conversationId),
+            ...cfg,
+            ...(onAfterApply ? { onAfterApply } : {}),
+        });
+    };
+
+    const createBgThumb = (conv, className) => {
+        const bgId = asText(conv?.backgroundAssetId);
+        if (!bgId) return null;
+        const thumb = el('span', className);
+        mediaCache.bindMediaImage(thumb, { assetId: bgId, alt: '' });
+        return thumb;
+    };
+
+    const openNewChatSheet = (friends, { title = '', friendLabel = '', friendTitle = '', friendPlaceholder = '', groupLabel = '', onCreateGroup } = {}) => modalKit.openActionSheet({
+        title: title || `新建 ${spec.platformLabel} 聊天`,
+        items: [
+            {
+                label: friendLabel || `添加 ${spec.platformLabel} 好友`,
+                onSelect: () => openAddFriend({
+                    ...(friendTitle ? { title: friendTitle } : {}),
+                    ...(friendPlaceholder ? { placeholder: friendPlaceholder } : {}),
+                }),
+            },
+            { label: groupLabel || `新建 ${spec.platformLabel} 群聊`, onSelect: () => onCreateGroup?.(friends) },
+        ],
+    });
+
+    const openStickerManager = ({ sendHint = '请在聊天界面中点击发送表情', onChanged = null } = {}) => openStickerSheet(null, {
+        sendHint,
+        onChanged: () => {
+            onChanged?.();
+            void render();
         },
     });
+
+    const buildSocialFeed = (stateData) => {
+        const { selfName, entity: selfProfile } = buildSelfEntity(stateData);
+        return buildSocialFeedStreamNode({
+            platform: platformId, scopeId: activeScopeId, facade, friends: stateData.conversations,
+            selfProfile, selfName, storyTime: stateData.context.storyTime, mediaCache, hostEl: root,
+            getSettings, onMutated: () => scheduleRefresh(), onToast: showToast,
+            onPreviewImage: (src, caption) => openMediaViewer({ url: src, title: caption || '图片预览', kind: 'image' }),
+            onOpenSettings: () => openSettingsEntry('comm_worldbook', { returnOnBack: true }),
+        });
+    };
+
+    const saveCurrentSignature = async (signature, { savedToast = '', clearedToast = '', onSaved = null } = {}) => {
+        const res = await facade.intent.updateCurrentProfile?.({ profile: { signature } });
+        if (res?.ok === false) throw new Error(res?.error?.message || '保存失败');
+        onSaved?.(signature);
+        if (signature && savedToast) showToast(savedToast);
+        else if (!signature && clearedToast) showToast(clearedToast);
+        await render();
+    };
+
+    const openStatusDialog = (dialogOpts = {}) => openPlatformStatusDialog({
+        modalKit, inputClass: spec.ui?.dialogInputClass || '', reportError, ...dialogOpts,
+    });
+
+    const buildSearchBox = (placeholder = '搜索', value = '', onChange = null, { showClear = true, inputAttrs = {} } = {}) => {
+        const wrap = el('div', `yuzi-${p}-search-wrap`);
+        const box = el('div', `yuzi-${p}-search-box`);
+        const input = el('input', `yuzi-${p}-search-input`, { type: 'search', placeholder, value, ...inputAttrs });
+        const clearBtn = showClear ? btn('清除', `yuzi-${p}-search-clear`) : null;
+        if (clearBtn) {
+            clearBtn.hidden = !value;
+            clearBtn.addEventListener('click', () => {
+                input.value = '';
+                clearBtn.hidden = true;
+                onChange?.('');
+            });
+        }
+        input.addEventListener('input', () => {
+            if (clearBtn) clearBtn.hidden = !input.value;
+            onChange?.(input.value);
+        });
+        box.append(spec.icons?.search ? spec.icons.search() : el('span'), input);
+        if (clearBtn) box.append(clearBtn);
+        wrap.append(box);
+        return wrap;
+    };
 
     const renderTabBar = (tabs, totalUnread, barSpec = {}) => {
         const bar = el('nav', `yuzi-${p}-tabbar`, { 'aria-label': `${spec.platformLabel} 导航`, 'data-phone-bottom-bar': '' });
@@ -653,25 +928,33 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
     };
 
     const ctx = {
-        facade, shell, getSettings, prefix: p, platformId, platformLabel: spec.platformLabel,
+        facade, shell, getSettings, prefix: p, platformId, platformLabel: spec.platformLabel, icons: spec.icons || null,
         session, mediaCache, voiceController, imageGenController, composerAutoHeight, modalKit, overlays, sceneViewport,
+        drafts, quoteDrafts, expandedTranscripts,
+        getDrawer, setDrawer, toggleDrawer, consumeDrawerAnimate, bindDrawerSync,
+        requestInChatSearch, consumeInChatSearch,
+        getEffectiveUnread, toggleLocalUnread, markAllLocalRead, getOtherUnreadCount,
+        isTranscriptExpanded, toggleVoiceTranscript, playVoiceMessage,
         pageStack, topPage, currentSceneKey, isActive, getThemeMode, syncTheme,
         getRoot: () => root, getViewport: () => viewport, getScopeId: () => activeScopeId,
         getActiveTab: () => activeTab, setActiveTab: (t) => { activeTab = t; },
         isDisposed: () => disposed,
-        setForceScrollBottom: (cid) => { forceScrollBottomConvId = asText(cid); },
         consumeForceScrollBottom: (cid) => {
-            if (forceScrollBottomConvId && forceScrollBottomConvId === cid) { forceScrollBottomConvId = ''; return true; }
+            if (forceScrollBottomConvId && forceScrollBottomConvId === cid) {
+                forceScrollBottomConvId = '';
+                return true;
+            }
             return false;
         },
-        getPendingScrollRestore: () => pendingScrollRestore,
-        setPendingScrollRestore: (v) => { pendingScrollRestore = v; },
         showToast, reportError, mountTrackedOverlay, trackOverlay, closeOverlays, hasActiveOverlay,
-        renderAvatar, createScrollBody, renderTabBar,
+        renderAvatar, createScrollBody, renderTabBar, buildSearchBox, findConvOrPop,
+        openMessageMenu: (opts = {}) => openPlatformMessageMenu(ctx, opts),
         openChat, reloadChat, pushPage, popPage, switchTab, render: () => render(), scheduleRefresh,
         startCall, openCallChoiceSheet, openMediaViewer, openProfileMediaSheet,
-        openAddFriend, openCreateGroup, openTransfer, openStickerSheet,
-        toggleMutePref, togglePinPref, confirmDeleteConv, promptSendText,
+        pickProfileMedia, createBgThumb, openNewChatSheet,
+        openAddFriend, openCreateGroup, openTransfer, openStickerSheet, openStickerManager,
+        buildSocialFeed, saveCurrentSignature, openStatusDialog,
+        toggleMutePref, togglePinPref, confirmDeleteConv, promptSendMedia, pickAndSaveChatImage,
         openWorldbook: (conv, stateData) => openPlatformWorldbookSheet({
             facade, conversation: conv, globalWorldbookEnabled: stateData.globalSettings?.worldbook?.enabled === true,
             container: root, onUpdated: () => render(), onToast: showToast,
@@ -739,7 +1022,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
             let focusSnapshot = null;
             const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
             if (oldScene && activeEl && oldScene.contains(activeEl)) {
-                const sels = [inputSelector, spec.searchInputSelector, spec.inChatSearchInputSelector].filter(Boolean);
+                const sels = [inputSelector, spec.searchInputSelector].filter(Boolean);
                 const hit = sels.find((s) => activeEl.matches?.(s));
                 if (hit) focusSnapshot = { sel: hit, start: activeEl.selectionStart, end: activeEl.selectionEnd };
             }
@@ -776,18 +1059,23 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
                 activeChatView = nextChatView;
             }
 
+            const restoreFocus = (scene, snap, skipDisabled = false) => {
+                const tgt = snap ? scene.querySelector(snap.sel) : null;
+                if (!tgt || (skipDisabled && tgt.disabled)) return;
+                tgt.focus({ preventScroll: true });
+                if (typeof snap.start === 'number') {
+                    try { tgt.setSelectionRange(snap.start, snap.end ?? snap.start); } catch {}
+                }
+            };
+
             const topAfter = topPage();
             if (topAfter?.type === 'chat') {
                 const streamEl = nextScene.querySelector(streamSelector);
                 const cid = topAfter.conversationId;
-                const restore = pendingScrollRestore?.conversationId === cid ? pendingScrollRestore : null;
-                if (restore) pendingScrollRestore = null;
                 const forceBottom = ctx.consumeForceScrollBottom(cid);
                 const applyScroll = () => {
                     if (!streamEl?.isConnected) return;
-                    if (restore?.mode === 'anchor') {
-                        streamEl.scrollTop = Math.max(0, restore.prevScrollTop + Math.max(0, streamEl.scrollHeight - restore.prevScrollHeight));
-                    } else if (forceBottom || effMode !== 'none' || nextKey !== lastSceneKey || wasNearBottom) {
+                    if (forceBottom || effMode !== 'none' || nextKey !== lastSceneKey || wasNearBottom) {
                         streamEl.scrollTop = streamEl.scrollHeight;
                     } else {
                         streamEl.scrollTop = savedStreamTop;
@@ -800,15 +1088,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
                     requestAnimationFrame(() => {
                         if (disposed || !nextScene.isConnected) return;
                         applyScroll();
-                        if (effMode === 'none' && focusSnapshot && !hasActiveOverlay()) {
-                            const tgt = nextScene.querySelector(focusSnapshot.sel);
-                            if (tgt && !tgt.disabled) {
-                                tgt.focus({ preventScroll: true });
-                                if (typeof focusSnapshot.start === 'number') {
-                                    try { tgt.setSelectionRange(focusSnapshot.start, focusSnapshot.end ?? focusSnapshot.start); } catch {}
-                                }
-                            }
-                        }
+                        if (effMode === 'none' && focusSnapshot && !hasActiveOverlay()) restoreFocus(nextScene, focusSnapshot, true);
                     });
                 }
             } else {
@@ -820,13 +1100,7 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
                     }
                 }
                 if (focusSnapshot && !hasActiveOverlay() && spec.searchInputSelector && focusSnapshot.sel === spec.searchInputSelector) {
-                    const tgt = nextScene.querySelector(focusSnapshot.sel);
-                    if (tgt) {
-                        tgt.focus({ preventScroll: true });
-                        if (typeof focusSnapshot.start === 'number') {
-                            try { tgt.setSelectionRange(focusSnapshot.start, focusSnapshot.end ?? focusSnapshot.start); } catch {}
-                        }
-                    }
+                    restoreFocus(nextScene, focusSnapshot, false);
                 }
             }
 
@@ -884,18 +1158,21 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
             clearActiveChatView();
             voiceController.stop();
             composerAutoHeight.cancel();
-            spec.onSuspend?.(ctx);
         },
         ...(spec.hasReset ? {
             reset() {
                 syncRuntimeOpenedConversation(false);
                 clearActiveChatView();
-                activeCallHandle?.dispose?.(); activeCallHandle = null;
+                clearDrawerState();
+                pendingSearchConvId = '';
+                activeCallHandle?.dispose?.();
+                activeCallHandle = null;
                 session.resetMessages();
-                activeTab = spec.defaultTab || 'chats';
+                activeTab = 'chats';
                 pageStack.length = 0;
                 sceneViewport.reset();
-                lastNavDepth = 0; lastSceneKey = '';
+                lastNavDepth = 0;
+                lastSceneKey = '';
                 closeOverlays();
                 spec.onReset?.(ctx);
                 return render();
@@ -940,6 +1217,139 @@ export function createPlatformAppEngine(appOpts = {}, spec = {}) {
 // Shared Platform UI Builders (Bookmarks, Cover Profile, Anchored Menu, Chat Rows)
 // =========================================================================
 
+function buildSwipeActionGroup(groupClass, specs = [], clearSwipe = null) {
+    const group = el('div', groupClass);
+    asArray(specs).filter(Boolean).forEach((s) => {
+        const b = btn(s.icon ? '' : s.label, s.className || '', s.attrs || {});
+        if (s.icon) {
+            const ic = typeof s.icon === 'function' ? s.icon() : s.icon;
+            b.append(ic, document.createTextNode(s.label));
+        }
+        b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            clearSwipe?.();
+            s.onClick?.();
+        });
+        group.append(b);
+    });
+    return group;
+}
+
+export function buildFilterPillBar(barClass, pillClass, items = [], activeId = '', onSelect = null, { barAttrs = {}, attrName = '', countClass = '' } = {}) {
+    const bar = el('div', barClass, barAttrs);
+    const paint = (curId) => {
+        bar.replaceChildren(...asArray(items).map((raw) => {
+            const [id, label, count = 0] = Array.isArray(raw) ? raw : [raw.id, raw.label, raw.count || 0];
+            const pill = btn(countClass ? '' : label, `${pillClass}${curId === id ? ' is-active' : ''}`, attrName ? { [attrName]: id } : {});
+            if (countClass) {
+                pill.append(document.createTextNode(label));
+                if (Number(count) > 0) pill.append(textEl('span', countClass, String(count)));
+            }
+            pill.addEventListener('click', () => onSelect?.(id, paint));
+            return pill;
+        }));
+    };
+    paint(activeId);
+    return bar;
+}
+
+export function filterChatConversations(conversations, { scopeId = '', query = '', folder = 'all', getUnread = null, getPreview = null, include = null, matchFormalName = false } = {}) {
+    const q = asText(query).toLowerCase();
+    const unreadOf = getUnread || ((c) => Number(c?.unreadCount) || 0);
+    return asArray(conversations).filter((c) => {
+        if (include && !include(c)) return false;
+        if (folder === 'friends' && c.kind !== 'private') return false;
+        if ((folder === 'groups' || folder === 'group') && c.kind !== 'group') return false;
+        if (folder === 'unread' && unreadOf(c) <= 0) return false;
+        if (folder === 'favs' && !getConvPrefs(scopeId, c.conversationId).favorite) return false;
+        if (!q) return true;
+        return asText(c.title).toLowerCase().includes(q)
+            || (matchFormalName && asText(c.formalName).toLowerCase().includes(q))
+            || asText(getPreview?.(c)).toLowerCase().includes(q);
+    });
+}
+
+export function buildActionTiles(containerClass, itemClass, specs = [], {
+    tag = 'div', iconWrapClass = '', attrName = '', useSpanLabel = true, inertTabIndex = false, onClose = null, ctx = null,
+} = {}) {
+    const wrap = el(tag, containerClass);
+    asArray(specs).filter(Boolean).forEach((s) => {
+        const inert = !s.onClick;
+        const tile = btn('', `${itemClass}${inert ? ' is-inert-decor' : ''}`, {
+            ...(inert ? { 'aria-disabled': 'true', ...(inertTabIndex ? { tabindex: '-1' } : {}) } : {}),
+            ...(attrName ? { [attrName]: s.label } : {}),
+            ...(s.attrs || {}),
+        });
+        if (s.disabled) tile.disabled = true;
+        const icNode = typeof s.icon === 'function' ? s.icon() : s.icon;
+        if (iconWrapClass) {
+            const box = el('span', `${iconWrapClass}${s.iconClass ? ` ${s.iconClass}` : ''}`);
+            if (s.bg) box.style.background = s.bg;
+            if (s.ink) box.style.color = s.ink;
+            box.append(icNode);
+            tile.append(box);
+        } else if (icNode) {
+            tile.append(icNode);
+        }
+        tile.append(useSpanLabel ? textEl('span', '', s.label) : document.createTextNode(s.label));
+        if (s.onClick) {
+            tile.addEventListener('click', () => {
+                if (s.close) onClose?.();
+                if (s.closeDrawer) ctx?.setDrawer?.('');
+                s.onClick();
+            });
+        }
+        wrap.append(tile);
+    });
+    return wrap;
+}
+
+export function renderCommSettingsPage(ctx, { header, bodyExtraClass = '', groupClass, cell, commAttrs = {}, extraRows = [], footerClass, footerText, footerPadding = '' } = {}) {
+    const body = ctx.createScrollBody(bodyExtraClass);
+    const tip = textEl('div', footerClass, footerText);
+    if (footerPadding) tip.style.padding = footerPadding;
+    const commRow = cell({ label: '前往 QQ、微信设置', attrs: commAttrs, onClick: () => openSettingsEntry('comm') });
+    body.append(makeGroupSection(groupClass, commRow, ...extraRows), tip);
+    return frag(header, body);
+}
+
+export function createPlatformSettingsRows(ctx, { cell, switchBase = null } = {}) {
+    return Object.freeze({
+        worldbook: (conv, stateData, { attrs = {}, valueSuffix = '' } = {}) => cell({
+            label: '单会话世界书配置', value: `${formatWorldbookStatus(conv, stateData)}${valueSuffix}`,
+            attrs, onClick: () => ctx.openWorldbook(conv, stateData),
+        }),
+        migrate: (conv, { value = `${ctx.platformLabel}（可迁移）` } = {}) => cell({
+            label: '所属通讯软件', value, onClick: () => ctx.openMigrate(conv),
+        }),
+        contactVoice: (conv, { label = '联系人音色', configuredText = '已配置', attrs = {}, person = null } = {}) => {
+            if (!asText(conv?.personId)) return null;
+            const voiceId = asText(person?.voiceId || conv.voiceId);
+            const voice = person?.voice || conv.voice || null;
+            return cell({
+                label, value: formatVoiceLabel({ voiceId, voice }, configuredText),
+                attrs, onClick: () => void ctx.openContactVoice(conv.personId, voiceId, voice),
+            });
+        },
+        groupManage: (conv, stateData, { label = '群聊管理', valueSuffix = '', attrs = {} } = {}) => cell({
+            label, value: `${getGroupMemberCount(conv)} 人${valueSuffix}`,
+            attrs, onClick: () => ctx.openGroupManage(conv, stateData),
+        }),
+        pinMuteSwitches: (conv, { muteFirst = false, rerender = true, muteAttrs = {}, pinAttrs = {}, muteInputAttrs = {}, pinInputAttrs = {} } = {}) => {
+            const prefs = getConvPrefs(ctx.getScopeId(), conv.conversationId);
+            const pin = makeSwitchRow({
+                ...switchBase, label: '置顶聊天', checked: prefs.pinned, attrs: pinAttrs, inputAttrs: pinInputAttrs,
+                onChange: (v) => ctx.togglePinPref(conv.conversationId, v, rerender),
+            });
+            const mute = makeSwitchRow({
+                ...switchBase, label: '消息免打扰', checked: prefs.muted, attrs: muteAttrs, inputAttrs: muteInputAttrs,
+                onChange: (v) => ctx.toggleMutePref(conv.conversationId, v, rerender),
+            });
+            return muteFirst ? [mute, pin] : [pin, mute];
+        },
+    });
+}
+
 export function renderSwipeableChatList(container, {
     rows, emptyText, emptyClass, wrapClass, itemAttrs = () => ({}),
     maxLeft = 0, maxRight = 0, bindOnInner = false,
@@ -950,8 +1360,12 @@ export function renderSwipeableChatList(container, {
     let activeReset = null;
     rows.forEach((conv) => {
         const wrap = el('div', wrapClass, itemAttrs(conv));
-        const clearSwipe = () => { activeReset?.(); activeReset = null; };
-        const actionNodes = renderActions(conv, clearSwipe);
+        const clearSwipe = () => {
+            activeReset?.();
+            activeReset = null;
+        };
+        const addGroup = (cls, specs) => buildSwipeActionGroup(cls, specs, clearSwipe);
+        const actionNodes = renderActions(conv, addGroup, clearSwipe);
         const row = renderRow(conv);
         const swipeTarget = bindOnInner ? row : wrap;
         const swipe = bindPlatformRowSwipe(swipeTarget, {
@@ -982,8 +1396,6 @@ export function renderPlatformBookmarksPage(ctx, {
     itemAttr = '', cardClass = 'yuzi-ux-list-card', rowClass = 'yuzi-ux-bookmark-item',
     delClass = '', renderRow = null,
 } = {}) {
-    const frag = document.createDocumentFragment();
-    frag.append(header);
     const body = ctx.createScrollBody(bodyExtraClass, bodyPadding);
     const items = listBookmarks(ctx.getScopeId(), ctx.platformId);
     if (!items.length) {
@@ -991,7 +1403,10 @@ export function renderPlatformBookmarksPage(ctx, {
     } else {
         const list = el('div', cardClass);
         items.forEach((item) => {
-            if (typeof renderRow === 'function') { list.append(renderRow(item)); return; }
+            if (typeof renderRow === 'function') {
+                list.append(renderRow(item));
+                return;
+            }
             const card = el('div', rowClass, itemAttr ? { [itemAttr]: item.id } : {});
             const meta = el('div', 'yuzi-ux-bookmark-meta');
             const del = btn('移除', delClass);
@@ -1008,73 +1423,108 @@ export function renderPlatformBookmarksPage(ctx, {
         });
         body.append(list);
     }
-    frag.append(body);
-    return frag;
+    return frag(header, body);
 }
 
-export function openAnchoredMessageMenu(ctx, {
-    conversation, message, anchorEl = null, visibleMessages = [], selfName = '我',
-    resolvePersonName = null, onQuote = null, isTranscriptExpanded = false, onToggleTranscript = null,
-    isBookmarked = false, onBookmarkToggle = null, copyText = null, icons = {}, labels = {},
-    confirmDelete = true, reactions = null, activeReactions = [], onToggleReaction = null,
-    classes = {}, headerSelector = '', composerSelector = '', arrowVar = '',
+function openPlatformMessageMenu(ctx, {
+    conversation, message, anchorEl = null, visibleMessages = [], selfName = '我', resolvePersonName = null,
+    onQuote = null, withTranscript = false, bookmark = null, copyText = null, iconOverrides = {}, labels = {},
+    confirmDelete = true, reactions = [], classes = {}, overlay = null, headerSelector = '', composerSelector = '', arrowVar = '',
 } = {}) {
     if (!ctx.getRoot() || !conversation?.conversationId || !message?.messageId) return;
-    ctx.closeOverlays();
+    const p = ctx.prefix, ic = ctx.icons || {};
+    const icons = {
+        quote: ic.reply, copy: ic.copy, transcript: ic.quote, bookmark: ic.star ? () => ic.star(false) : null,
+        edit: ic.edit, recall: ic.undo, showStory: ic.spark, multiStory: ic.select, delete: ic.trash,
+        ...iconOverrides,
+        unbookmark: iconOverrides.unbookmark ?? iconOverrides.bookmark ?? (ic.star ? () => ic.star(true) : null),
+    };
+    const bmHandlers = bookmark ? {
+        isBookmarked: isMessageBookmarked(ctx.getScopeId(), message.messageId, ctx.platformId),
+        onBookmarkToggle: (m = message) => {
+            const isSelf = m.senderType === 'self' || m.senderId === '__self__';
+            const convTitle = bookmark.conversationTitle || conversation.remark || conversation.formalName || conversation.title;
+            const res = toggleMessageBookmark(ctx.getScopeId(), {
+                platform: ctx.platformId, conversationId: conversation.conversationId, conversationTitle: convTitle,
+                messageId: m.messageId, senderName: isSelf ? (bookmark.selfLabel || '我') : (m.senderName || convTitle),
+                content: bookmark.formatContent ? bookmark.formatContent(m) : asText(m.content), storyTime: m.storyTime,
+            });
+            ctx.showToast(res.saved ? (bookmark.savedToast || '已收藏') : (bookmark.removedToast || '已取消收藏'));
+            return bookmark.rerenderOnToggle ? ctx.render() : undefined;
+        },
+    } : {};
     const actions = buildPlatformMessageActions({
         facade: ctx.facade, session: ctx.session, platform: ctx.platformId, scopeId: ctx.getScopeId(),
         conversation, message, visibleMessages, selfName, resolvePersonName,
         getRoot: ctx.getRoot, showToast: ctx.showToast, reportError: ctx.reportError, modalKit: ctx.modalKit,
         onReload: () => ctx.reloadChat(conversation.conversationId, { retain: true }),
-        onQuote, isTranscriptExpanded, onToggleTranscript, isBookmarked, onBookmarkToggle,
-        copyText, icons, labels, confirmDelete,
+        onQuote: onQuote || ((m) => { ctx.quoteDrafts.set(conversation.conversationId, m); return ctx.render(); }),
+        ...(withTranscript ? { isTranscriptExpanded: ctx.isTranscriptExpanded(message.messageId), onToggleTranscript: (m) => ctx.toggleVoiceTranscript(m.messageId) } : {}),
+        ...bmHandlers, copyText, icons, labels, confirmDelete,
     });
-    if (!actions.length) return;
-
+    const toggleReact = (em) => {
+        toggleMessageReaction(ctx.getScopeId(), message.messageId, em);
+        void ctx.render();
+    };
+    const allowReacts = message.senderType !== 'system'
+        && message.type !== 'system'
+        && message.type !== 'recalled'
+        && asArray(reactions).length > 0;
+    if (overlay) {
+        if (!actions.length && !allowReacts) return;
+        openPlatformReactionContextOverlay({
+            overlayClass: `yuzi-${p}-overlay`, overlayAttr: `data-${p}-msg-overlay`, layerClass: `yuzi-${p}-layer`,
+            reactBarClass: `yuzi-${p}-react-bar`, reactAttr: `data-${p}-react`, ...overlay,
+            getRoot: ctx.getRoot, reactions: allowReacts ? reactions : [],
+            activeReactions: allowReacts ? getMessageReactions(ctx.getScopeId(), message.messageId) : [],
+            actions, onToggleReaction: toggleReact, closeOverlays: ctx.closeOverlays,
+            mountOverlay: ctx.mountTrackedOverlay, reportError: ctx.reportError,
+        });
+        return;
+    }
+    if (!actions.length && !(classes.overlay && allowReacts)) return;
+    ctx.closeOverlays();
     anchorEl?.classList?.add('is-menu-target');
-    const layer = el('div', classes.layer);
+    const layer = el('div', classes.layer || `yuzi-${p}-layer`);
     layer.style.cssText = 'position:absolute;inset:0;z-index:30;';
     const backdrop = el('div', classes.backdrop);
     let dispose = () => {};
-
-    const menu = el('div', classes.menu, { role: 'menu', ...(classes.menuAttr ? { [classes.menuAttr]: '1' } : {}) });
-    actions.forEach((act) => {
-        const item = btn('', `${classes.item}${act.danger ? ' is-danger' : ''}`, { role: 'menuitem' });
-        if (act.icon) item.append(act.icon);
-        item.append(textEl('span', '', act.label));
-        item.addEventListener('click', () => { dispose(); void Promise.resolve(act.onSelect?.()).catch(ctx.reportError); });
-        menu.append(item);
-    });
-    if (classes.autoGridCols && menu.childElementCount < 4) {
+    const menu = actions.length ? buildActionMenuList({
+        menuClass: classes.menu || `yuzi-${p}-msg-menu`, menuAttr: classes.menuAttr,
+        itemClass: classes.item || `yuzi-${p}-msg-menu-btn`, actions, itemIconFirst: true,
+        getDispose: () => dispose, reportError: ctx.reportError,
+    }) : null;
+    if (menu && classes.autoGridCols && menu.childElementCount < 4) {
         menu.style.gridTemplateColumns = `repeat(${menu.childElementCount}, minmax(60px, 1fr))`;
     }
 
     let positionedEl = menu;
     if (classes.overlay) {
-        const overlay = el('div', classes.overlay, classes.overlayAttr ? { [classes.overlayAttr]: '1' } : {});
-        if (asArray(reactions).length > 0 && typeof onToggleReaction === 'function') {
-            const rBar = el('div', classes.reactionBar);
-            const activeSet = new Set(activeReactions || []);
-            reactions.forEach((emoji) => {
-                const active = activeSet.has(emoji);
-                const rb = btn(emoji, `${classes.reactionBtn}${active ? ' is-active' : ''}`, classes.reactionAttr ? { [classes.reactionAttr]: emoji } : {});
-                if (active && classes.activeReactionBg) rb.style.background = classes.activeReactionBg;
-                rb.addEventListener('click', () => { onToggleReaction(emoji); dispose(); });
-                rBar.append(rb);
-            });
-            overlay.append(rBar);
-        }
-        overlay.append(menu);
-        positionedEl = overlay;
+        const wrap = el('div', classes.overlay, classes.overlayAttr ? { [classes.overlayAttr]: '1' } : {});
+        const rBar = buildReactionBar({
+            reactions: allowReacts ? reactions : [],
+            activeReactions: allowReacts ? getMessageReactions(ctx.getScopeId(), message.messageId) : [],
+            barClass: classes.reactionBar, btnClass: classes.reactionBtn,
+            attrName: classes.reactionAttr || `data-${p}-react`, activeBg: classes.activeReactionBg,
+            onSelect: (em) => {
+                toggleReact(em);
+                dispose();
+            },
+        });
+        if (rBar) wrap.append(rBar);
+        if (menu) wrap.append(menu);
+        positionedEl = wrap;
     }
-
     backdrop.addEventListener('click', () => dispose());
     layer.append(backdrop, positionedEl);
     dispose = ctx.mountTrackedOverlay(layer, {
         fallbackHost: ctx.getRoot(), closeOnEscape: true,
         onClose: () => { anchorEl?.classList?.remove('is-menu-target'); },
     });
-    positionAnchoredMessageMenu({ layer, root: ctx.getRoot(), menu: positionedEl, anchorEl, headerSelector, composerSelector, arrowVar });
+    positionAnchoredMessageMenu({
+        layer, root: ctx.getRoot(), menu: positionedEl, anchorEl, arrowVar,
+        headerSelector: headerSelector || `.yuzi-${p}-header`, composerSelector: composerSelector || `.yuzi-${p}-composer-wrap`,
+    });
 }
 
 export function openPlatformCoverProfileSheet(ctx, {
@@ -1088,11 +1538,8 @@ export function openPlatformCoverProfileSheet(ctx, {
     const { selfName, entity: selfEntity } = buildSelfEntity(stateData);
     const displayName = isSelf ? selfName : (conv.remark || conv.formalName || conv.title);
     const targetProfile = isSelf ? stateData?.selfProfile : conv;
-    const owner = isSelf ? 'current' : 'private';
-    const cid = isSelf ? '' : conv.conversationId;
+    const owner = isSelf ? 'current' : 'private', cid = isSelf ? '' : conv.conversationId;
     const coverAssetId = resolvePlatformCoverAssetId(targetProfile, ctx.platformId);
-    const avatarAssetId = resolvePlatformAvatarAssetId(targetProfile, ctx.platformId);
-    const avatarUrl = asText(isSelf ? stateData?.context?.user?.avatar : conv?.avatarUrl);
     const fallbackGrad = gradients[hashSeed(displayName, ctx.prefix.toUpperCase()) % Math.max(1, gradients.length)] || '';
 
     const sheet = el('div', sheetClass, sheetAttr);
@@ -1106,19 +1553,12 @@ export function openPlatformCoverProfileSheet(ctx, {
     if (coverAssetId) paintCover(coverAssetId);
 
     let closeSheet = () => {};
-    const openCoverPicker = () => ctx.openProfileMediaSheet({
-        title: isSelf ? '更换我的封面背景' : `更换「${displayName}」的封面背景`,
-        owner, conversationId: cid, fieldName: 'profileBackgroundAssetId',
-        mediaKind: 'profile-background', library: 'profile-background',
-        currentAssetId: coverAssetId, hasOverride: hasPlatformCoverOverride(targetProfile, ctx.platformId),
+    const openCoverPicker = () => ctx.pickProfileMedia('cover', {
+        conv, stateData, isSelf, title: isSelf ? '更换我的封面背景' : '',
         onAfterApply: ({ assetId }) => paintCover(assetId),
     });
-    const openAvatarPicker = (onUpdated = null) => ctx.openProfileMediaSheet({
-        title: isSelf ? `更换我的 ${ctx.platformLabel} 头像` : `更换「${displayName}」的头像`,
-        owner, conversationId: cid, fieldName: 'avatarAssetId', mediaKind: 'avatar', library: 'avatar',
-        currentAssetId: avatarAssetId, currentUrl: avatarUrl,
-        hasOverride: hasPlatformAvatarOverride(targetProfile, ctx.platformId),
-        onAfterApply: onUpdated ? ({ assetId }) => onUpdated(assetId) : null,
+    const openAvatarPicker = (onUpdated = null) => ctx.pickProfileMedia('avatar', {
+        conv, stateData, isSelf, onAfterApply: onUpdated ? ({ assetId }) => onUpdated(assetId) : null,
     });
 
     const api = {
@@ -1126,15 +1566,17 @@ export function openPlatformCoverProfileSheet(ctx, {
         avatarSeed: isSelf ? selfEntity : conv, avatarSize,
         close: () => closeSheet(), openCoverPicker, openAvatarPicker,
     };
-    const topNodes = buildTopBar(api);
-    const bodyNodes = buildBody(api);
+    const topNodes = buildTopBar(api), bodyNodes = buildBody(api);
     if (coverElOnSheet) sheet.append(...asArray(topNodes), ...asArray(bodyNodes));
     else { coverHost.append(...asArray(topNodes)); sheet.append(coverHost, ...asArray(bodyNodes)); }
 
     if (coverAttr) root.setAttribute(coverAttr, '1');
     closeSheet = ctx.mountTrackedOverlay(sheet, {
-        statusBarTone: 'light', closeOnEscape: true,
-        onClose: () => { if (coverAttr) root?.removeAttribute(coverAttr); },
+        statusBarTone: 'light',
+        closeOnEscape: true,
+        onClose: () => {
+            if (coverAttr) root?.removeAttribute(coverAttr);
+        },
     });
     return closeSheet;
 }

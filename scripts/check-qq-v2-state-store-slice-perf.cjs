@@ -1085,7 +1085,38 @@ async function testDialogueImageLibrary() {
     }
 }
 
+async function testSharedResourcesPersistOutsideChatScopes() {
+    const {
+        createMemoryQQV2StateStore,
+        createQQV2SharedResourceStorage,
+    } = await importModule('modules/qq-v2/storage/state-store.js');
+    const stateStore = createMemoryQQV2StateStore();
+    const writer = createQQV2SharedResourceStorage({ stateStore });
+    const reader = createQQV2SharedResourceStorage({ stateStore });
+    const key = 'qq-v2.resources.api-presets';
+    const record = {
+        presets: [{ id: 'api-1', endpoint: 'https://example.test/v1' }],
+    };
+
+    await writer.set(key, record);
+    record.presets[0].endpoint = 'changed-after-save';
+
+    assert.deepEqual(await reader.get(key), {
+        presets: [{ id: 'api-1', endpoint: 'https://example.test/v1' }],
+    });
+    await stateStore.transact((state) => {
+        state.scopes['st:character:a:chat'] = { value: 'scope only' };
+    });
+    assert.deepEqual(await reader.get(key), {
+        presets: [{ id: 'api-1', endpoint: 'https://example.test/v1' }],
+    });
+    assert.equal(await reader.delete(key), true);
+    assert.equal(await writer.get(key), undefined);
+    assert.equal(await writer.delete(key), false);
+}
+
 async function main() {
+    await testSharedResourcesPersistOutsideChatScopes();
     await testDialogueImageLibrary();
     await testInterruptedV2UpgradeCanRetry();
     await testRepeatedScopeSetupSkipsWrites();

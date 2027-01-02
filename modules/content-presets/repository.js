@@ -2,15 +2,99 @@ import { t } from '../i18n/index.js';
 import {
     CONTENT_PRESET_BINDING_INDEX, CONTENT_PRESET_DB_NAME, CONTENT_PRESET_DB_VERSION, CONTENT_PRESET_STORES,
 } from './constants.js';
-import { isTrustedContentPresetRecord } from './format.js';
+import { isTrustedContentPresetMetadataRecord, isTrustedContentPresetRecord } from './format.js';
 import { hasPageCapability, hasPopupCapability } from './matcher.js';
 import { normalizePackagePath } from './paths.js';
+import { clearContentPresetModuleCache, invalidateContentPresetModuleCache } from './script-runtime.js';
 import { getTheaterSceneDefinition } from '../phone-theater/config.js';
 
 let dbPromise = null;
+let dbFactory = null;
 const S = CONTENT_PRESET_STORES;
 const BINDING_STORES = [S.activeByTable, S.popupByTable, S.appBindings, S.bottomByTable];
+const MAX_CACHED_RECORDS = 4;
+const recordCache = new Map();
+let catalogCache = null;
+let cacheEpoch = 0;
 const text = value => String(value ?? '').trim();
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
+const hasStore = (db, name) => !db?.objectStoreNames || db.objectStoreNames.contains(name);
+
+function stripFiles(record) {
+    const next = { ...record };
+    delete next.files;
+    return next;
+}
+
+function assembleRecord(meta, fileRow) {
+    if (!meta || typeof meta !== 'object') return null;
+    if (hasOwn(meta, 'files')) return meta;
+    if (!fileRow || !fileRow.files || typeof fileRow.files !== 'object') return null;
+    return { ...meta, files: fileRow.files };
+}
+
+const isTrustedStoredMetadata = record => isTrustedContentPresetMetadataRecord(record);
+
+export function clearContentPresetRepositoryCache() {
+    recordCache.clear();
+    catalogCache = null;
+    cacheEpoch += 1;
+}
+
+function syncDefaultDbFactory(factory = globalThis.indexedDB) {
+    if (factory === globalThis.indexedDB && factory !== dbFactory) {
+        dbPromise = null;
+        dbFactory = factory;
+        clearContentPresetRepositoryCache();
+    }
+}
+
+function cacheTrustedRecord(record) {
+    const id = text(record?.id);
+    if (!id) return;
+    recordCache.delete(id);
+    recordCache.set(id, record);
+    while (recordCache.size > MAX_CACHED_RECORDS) {
+        const oldestKey = recordCache.keys().next().value;
+        recordCache.delete(oldestKey);
+    }
+}
+
+function getCachedRecord(id) {
+    const key = text(id);
+    if (!key || !recordCache.has(key)) return null;
+    const record = recordCache.get(key);
+    recordCache.delete(key);
+    recordCache.set(key, record);
+    return record;
+}
+
+function toCatalogSummary(r) {
+    return Object.freeze({
+        id: r.id,
+        name: r.name,
+        version: r.version,
+        author: r.author,
+        format: r.format,
+        formatVersion: r.formatVersion,
+        apiVersion: r.apiVersion,
+        items: r.items,
+        ...(Array.isArray(r.displays) ? { displays: r.displays } : {}),
+        ...(r.qq !== undefined ? { qq: r.qq } : {}),
+        issues: r.issues || [],
+        importedAt: r.importedAt,
+    });
+}
+
+function populateCatalogCache(records) {
+    const next = new Map();
+    for (const record of records) {
+        const id = text(record?.id);
+        if (id) next.set(id, toCatalogSummary(record));
+    }
+    catalogCache = next;
+    return [...next.values()];
+}
 
 function ensureBindingStore(db, tx, name) {
     const store = db.objectStoreNames.contains(name) ? tx.objectStore(name) : db.createObjectStore(name, { keyPath: 'sheetKey' });
@@ -19,6 +103,7 @@ function ensureBindingStore(db, tx, name) {
 }
 
 export function openContentPresetRepository(factory = globalThis.indexedDB) {
+    syncDefaultDbFactory(factory);
     if (factory === globalThis.indexedDB && dbPromise) return dbPromise;
     const promise = new Promise((resolve, reject) => {
         let settled = false;
@@ -32,14 +117,37 @@ export function openContentPresetRepository(factory = globalThis.indexedDB) {
         request.onblocked = () => fail(new DOMException(t("玉子美化数据库升级被阻塞"), 'BlockedError'));
         request.onupgradeneeded = () => {
             const db = request.result;
-            if (!db.objectStoreNames.contains(S.presets)) db.createObjectStore(S.presets, { keyPath: 'id' });
-            BINDING_STORES.forEach(name => ensureBindingStore(db, request.transaction, name));
+            const tx = request.transaction;
+            const hadPresets = db.objectStoreNames.contains(S.presets);
+            if (!hadPresets) db.createObjectStore(S.presets, { keyPath: 'id' });
+            if (!db.objectStoreNames.contains(S.presetFiles)) db.createObjectStore(S.presetFiles, { keyPath: 'id' });
+            BINDING_STORES.forEach(name => ensureBindingStore(db, tx, name));
+            if (hadPresets) {
+                const presetsStore = tx.objectStore(S.presets);
+                const filesStore = tx.objectStore(S.presetFiles);
+                const migrateReq = presetsStore.getAll();
+                migrateReq.onsuccess = () => {
+                    const rows = Array.isArray(migrateReq.result) ? migrateReq.result : [];
+                    for (const record of rows) {
+                        if (record && typeof record === 'object' && record.id
+                            && hasOwn(record, 'files') && record.files && typeof record.files === 'object' && !Array.isArray(record.files)) {
+                            filesStore.put({ id: record.id, files: record.files });
+                            presetsStore.put(stripFiles(record));
+                        }
+                    }
+                };
+            }
         };
         request.onsuccess = () => {
             const db = request.result;
             if (settled) { db.close(); return; }
             settled = true;
-            db.onversionchange = () => { db.close(); if (dbPromise === promise) dbPromise = null; };
+            db.onversionchange = () => {
+                db.close();
+                if (dbPromise === promise) dbPromise = null;
+                clearContentPresetRepositoryCache();
+                clearContentPresetModuleCache();
+            };
             resolve(db);
         };
     });
@@ -94,13 +202,71 @@ function toPopupSourceBinding(sheetKey, presetId) {
 }
 
 const presetMetadata = r => ({ id: r.id, name: r.name, version: r.version, author: r.author, itemCount: r.items.length, issues: r.issues || [], importedAt: r.importedAt });
-const readTrustedPresetRecords = tx => requestResult(tx.objectStore(S.presets).getAll()).then(r => r.filter(isTrustedContentPresetRecord));
+const readTrustedPresetMetadata = tx => requestResult(tx.objectStore(S.presets).getAll()).then(r => r.filter(isTrustedStoredMetadata));
 
-export const listPresetMetadata = () => withTx([S.presets], 'readonly', tx => readTrustedPresetRecords(tx).then(r => r.map(presetMetadata)));
-export const listPresetRecords = () => withTx([S.presets], 'readonly', readTrustedPresetRecords);
-export const getPresetRecord = id => withTx([S.presets], 'readonly', tx => requestResult(tx.objectStore(S.presets).get(text(id)))
-    .then(r => (isTrustedContentPresetRecord(r) ? r : null)));
-export const getPresetExportRecord = getPresetRecord;
+async function readAssembledPresetRecord(tx, id, includeFilesStore) {
+    const [meta, fileRow] = await Promise.all([
+        requestResult(tx.objectStore(S.presets).get(id)),
+        includeFilesStore ? requestResult(tx.objectStore(S.presetFiles).get(id)) : Promise.resolve(null),
+    ]);
+    const record = assembleRecord(meta, fileRow);
+    return isTrustedContentPresetRecord(record) ? record : null;
+}
+
+export const listPresetMetadata = () => withTx([S.presets], 'readonly', tx => readTrustedPresetMetadata(tx).then(r => r.map(presetMetadata)));
+
+export function listPresetRecords() {
+    return openContentPresetRepository().then((db) => {
+        const includeFilesStore = hasStore(db, S.presetFiles);
+        const stores = includeFilesStore ? [S.presets, S.presetFiles] : [S.presets];
+        return runTransaction(db, stores, 'readonly', async (tx) => {
+            const [metas, fileRows] = await Promise.all([
+                requestResult(tx.objectStore(S.presets).getAll()),
+                includeFilesStore ? requestResult(tx.objectStore(S.presetFiles).getAll()) : Promise.resolve([]),
+            ]);
+            const filesById = new Map(fileRows.filter(row => row && typeof row === 'object' && row.id).map(row => [row.id, row]));
+            return metas
+                .map(meta => assembleRecord(meta, filesById.get(meta?.id)))
+                .filter(isTrustedContentPresetRecord);
+        });
+    });
+}
+
+export function listPresetCatalogRecords() {
+    syncDefaultDbFactory();
+    if (catalogCache !== null) return Promise.resolve([...catalogCache.values()]);
+    const epoch = cacheEpoch;
+    return withTx([S.presets], 'readonly', readTrustedPresetMetadata).then((records) => {
+        if (epoch !== cacheEpoch) return records.map(toCatalogSummary);
+        return populateCatalogCache(records);
+    });
+}
+
+export function getPresetRecord(id) {
+    syncDefaultDbFactory();
+    const key = text(id);
+    const cached = getCachedRecord(key);
+    if (cached) return Promise.resolve(cached);
+    const epoch = cacheEpoch;
+    return openContentPresetRepository().then((db) => {
+        const includeFilesStore = hasStore(db, S.presetFiles);
+        const stores = includeFilesStore ? [S.presets, S.presetFiles] : [S.presets];
+        return runTransaction(db, stores, 'readonly', tx => readAssembledPresetRecord(tx, key, includeFilesStore));
+    }).then((record) => {
+        if (!record) return null;
+        if (epoch === cacheEpoch) cacheTrustedRecord(record);
+        return record;
+    });
+}
+
+export function getPresetExportRecord(id) {
+    const key = text(id);
+    return openContentPresetRepository().then((db) => {
+        const includeFilesStore = hasStore(db, S.presetFiles);
+        const stores = includeFilesStore ? [S.presets, S.presetFiles] : [S.presets];
+        return runTransaction(db, stores, 'readonly', tx => readAssembledPresetRecord(tx, key, includeFilesStore));
+    });
+}
 
 function projectBindings(presets, bindings, valuesOf, capability, targetKey, allowBuiltin = false) {
     const validTargets = new Map(presets.map(p => [
@@ -127,7 +293,7 @@ function projectPopupBindings(presets, bindings) {
 }
 
 const loadBindings = (storeName, valuesOf, capability, targetKey, allowBuiltin = false) => withTx([S.presets, storeName], 'readonly', tx => (
-    Promise.all([readTrustedPresetRecords(tx), requestResult(tx.objectStore(storeName).getAll())])
+    Promise.all([readTrustedPresetMetadata(tx), requestResult(tx.objectStore(storeName).getAll())])
         .then(([presets, bindings]) => projectBindings(presets, bindings, valuesOf, capability, targetKey, allowBuiltin))
 ));
 
@@ -135,23 +301,30 @@ export const loadActiveBindings = () => loadBindings(S.activeByTable, p => p.ite
 export const loadPageBindings = loadActiveBindings;
 export const loadBottomBindings = () => loadBindings(S.bottomByTable, p => p.items, hasPageCapability, 'itemId', true);
 export const loadPopupBindings = () => withTx([S.presets, S.popupByTable], 'readonly', tx => (
-    Promise.all([readTrustedPresetRecords(tx), requestResult(tx.objectStore(S.popupByTable).getAll())])
+    Promise.all([readTrustedPresetMetadata(tx), requestResult(tx.objectStore(S.popupByTable).getAll())])
         .then(([presets, bindings]) => projectPopupBindings(presets, bindings))
 ));
 
-export const loadContentPresetIndex = () => withTx([S.presets, S.activeByTable, S.popupByTable, S.bottomByTable], 'readonly', tx => (
-    Promise.all([
-        readTrustedPresetRecords(tx),
-        requestResult(tx.objectStore(S.activeByTable).getAll()),
-        requestResult(tx.objectStore(S.popupByTable).getAll()),
-        requestResult(tx.objectStore(S.bottomByTable).getAll()),
-    ]).then(([presets, pages, popups, bottoms]) => ({
-        metadata: presets.map(presetMetadata),
-        pageByTable: projectBindings(presets, pages, p => p.items, hasPageCapability, 'itemId'),
-        popupByTable: projectPopupBindings(presets, popups),
-        bottomByTable: projectBindings(presets, bottoms, p => p.items, hasPageCapability, 'itemId', true),
-    }))
-));
+export function loadContentPresetIndex() {
+    syncDefaultDbFactory();
+    const epoch = cacheEpoch;
+    return withTx([S.presets, S.activeByTable, S.popupByTable, S.bottomByTable], 'readonly', tx => (
+        Promise.all([
+            readTrustedPresetMetadata(tx),
+            requestResult(tx.objectStore(S.activeByTable).getAll()),
+            requestResult(tx.objectStore(S.popupByTable).getAll()),
+            requestResult(tx.objectStore(S.bottomByTable).getAll()),
+        ])
+    )).then(([presets, pages, popups, bottoms]) => {
+        if (epoch === cacheEpoch) populateCatalogCache(presets);
+        return {
+            metadata: presets.map(presetMetadata),
+            pageByTable: projectBindings(presets, pages, p => p.items, hasPageCapability, 'itemId'),
+            popupByTable: projectPopupBindings(presets, popups),
+            bottomByTable: projectBindings(presets, bottoms, p => p.items, hasPageCapability, 'itemId', true),
+        };
+    });
+}
 
 function putTargetBinding(store, preset, record, valuesOf, capability, targetKey, label) {
     const target = (Array.isArray(valuesOf(preset)) ? valuesOf(preset) : []).find(v => v.id === record[targetKey]);
@@ -164,7 +337,7 @@ function setBinding(sheetKey, presetId, targetId, storeName, valuesOf, capabilit
     const record = toBinding(sheetKey, presetId, targetId, targetKey);
     return withTx([S.presets, storeName], 'readwrite', async (tx) => {
         const preset = await requestResult(tx.objectStore(S.presets).get(record.presetId));
-        if (!isTrustedContentPresetRecord(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
+        if (!isTrustedStoredMetadata(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
         return putTargetBinding(tx.objectStore(storeName), preset, record, valuesOf, capability, targetKey, label);
     });
 }
@@ -208,7 +381,7 @@ export function setPopupActiveBindings(bindings) {
         const presetStore = tx.objectStore(S.presets);
         for (const presetId of new Set(records.map(r => r.presetId))) {
             const preset = await requestResult(presetStore.get(presetId));
-            if (!isTrustedContentPresetRecord(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
+            if (!isTrustedStoredMetadata(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
             if (!(preset.displays || []).some(hasPopupCapability)) throw new Error(t("绑定引用的预设不提供弹窗美化能力"));
         }
         const bindingStore = tx.objectStore(S.popupByTable);
@@ -233,7 +406,7 @@ export async function setPresetActiveBindings(presetId, plan) {
     if (!Object.values(records).some(list => list.length)) throw new Error(t("该预设当前没有可应用的美化"));
     return withTx([S.presets, S.activeByTable, S.popupByTable, S.bottomByTable, S.appBindings], 'readwrite', async (tx) => {
         const preset = await requestResult(tx.objectStore(S.presets).get(id));
-        if (!isTrustedContentPresetRecord(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
+        if (!isTrustedStoredMetadata(preset)) throw new Error(t("绑定引用的预设不符合玉子美化 Runtime API 合同"));
         if (records.popups.length && !(preset.displays || []).some(hasPopupCapability)) throw new Error(t("绑定引用的预设不提供弹窗美化能力"));
         if (plan.qqKinds.some(kind => !preset.qq?.[kind])) throw new Error(t("预设不提供对应 QQ 美化能力"));
         records.pages.forEach(r => putTargetBinding(tx.objectStore(S.activeByTable), preset, r, v => v.items, hasPageCapability, 'itemId', '表格美化页面'));
@@ -264,10 +437,28 @@ function removeAllPresetBindings(tx, presetId) {
 export async function replacePresetRecord(record) {
     if (!isTrustedContentPresetRecord(record)) throw new Error(t("预设记录不符合玉子美化 Runtime API 合同"));
     const db = await openContentPresetRepository();
-    return runTransaction(db, [CONTENT_PRESET_STORES.presets, CONTENT_PRESET_STORES.activeByTable, CONTENT_PRESET_STORES.popupByTable, CONTENT_PRESET_STORES.appBindings, CONTENT_PRESET_STORES.bottomByTable], 'readwrite', async (tx) => {
-        tx.objectStore(CONTENT_PRESET_STORES.presets).put(record);
-        return { record, affectedSheetKeys: await removeAllPresetBindings(tx, record.id) };
-    });
+    const result = await runTransaction(
+        db,
+        [
+            CONTENT_PRESET_STORES.presets,
+            CONTENT_PRESET_STORES.presetFiles,
+            CONTENT_PRESET_STORES.activeByTable,
+            CONTENT_PRESET_STORES.popupByTable,
+            CONTENT_PRESET_STORES.appBindings,
+            CONTENT_PRESET_STORES.bottomByTable,
+        ],
+        'readwrite',
+        async (tx) => {
+            tx.objectStore(CONTENT_PRESET_STORES.presets).put(stripFiles(record));
+            tx.objectStore(CONTENT_PRESET_STORES.presetFiles).put({ id: record.id, files: record.files });
+            return { record, affectedSheetKeys: await removeAllPresetBindings(tx, record.id) };
+        },
+    );
+    cacheEpoch += 1;
+    cacheTrustedRecord(record);
+    if (catalogCache !== null) catalogCache.set(text(record.id), toCatalogSummary(record));
+    invalidateContentPresetModuleCache(text(record.id));
+    return result;
 }
 
 export async function updatePresetFiles(presetId, patch = {}) {
@@ -275,28 +466,58 @@ export async function updatePresetFiles(presetId, patch = {}) {
     if (!id) throw new Error(t("预设 ID 不能为空"));
     const removePaths = [...new Set((Array.isArray(patch.removePaths) ? patch.removePaths : []).map(normalizePackagePath))];
     const file = patch.file == null ? null : { ...patch.file, path: normalizePackagePath(patch.file.path) };
-    return withTx([S.presets], 'readwrite', async (tx) => {
-        const store = tx.objectStore(S.presets);
-        const current = await requestResult(store.get(id));
+    const record = await withTx([S.presets, S.presetFiles], 'readwrite', async (tx) => {
+        const presetsStore = tx.objectStore(S.presets);
+        const filesStore = tx.objectStore(S.presetFiles);
+        const [meta, fileRow] = await Promise.all([
+            requestResult(presetsStore.get(id)),
+            requestResult(filesStore.get(id)),
+        ]);
+        const current = assembleRecord(meta, fileRow);
         if (!isTrustedContentPresetRecord(current)) throw new Error(t`预设不存在或记录无效：${id}`);
         const files = { ...current.files };
         removePaths.forEach(p => delete files[p]);
         if (file) files[file.path] = file;
-        const record = { ...current, files };
-        if (!isTrustedContentPresetRecord(record)) throw new Error(t("更新后的预设记录不符合玉子美化 Runtime API 合同"));
-        store.put(record);
-        return record;
+        const nextRecord = { ...current, files };
+        if (!isTrustedContentPresetRecord(nextRecord)) throw new Error(t("更新后的预设记录不符合玉子美化 Runtime API 合同"));
+        filesStore.put({ id: nextRecord.id, files: nextRecord.files });
+        if (hasOwn(meta, 'files')) presetsStore.put(stripFiles(nextRecord));
+        return nextRecord;
     });
+    cacheEpoch += 1;
+    cacheTrustedRecord(record);
+    const touchedPaths = new Set([...removePaths, ...(file ? [file.path] : [])]);
+    const entryMounts = [...(record.items || []), ...(record.displays || [])].map(e => e?.entry?.mount);
+    if (entryMounts.some(mountPath => touchedPaths.has(mountPath))) invalidateContentPresetModuleCache(id);
+    return record;
 }
 
 export async function deletePresetRecord(presetId) {
     const id = text(presetId);
     if (!id) throw new Error(t("预设 ID 不能为空"));
     const db = await openContentPresetRepository();
-    return runTransaction(db, [CONTENT_PRESET_STORES.presets, CONTENT_PRESET_STORES.activeByTable, CONTENT_PRESET_STORES.popupByTable, CONTENT_PRESET_STORES.appBindings, CONTENT_PRESET_STORES.bottomByTable], 'readwrite', async (tx) => {
-        tx.objectStore(CONTENT_PRESET_STORES.presets).delete(id);
-        return { presetId: id, affectedSheetKeys: await removeAllPresetBindings(tx, id) };
-    });
+    const result = await runTransaction(
+        db,
+        [
+            CONTENT_PRESET_STORES.presets,
+            CONTENT_PRESET_STORES.presetFiles,
+            CONTENT_PRESET_STORES.activeByTable,
+            CONTENT_PRESET_STORES.popupByTable,
+            CONTENT_PRESET_STORES.appBindings,
+            CONTENT_PRESET_STORES.bottomByTable,
+        ],
+        'readwrite',
+        async (tx) => {
+            tx.objectStore(CONTENT_PRESET_STORES.presets).delete(id);
+            tx.objectStore(CONTENT_PRESET_STORES.presetFiles).delete(id);
+            return { presetId: id, affectedSheetKeys: await removeAllPresetBindings(tx, id) };
+        },
+    );
+    cacheEpoch += 1;
+    recordCache.delete(id);
+    catalogCache?.delete(id);
+    invalidateContentPresetModuleCache(id);
+    return result;
 }
 
 export async function loadQQBindings() {
@@ -312,7 +533,7 @@ export async function setQQBinding(kind, presetId = '') {
         const store = tx.objectStore(S.appBindings);
         if (!id) { store.delete(sheetKey); return; }
         const preset = await requestResult(tx.objectStore(S.presets).get(id));
-        if (!isTrustedContentPresetRecord(preset) || !preset.qq?.[kind]) throw new Error('预设不提供对应 QQ 美化能力');
+        if (!isTrustedStoredMetadata(preset) || !preset.qq?.[kind]) throw new Error('预设不提供对应 QQ 美化能力');
         store.put({ sheetKey, presetId: id });
     });
 }

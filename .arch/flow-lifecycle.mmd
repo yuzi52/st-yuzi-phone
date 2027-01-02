@@ -5,10 +5,10 @@ flowchart TD
         AbortDuplicate["提示重复加载并中止"]
         ClaimToken["登记实例归属令牌"]
         InitSettings["初始化配置库"]
-        ParallelBoot["并行装配外壳 UI、QQ 运行时与正文气泡"]
+        ParallelBoot["并行装配外壳 UI 与正文气泡（启用态同时拉起 QQ 与预设索引）"]
         CheckEnabled{"扩展处于启用态？"}
-        StartBg["启动后台服务与未读角标"]
-        KeepBgStopped["保持后台服务停机"]
+        StartBg["启动后台服务、快捷键与未读角标"]
+        KeepBgStopped["暂缓 QQ 运行时与预设索引，保持后台停机（热启用时再初始化）"]
         RollbackInit["回滚子域与外壳并释放本实例令牌"]
 
         Boot --> SingletonGuard

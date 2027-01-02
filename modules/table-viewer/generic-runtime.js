@@ -8,7 +8,7 @@ import { navigateBack } from '../phone-core/routing.js';
 import { getSheetDataByKey, deleteSheetRows } from '../phone-core/table-support.js';
 import { createTableViewerState } from './state.js';
 import { subscribeTableSort } from '../settings/table-sort.js';
-import { createTableViewerScrollPreserver } from './list-scroll-binding.js';
+import { createRuntimeScrollPreserver } from '../ui-runtime/scroll-preserver-core.js';
 import { createRowDeleteController } from './row-delete-controller.js';
 import { createGenericListProjection, renderGenericListPage } from './list-page-renderer.js';
 import { renderGenericDetailPage } from './detail-page-renderer.js';
@@ -19,6 +19,7 @@ import { consumePendingTableReviewNavigationIntent } from '../table-update-revie
 import { resolveReviewIntentTargetRowIndex } from './review-intent-resolver.js';
 
 const logger = Logger.withScope({ scope: 'table-viewer/generic-runtime', feature: 'table-viewer' });
+const TABLE_VIEWER_SCROLL_SELECTOR = '.phone-app-body';
 const clipText = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 function collectRelevantDdlLines(ddl = '', fieldNames = []) {
@@ -80,9 +81,10 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
     }
     if ((hooks.forceListMode === true || hooks.initialMode === 'list') && !enteredReviewDetail) state.returnToListMode();
 
-    const scrollPreserver = createTableViewerScrollPreserver(container, state, undefined, viewerRuntime);
+    const scrollPreserver = createRuntimeScrollPreserver(container, state, TABLE_VIEWER_SCROLL_SELECTOR, viewerRuntime);
     let activeListRefreshHandler = null;
     let isDispatchingListStateRefresh = false;
+    let pendingFullListRefresh = false;
     let pendingListRefreshFrameId = null;
     const pendingListRefreshKeys = new Set();
     const LIST_STATE_REFRESH_KEYS = new Set([
@@ -128,6 +130,10 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
 
     state.subscribe((changedKeys = []) => {
         if (state.mode !== 'list') return;
+        if (pendingFullListRefresh) {
+            pendingFullListRefresh = false;
+            return;
+        }
         if (Array.isArray(changedKeys) && changedKeys.some(key => LIST_STATE_REFRESH_KEYS.has(key))) {
             dispatchSubscribedListRefresh(changedKeys);
         }
@@ -161,7 +167,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         getTableData(), sheet, sheetKey, tableName, payload, extra,
     );
 
-    const { deleteRowsFromList } = createRowDeleteController({
+    const { deleteRowsFromList: runDeleteRowsFromList } = createRowDeleteController({
         sheetKey,
         rows,
         state,
@@ -172,6 +178,13 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
         showInlineToast,
         viewerRuntime,
     });
+    const deleteRowsFromList = async (rowIndexes = [], options = {}) => {
+        const outcome = await runDeleteRowsFromList(rowIndexes, { deferSelectionSync: true, ...options });
+        if (outcome?.deleted && state.mode === 'list') {
+            pendingFullListRefresh = true;
+        }
+        return outcome;
+    };
 
     const captureListScroll = () => { if (state.mode === 'list') scrollPreserver.captureScroll('listScrollTop'); };
     const restoreListScroll = () => { if (state.mode === 'list') scrollPreserver.restoreScroll('listScrollTop'); };
@@ -179,6 +192,7 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
     const restoreDetailScroll = () => { if (state.mode === 'detail') scrollPreserver.restoreScroll('detailScrollTop'); };
 
     const render = () => {
+        pendingFullListRefresh = false;
         setListRefreshHandler(null);
         if (state.mode === 'detail' && state.rowIndex >= 0) {
             detailStylePayload ??= createGenericTemplateStylePayload(genericMatch, 'detail');
@@ -203,6 +217,12 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
 
     const renderKeepScroll = scrollPreserver.createRerenderWithScroll('listScrollTop', render);
     const refreshListAfterDataMutation = () => {
+        pendingFullListRefresh = false;
+        if (pendingListRefreshFrameId !== null) {
+            viewerRuntime?.cancelAnimationFrame?.(pendingListRefreshFrameId);
+            pendingListRefreshFrameId = null;
+        }
+        pendingListRefreshKeys.clear();
         if (state.mode === 'list' && typeof activeListRefreshHandler === 'function') runSubscribedListRefresh([]);
         else renderKeepScroll();
     };
@@ -223,13 +243,24 @@ export function createGenericTableViewerRuntime(container, context, hooks = {}) 
             return;
         }
         if (!syncRowsFromSheet()) return;
+        const canRefreshListInPlace = state.mode === 'list' && typeof activeListRefreshHandler === 'function';
+        if (canRefreshListInPlace) {
+            pendingFullListRefresh = true;
+            state.batchUpdate({
+                selectedDeleteRowIndexes: [],
+                deletingSelection: false,
+                pendingExternalTableUpdate: null,
+            });
+            refreshListAfterDataMutation();
+            return;
+        }
         state.batchUpdate({
             lockState: getTableLockState(sheetKey),
             selectedDeleteRowIndexes: [],
             deletingSelection: false,
             pendingExternalTableUpdate: null,
         });
-        if (state.mode !== 'list' || typeof activeListRefreshHandler !== 'function') refreshListAfterDataMutation();
+        refreshListAfterDataMutation();
     };
 
     const bind = () => viewerRuntime?.bindExternalTableUpdate?.(handleTableUpdate);

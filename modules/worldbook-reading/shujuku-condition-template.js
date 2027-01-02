@@ -78,7 +78,14 @@ function compareConditionValue(actual, operator, expectedSource) {
     return false;
 }
 
-function evaluateStoredComparison(expression, store) {
+function replaceVariables(source, variables) {
+    if (!(variables instanceof Map) || variables.size === 0) return String(source ?? '');
+    return String(source ?? '').replace(/\$v:([A-Za-z_][A-Za-z0-9_]*)/gu, (match, name) => (
+        variables.has(name) ? String(variables.get(name)) : match
+    ));
+}
+
+function evaluateStoredComparison(expression, store, variables) {
     const normalized = String(expression ?? '').trim();
     const operators = ['>=', '<=', '!=', '==', '>', '<'];
     const operator = operators.find((candidate) => normalized.includes(candidate));
@@ -89,7 +96,7 @@ function evaluateStoredComparison(expression, store) {
     }
     const index = normalized.indexOf(operator);
     const name = normalized.slice(0, index).trim();
-    const expected = normalized.slice(index + operator.length).trim();
+    const expected = replaceVariables(normalized.slice(index + operator.length).trim(), variables);
     return store.has(name) && compareConditionValue(store.get(name), operator, expected);
 }
 
@@ -135,7 +142,7 @@ function evaluateSeedExpression(expression, session) {
         return content.includes(trimmed.toLocaleLowerCase());
     }
 
-    return evaluate(String(expression ?? ''));
+    return evaluate(replaceVariables(expression, session.variables));
 }
 
 async function evaluateCondExpression(expression, session) {
@@ -164,16 +171,16 @@ async function evaluateCondExpression(expression, session) {
         const type = prefixed[1].toLowerCase();
         const body = prefixed[2].trim();
         if (type === 'seed') return evaluateSeedExpression(body, session);
-        if (type === 'cell') return evaluateShujukuCellCondition(body, session.tables);
+        if (type === 'cell') return evaluateShujukuCellCondition(replaceVariables(body, session.variables), session.tables);
         if (type === 'db') return evaluateDbTemplateCondition(body, session.runtime, session.variables);
-        if (type === 'sql') return evaluateSqlTemplateCondition(body, session.runtime);
-        if (type === 'v') return evaluateStoredComparison(body, session.variables ?? new Map());
+        if (type === 'sql') return evaluateSqlTemplateCondition(body, session.runtime, session.variables);
+        if (type === 'v') return evaluateStoredComparison(body, session.variables ?? new Map(), session.variables);
         if (type === 'random') {
             const inlineResult = evaluateInlineRandomComparison(body, session.runtime);
             if (inlineResult !== null) return inlineResult;
         }
         const store = session.numericStores?.[`${type}Variables`];
-        return store instanceof Map && evaluateStoredComparison(body, store);
+        return store instanceof Map && evaluateStoredComparison(body, store, session.variables);
     }
 
     return evaluate(String(expression ?? ''));
@@ -181,10 +188,10 @@ async function evaluateCondExpression(expression, session) {
 
 async function evaluateIfCondition(type, expression, session) {
     if (type === 'seed') return evaluateSeedExpression(expression, session);
-    if (type === 'cell') return evaluateShujukuCellCondition(expression, session.tables);
+    if (type === 'cell') return evaluateShujukuCellCondition(replaceVariables(expression, session.variables), session.tables);
     if (type === 'cond') return evaluateCondExpression(expression, session);
     if (type === 'db') return evaluateDbTemplateCondition(expression, session.runtime, session.variables);
-    if (type === 'sql') return evaluateSqlTemplateCondition(expression, session.runtime);
+    if (type === 'sql') return evaluateSqlTemplateCondition(expression, session.runtime, session.variables);
     return false;
 }
 

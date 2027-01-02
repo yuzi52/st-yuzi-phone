@@ -307,8 +307,3 @@ export function hardenPhoneInteractionDefaults(scope) {
         });
     }, { passive: true });
 }
-
-export function bindPhoneInteractionGuards(scope) {
-    bindPhoneScrollGuards(scope);
-    hardenPhoneInteractionDefaults(scope);
-}

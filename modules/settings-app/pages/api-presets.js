@@ -1,10 +1,9 @@
 import { t } from '../../i18n/index.js';
-import { escapeHtml } from '../../utils/dom-escape.js';
 import { buildSettingsPageFrame } from '../layout/primitives.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { createPresetEditorPage } from './preset-editor.js';
 import { showSettingsOptionSheet } from '../ui/settings-layer.js';
-import { iosActionRow, iosGroup, iosInputRow, iosOptionsHtml, iosSelectRow, iosSliderRow, iosStepperRow } from '../ui/ios-builders.js';
+import { iosActionRow, iosEntryRow, iosFallbackOptionsHtml, iosFooter, iosGroup, iosInputRow, iosSelectRow, iosSliderRow, iosStepperRow } from '../ui/ios-builders.js';
 import { asArray, asText, getErrorMessage, openNumericInputSheet } from '../ui/page-helpers.js';
 
 const isReadOnlyPreset = p => p?.readOnly === true;
@@ -20,18 +19,16 @@ const createNewDraft = () => createDraft({ name: '新建 API 预设', temperatur
 
 function buildPresetOptions(presets, selectedPresetId) {
     const selectedId = asText(selectedPresetId);
-    return iosOptionsHtml([
-        { value: '', label: t`请选择 API 预设`, selected: !selectedId },
-        ...asArray(presets).map((p) => ({
-            value: asText(p?.presetId), label: presetLabelOf(p), selected: asText(p?.presetId) === selectedId, disabled: isReadOnlyPreset(p),
-        })),
-    ]);
+    return iosFallbackOptionsHtml(presets, {
+        placeholder: t`请选择 API 预设`, hasSelection: Boolean(selectedId),
+        mapItem: p => ({ value: asText(p?.presetId), label: presetLabelOf(p), selected: asText(p?.presetId) === selectedId, disabled: isReadOnlyPreset(p) }),
+    });
 }
 
 function buildApiPresetsPageHtml(pageState) {
     const draft = pageState.draft || createNewDraft(), models = asArray(pageState.models);
     const disabled = Boolean(pageState.loading || pageState.busy), editorDisabled = Boolean(disabled || draft.readOnly);
-    const footerMsg = (text, err = false) => (text ? `<p class="phone-ios-group-footer${err ? ' phone-api-preset-error' : ''}" role="${err ? 'alert' : 'status'}">${escapeHtml(text)}</p>` : '');
+    const footerMsg = (text, err = false) => (text ? iosFooter(text, { className: err ? 'phone-api-preset-error' : '', role: err ? 'alert' : 'status' }) : '');
     const status = pageState.error ? footerMsg(pageState.error, true) : pageState.loading ? footerMsg(t('正在读取 API 预设...')) : '';
     const modelStatus = pageState.modelError ? footerMsg(pageState.modelError, true)
         : pageState.modelLoading ? footerMsg(t('正在加载模型...'))
@@ -52,7 +49,7 @@ function buildApiPresetsPageHtml(pageState) {
                 + iosInputRow({ id: 'phone-api-preset-endpoint', label: t`API 地址`, value: draft.endpoint, maxlength: 2048, placeholder: 'https://api.example.com/v1', autocomplete: 'off', disabled: editorDisabled })
                 + iosInputRow({ id: 'phone-api-preset-key', label: t`API 密钥`, type: 'password', placeholder: draft.hasApiKey ? t('留空保持已有密钥') : '', autocomplete: 'off', disabled: editorDisabled })
                 + iosInputRow({ id: 'phone-api-preset-model', label: t`手写模型`, value: draft.model, maxlength: 256, autocomplete: 'off', disabled: editorDisabled })
-                + (models.length ? `<button type="button" id="phone-api-preset-model-list" class="phone-ios-row is-tappable" aria-haspopup="dialog"${editorDisabled ? ' disabled' : ''}><span class="phone-ios-row-label">${t('模型列表')}</span><span class="phone-ios-row-chevron" aria-hidden="true">›</span></button>` : ''),
+                + (models.length ? iosEntryRow({ label: t('模型列表'), disabled: editorDisabled, attrs: 'id="phone-api-preset-model-list" aria-haspopup="dialog"' }) : ''),
         }),
         modelStatus,
         iosGroup({

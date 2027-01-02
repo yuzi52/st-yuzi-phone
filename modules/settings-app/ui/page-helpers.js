@@ -1,20 +1,15 @@
 import { t } from '../../i18n/index.js';
 import { escapeHtml, escapeHtmlAttr } from '../../utils/dom-escape.js';
+import { asArray, asNumber, asObject, asText, isRecord } from '../../utils/value-coercion.js';
 import { showConfirmDialog } from './confirm-dialog.js';
 import { showSettingsSheet } from './settings-layer.js';
 
 export const PHONE_CONTAINER_ID = 'yuzi-phone-standalone';
 
-export const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
-export const asArray = value => (Array.isArray(value) ? value : []);
-export const asObject = value => (isPlainObject(value) ? value : {});
+export { asArray, asNumber, asObject, asText };
+export const isPlainObject = isRecord;
 export const asRawText = value => String(value ?? '');
 export const hasOwn = (value, key) => !!value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, key);
-
-export function asText(value, maxLength = 0) {
-    const text = String(value ?? '').trim();
-    return maxLength > 0 ? text.slice(0, maxLength) : text;
-}
 
 export function cloneJson(value) {
     try { return JSON.parse(JSON.stringify(value)); }
@@ -22,8 +17,14 @@ export function cloneJson(value) {
 }
 
 export function clampInt(value, fallback, min = 0, max = 99999) {
-    const n = Number(value);
+    const n = asNumber(value, Number.NaN);
     return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback;
+}
+
+export function clampInputInt(input, fallback, min = 0, max = 99999) {
+    const value = clampInt(input?.value, fallback, min, max);
+    if (input) input.value = String(value);
+    return value;
 }
 
 export const filenamePart = (value, fallback = 'preset') => asText(value).replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]+/g, '-').slice(0, 80) || fallback;
@@ -156,4 +157,44 @@ export function resolvePhoneContainer(root = null, containerId = PHONE_CONTAINER
 
 export function createSimplePageFactory(renderFn) {
     return ctx => ({ mount() { renderFn(ctx); }, update() { renderFn(ctx); }, dispose() {} });
+}
+
+export function createObjectUrlPool() {
+    const keyed = new Map(), list = [];
+    const revoke = (key) => { if (keyed.has(key)) { URL.revokeObjectURL(keyed.get(key)); keyed.delete(key); } };
+    return {
+        create(blob, key = null) {
+            if (key !== null) revoke(key);
+            const url = URL.createObjectURL(blob);
+            if (key !== null) keyed.set(key, url); else list.push(url);
+            return url;
+        },
+        revoke,
+        dispose() {
+            list.splice(0).forEach(url => URL.revokeObjectURL(url));
+            keyed.forEach(url => URL.revokeObjectURL(url));
+            keyed.clear();
+        },
+    };
+}
+
+export function createBusyRunner({ isActive = () => true, onError = null } = {}) {
+    let busy = false;
+    const run = async (task, opts = {}) => {
+        const cfg = typeof opts === 'function' ? { onFinally: opts } : opts;
+        if (busy || !(cfg.guard || isActive)()) return undefined;
+        busy = true;
+        try {
+            cfg.onStart?.();
+            return await task();
+        } catch (error) {
+            if (cfg.rethrow) throw error;
+            (cfg.onError || onError)?.(error);
+            return undefined;
+        } finally {
+            busy = false;
+            cfg.onFinally?.();
+        }
+    };
+    return { get busy() { return busy; }, run };
 }

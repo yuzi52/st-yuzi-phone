@@ -1,4 +1,4 @@
-import { BUILTIN_TEMPLATES } from './defaults.js';
+import { BUILTIN_TEMPLATES } from './defaults/builtin-templates.js';
 import { PHONE_TEMPLATE_TYPE_GENERIC } from './constants.js';
 import {
     deepClone,
@@ -128,10 +128,6 @@ export function getPhoneBeautifyTemplateCacheVersion() {
 
 export function getCachedBuiltinPhoneBeautifyTemplates() {
     return deepClone(ensureBuiltinSource());
-}
-
-export function getCachedPhoneBeautifyTemplateStore() {
-    return deepClone(ensureStoreSource());
 }
 
 export function getCachedAllPhoneBeautifyTemplates(options = {}) {

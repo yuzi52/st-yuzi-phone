@@ -82,11 +82,20 @@ function unquote(source) {
     return result;
 }
 
+function replaceVariableReferences(source, variables) {
+    if (!(variables instanceof Map) || variables.size === 0) return source;
+    return source.replace(/\$v:([A-Za-z_][A-Za-z0-9_]*)/gu, (match, name) => (
+        variables.has(name) ? String(variables.get(name)) : match
+    ));
+}
+
 function parseValue(source, variables) {
     const value = source.trim();
     if (!value) return undefined;
     if ((value.startsWith('"') && value.endsWith('"'))
-        || (value.startsWith("'") && value.endsWith("'"))) return unquote(value);
+        || (value.startsWith("'") && value.endsWith("'"))) {
+        return replaceVariableReferences(unquote(value), variables);
+    }
     if (value.startsWith('[') && value.endsWith(']')) {
         const inner = value.slice(1, -1).trim();
         return inner ? splitTopLevel(inner).map((part) => parseValue(part, variables)) : [];
@@ -420,9 +429,10 @@ export async function evaluateDbTemplateCondition(expression, runtime, variables
     }
 }
 
-export async function evaluateSqlTemplateCondition(expression, runtime) {
+export async function evaluateSqlTemplateCondition(expression, runtime, variables = new Map()) {
     try {
-        const result = await runtime.querySql(String(expression ?? '').trim(), []);
+        const sql = replaceVariableReferences(String(expression ?? '').trim(), variables);
+        const result = await runtime.querySql(sql, []);
         const value = Array.isArray(result?.values) && result.values.length > 0
             ? result.values[0]?.[0]
             : null;

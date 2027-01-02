@@ -1,7 +1,7 @@
 import { escapeHtml as esc, escapeHtmlAttr as attr } from '../../utils/dom-escape.js';
 import { MESSAGING_PLATFORMS } from '../../qq-v2/platforms.js';
 import { updateGlobalUxSettings } from '../../qq-v2/ui/client-store.js';
-import { getPhoneTemporaryLayerHost, mountPhoneTemporaryLayer } from '../../phone-core/shell-temporary-layer-host.js';
+import { getPhoneTemporaryLayerHost } from '../../phone-core/shell-temporary-layer-host.js';
 
 const ALL_PLATFORM_IDS = Object.freeze(MESSAGING_PLATFORMS.map(item => item.id));
 const deepFreezeList = list => Object.freeze(list.map(item => Object.freeze(item)));
@@ -83,11 +83,13 @@ export function stopActiveCommSpotlightTour() { const fn = activeTourCleanup; ac
 
 function resolveTourHost(container) {
     const shellHost = getPhoneTemporaryLayerHost();
-    if (shellHost && typeof shellHost.appendChild === 'function' && (!container || container === shellHost || Boolean(shellHost.parentElement?.contains?.(container)))) {
-        return { host: shellHost, searchRoot: shellHost.parentElement || shellHost, useShellTemporaryLayer: true };
-    }
-    const screenHost = container?.closest?.('.phone-screen') || container?.closest?.('#yuzi-phone-standalone') || container || document.body;
-    return { host: screenHost, searchRoot: screenHost, useShellTemporaryLayer: false };
+    const screenHost = container?.closest?.('.yuzi-phone-screen')
+        || container?.closest?.('.phone-screen')
+        || shellHost?.parentElement?.querySelector?.('.yuzi-phone-screen')
+        || container?.closest?.('#yuzi-phone-standalone')
+        || container
+        || document.body;
+    return { host: screenHost, searchRoot: screenHost };
 }
 
 function waitForTargetElement(searchRoot, step, isAlive) {
@@ -125,12 +127,14 @@ function restoreTempRevealedDetails(searchRoot, nextStep = null) {
     }
 }
 
-export function openCommOnboardingGuide({ container, state = null, render = null, facade, scopeId = '', hasApiPreset = false, onOpenAiSettings = null, onCompleted = null, toast = null } = {}) {
+export function openCommOnboardingGuide({ container, state = null, render = null, facade, scopeId = '', hasApiPreset = false, onOpenAiSettings = null, onCompleted = null, toast = null, runtime = null, pageRuntime = null } = {}) {
     stopActiveCommSpotlightTour();
-    const { host, searchRoot, useShellTemporaryLayer } = resolveTourHost(container);
+    const { host, searchRoot } = resolveTourHost(container);
     if (!host) return null;
 
-    let stepIndex = 0, alive = true, saving = false, appliedPresetId = '', currentTarget = null, rafReposition = null, disposeLayer = () => {};
+    const activePageRuntime = pageRuntime || runtime || null;
+    let stepIndex = 0, alive = true, saving = false, navigatingStep = false, appliedPresetId = '', currentTarget = null, rafReposition = null;
+    let disposeLayer = () => {}, unregisterPageCleanup = () => {};
     const root = document.createElement('div');
     root.className = 'phone-comm-tour-layer';
     root.setAttribute('data-comm-guide-modal', '1');
@@ -179,10 +183,23 @@ export function openCommOnboardingGuide({ container, state = null, render = null
         if (rafReposition) cancelAnimationFrame(rafReposition);
         rafReposition = requestAnimationFrame(() => { rafReposition = null; applyGeometry(); });
     };
-    const onKeyDown = (event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true, true); } };
+    const hasBlockingLayerOnTop = () => {
+        const shellHost = getPhoneTemporaryLayerHost();
+        if (shellHost && (shellHost.children?.length > 0 || shellHost.firstElementChild || shellHost.firstChild)) return true;
+        if (searchRoot?.querySelector?.('.phone-ios-layer, .phone-confirm-dialog-overlay')) return true;
+        return false;
+    };
+    const onKeyDown = (event) => {
+        if (event.key !== 'Escape' || hasBlockingLayerOnTop()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close(true, true);
+    };
     const cleanup = (markDismissed = false, runCompleted = false) => {
         if (!alive) return;
         alive = false;
+        unregisterPageCleanup();
+        unregisterPageCleanup = () => {};
         if (rafReposition) { cancelAnimationFrame(rafReposition); rafReposition = null; }
         restoreTempRevealedDetails(searchRoot, null);
         window.removeEventListener('resize', schedulePosition);
@@ -190,16 +207,27 @@ export function openCommOnboardingGuide({ container, state = null, render = null
         searchRoot?.removeEventListener?.('scroll', schedulePosition, true);
         if (activeTourCleanup === cleanupOnly) activeTourCleanup = null;
         const dispose = disposeLayer; disposeLayer = () => {}; dispose();
-        if (root.isConnected) root.remove();
+        root.remove?.();
         if (markDismissed) updateGlobalUxSettings({ commGuideDismissed: true });
         if (runCompleted) onCompleted?.();
     };
     const close = (markDismissed = true, runCompleted = true) => cleanup(markDismissed, runCompleted);
     const cleanupOnly = () => cleanup(false, false);
+    const bindPageRuntimeCleanup = () => {
+        unregisterPageCleanup();
+        unregisterPageCleanup = () => {};
+        if (!alive || typeof activePageRuntime?.registerCleanup !== 'function') return;
+        const unregister = activePageRuntime.registerCleanup(() => {
+            if (!navigatingStep) cleanup(false, false);
+        });
+        if (typeof unregister === 'function') unregisterPageCleanup = unregister;
+    };
     activeTourCleanup = cleanupOnly;
 
-    if (useShellTemporaryLayer) disposeLayer = mountPhoneTemporaryLayer(root, () => cleanup(false));
-    else { host.append(root); disposeLayer = () => root.remove(); }
+    if (typeof host.append === 'function') host.append(root);
+    else host.appendChild?.(root);
+    disposeLayer = () => root.remove?.();
+    bindPageRuntimeCleanup();
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', schedulePosition);
     searchRoot?.addEventListener?.('scroll', schedulePosition, true);
@@ -238,7 +266,12 @@ export function openCommOnboardingGuide({ container, state = null, render = null
         if (!alive) return;
         const step = COMM_TOUR_STEPS[stepIndex];
         restoreTempRevealedDetails(searchRoot, step);
-        if (state && typeof render === 'function' && step.mode && state.mode !== step.mode) { state.mode = step.mode; render(); }
+        if (state && typeof render === 'function' && step.mode && state.mode !== step.mode) {
+            navigatingStep = true;
+            try { state.mode = step.mode; render(); }
+            finally { navigatingStep = false; }
+            bindPageRuntimeCleanup();
+        }
         renderCardContent();
         const target = await waitForTargetElement(searchRoot, step, () => alive);
         if (!alive) return;

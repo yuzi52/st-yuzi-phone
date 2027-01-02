@@ -158,6 +158,9 @@
 
 /* ===== 页面与导航 ===== */
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-nav {
+    position: sticky;
+    top: 0;
+    z-index: 16;
     background: var(--yuzi-generic-template-resolved-nav-bg);
     border-bottom: 1px solid var(--yuzi-generic-template-resolved-nav-border);
     backdrop-filter: var(--yuzi-generic-template-resolved-backdrop);
@@ -185,10 +188,15 @@
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-body {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     background: var(--yuzi-generic-template-resolved-body-bg);
     color: var(--yuzi-generic-template-resolved-text);
-    padding: var(--yuzi-generic-template-resolved-gap-md);
-    gap: var(--yuzi-generic-template-resolved-gap-md);
+    gap: var(--yuzi-generic-template-resolved-gap-lg);
+    padding: var(--yuzi-generic-template-resolved-gap-lg);
+    padding-bottom: calc(var(--yuzi-generic-template-resolved-gap-lg) + 78px);
+    overflow-anchor: none;
 }
 
 .phone-generic-root.phone-generic-template-scope[data-layout-page-mode="plain"] .phone-generic-slot-body {
@@ -223,6 +231,12 @@
 
 /* ===== 列表条目 ===== */
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-item {
+    display: flex !important;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between !important;
+    gap: 16px;
+    min-height: 84px;
     border: none;
     border-bottom: 1px solid var(--yuzi-generic-template-resolved-list-border);
     border-radius: 0;
@@ -230,7 +244,9 @@
     color: var(--yuzi-generic-template-resolved-list-item-text);
     box-sizing: border-box;
     padding: calc(var(--yuzi-generic-template-resolved-gap-sm) + 2px) var(--yuzi-generic-template-resolved-gap-md);
+    text-align: left;
     contain: layout style;
+    transition: background var(--yuzi-generic-template-resolved-motion-fast) ease, border-color var(--yuzi-generic-template-resolved-motion-fast) ease;
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-item:last-child {
@@ -246,9 +262,7 @@
     background: var(--yuzi-generic-template-resolved-list-item-hover-bg);
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-main,
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-meta,
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-arrow {
+.phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-meta {
     color: var(--yuzi-generic-template-resolved-list-item-text);
 }
 
@@ -319,12 +333,14 @@
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-detail-field {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: var(--yuzi-generic-template-resolved-gap-xs);
     padding: var(--yuzi-generic-template-resolved-gap-sm);
     background: var(--yuzi-generic-template-resolved-detail-field-bg);
     border: 1px solid var(--yuzi-generic-template-resolved-detail-field-border);
     border-radius: var(--yuzi-generic-template-resolved-radius-sm);
     box-shadow: var(--yuzi-generic-template-resolved-shadow-sm);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
 .phone-generic-root.phone-generic-template-scope[data-layout-detail-container-mode="table"] .phone-generic-slot-detail-field {
@@ -340,21 +356,6 @@
 
 .phone-generic-root.phone-generic-template-scope[data-layout-show-detail-divider="0"] .phone-generic-slot-detail-field {
     border-bottom-color: transparent;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-row-detail-key {
-    color: var(--yuzi-generic-template-resolved-detail-key-text);
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-row-detail-value,
-.phone-generic-root.phone-generic-template-scope .phone-row-detail-input {
-    color: var(--yuzi-generic-template-resolved-detail-value-text);
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-row-detail-input {
-    border-color: var(--yuzi-generic-template-resolved-detail-field-border);
-    background: var(--yuzi-generic-template-resolved-detail-field-bg);
-    border-radius: var(--yuzi-generic-template-resolved-radius-sm);
 }
 
 .phone-generic-root.phone-generic-template-scope[data-layout-detail-field-layout="inline"] .phone-generic-slot-detail-field {
@@ -535,32 +536,20 @@
     --yuzi-generic-template-resolved-action-btn-pad-x: 14px;
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-table-detail-lock-hint {
-    color: var(--yuzi-generic-template-resolved-muted-text);
-}
-
+.phone-generic-root.phone-generic-template-scope .phone-table-detail-lock-hint,
 .phone-generic-root.phone-generic-template-scope .phone-empty-msg {
     color: var(--yuzi-generic-template-resolved-muted-text);
 }
 
 /* ===== SaaS 默认骨架增强 ===== */
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-nav {
-    position: sticky;
-    top: 0;
-    z-index: 16;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-nav-back:hover {
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
-}
-
 .phone-generic-root.phone-generic-template-scope .phone-generic-table-navigation-btn {
     color: var(--yuzi-generic-template-resolved-muted-text);
 }
 
+.phone-generic-root.phone-generic-template-scope .phone-nav-back:hover,
 .phone-generic-root.phone-generic-template-scope .phone-generic-table-navigation-btn:hover,
-.phone-generic-root.phone-generic-template-scope .phone-generic-table-navigation-btn:focus-visible {
+.phone-generic-root.phone-generic-template-scope .phone-generic-table-navigation-btn:focus-visible,
+.phone-generic-root.phone-generic-template-scope .phone-detail-pager-btn:hover:not(:disabled) {
     background: var(--yuzi-generic-template-resolved-accent-soft);
     color: var(--yuzi-generic-template-resolved-accent-strong);
 }
@@ -591,7 +580,15 @@
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-nav-delete-btn:hover,
-.phone-generic-root.phone-generic-template-scope .phone-generic-nav-delete-btn.is-active {
+.phone-generic-root.phone-generic-template-scope .phone-generic-nav-delete-btn.is-active,
+.phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn:hover,
+.phone-generic-root.phone-generic-template-scope .phone-generic-empty-action:hover,
+.phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn.is-active,
+.phone-generic-root.phone-generic-template-scope .phone-generic-sort-btn[aria-pressed="true"],
+.phone-generic-root.phone-generic-template-scope .phone-list-bottom-btn:hover,
+.phone-generic-root.phone-generic-template-scope .phone-detail-bottom-btn:hover,
+.phone-generic-root.phone-generic-template-scope .phone-list-bottom-btn.active,
+.phone-generic-root.phone-generic-template-scope .phone-detail-bottom-btn.active {
     border-color: var(--yuzi-generic-template-resolved-accent-border);
     background: var(--yuzi-generic-template-resolved-accent-soft);
     color: var(--yuzi-generic-template-resolved-accent-strong);
@@ -617,18 +614,7 @@
     opacity: 0.48;
 }
 
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-body {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: var(--yuzi-generic-template-resolved-gap-lg);
-    padding: var(--yuzi-generic-template-resolved-gap-lg);
-    padding-bottom: calc(var(--yuzi-generic-template-resolved-gap-lg) + 78px);
-    overflow-anchor: none;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-page-shell,
-.phone-generic-root.phone-generic-template-scope .phone-generic-detail-page {
+.phone-generic-root.phone-generic-template-scope .phone-generic-page-shell {
     display: flex;
     flex-direction: column;
     gap: var(--yuzi-generic-template-resolved-gap-lg);
@@ -770,29 +756,18 @@
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn,
 .phone-generic-root.phone-generic-template-scope .phone-generic-empty-action {
-    border: 1px solid var(--yuzi-generic-template-resolved-action-btn-border);
-    background: var(--yuzi-generic-template-resolved-action-btn-bg);
-    color: var(--yuzi-generic-template-resolved-action-btn-text);
-    border-radius: 12px;
-    transition: border-color var(--yuzi-generic-template-resolved-motion-fast) ease, background var(--yuzi-generic-template-resolved-motion-fast) ease, color var(--yuzi-generic-template-resolved-motion-fast) ease, transform var(--yuzi-generic-template-resolved-motion-fast) ease;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn,
-.phone-generic-root.phone-generic-template-scope .phone-generic-empty-action {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 36px;
     padding: 0 12px;
+    border: 1px solid var(--yuzi-generic-template-resolved-action-btn-border);
+    background: var(--yuzi-generic-template-resolved-action-btn-bg);
+    color: var(--yuzi-generic-template-resolved-action-btn-text);
+    border-radius: 12px;
     font-size: 12px;
     font-weight: 600;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn:hover,
-.phone-generic-root.phone-generic-template-scope .phone-generic-empty-action:hover {
-    border-color: var(--yuzi-generic-template-resolved-accent-border);
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
+    transition: border-color var(--yuzi-generic-template-resolved-motion-fast) ease, background var(--yuzi-generic-template-resolved-motion-fast) ease, color var(--yuzi-generic-template-resolved-motion-fast) ease, transform var(--yuzi-generic-template-resolved-motion-fast) ease;
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-sort-btn {
@@ -808,13 +783,6 @@
 .phone-generic-root.phone-generic-template-scope .phone-generic-sort-btn:not(.is-active) .phone-generic-sort-down,
 .phone-generic-root.phone-generic-template-scope .phone-generic-sort-btn.is-active .phone-generic-sort-up {
     opacity: 0.3;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn.is-active,
-.phone-generic-root.phone-generic-template-scope .phone-generic-sort-btn[aria-pressed="true"] {
-    border-color: var(--yuzi-generic-template-resolved-accent-border);
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-toolbar-btn:disabled {
@@ -882,7 +850,6 @@
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-detail-section-desc,
-.phone-generic-root.phone-generic-template-scope .phone-generic-list-preview,
 .phone-generic-root.phone-generic-template-scope .phone-generic-list-time {
     font-size: 12px;
     line-height: 1.6;
@@ -930,17 +897,6 @@
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-item {
-    display: flex !important;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between !important;
-    gap: 16px;
-    min-height: 84px;
-    text-align: left;
-    transition: background var(--yuzi-generic-template-resolved-motion-fast) ease, border-color var(--yuzi-generic-template-resolved-motion-fast) ease;
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-list-item.is-row-locked {
@@ -1084,6 +1040,7 @@
     display: flex;
     flex-direction: column;
     gap: 0;
+    min-width: 0;
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-detail-page-flow {
@@ -1123,11 +1080,6 @@
 .phone-generic-root.phone-generic-template-scope .phone-generic-detail-flow-list .phone-generic-slot-detail-field.is-locked {
     background: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 4%, transparent);
     border-bottom-color: color-mix(in srgb, var(--yuzi-generic-template-resolved-warning) 18%, transparent);
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-generic-slot-detail-field {
-    min-width: 0;
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-generic-slot-detail-field:hover {
@@ -1249,20 +1201,6 @@
 .phone-generic-root.phone-generic-template-scope .phone-list-bottom-btn:active,
 .phone-generic-root.phone-generic-template-scope .phone-detail-bottom-btn:active {
     background: var(--yuzi-generic-template-list-item-hover-bg, rgba(255, 255, 255, 0.18));
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-list-bottom-btn:hover,
-.phone-generic-root.phone-generic-template-scope .phone-detail-bottom-btn:hover {
-    border-color: var(--yuzi-generic-template-resolved-accent-border);
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-list-bottom-btn.active,
-.phone-generic-root.phone-generic-template-scope .phone-detail-bottom-btn.active {
-    border-color: var(--yuzi-generic-template-resolved-accent-border);
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
 }
 
 .phone-generic-root.phone-generic-template-scope #phone-list-delete-btn.active {
@@ -1399,11 +1337,6 @@
     color: var(--yuzi-generic-template-resolved-action-btn-text);
     user-select: none;
     pointer-events: auto;
-}
-
-.phone-generic-root.phone-generic-template-scope .phone-detail-pager-btn:hover:not(:disabled) {
-    background: var(--yuzi-generic-template-resolved-accent-soft);
-    color: var(--yuzi-generic-template-resolved-accent-strong);
 }
 
 .phone-generic-root.phone-generic-template-scope .phone-detail-pager-btn:disabled {

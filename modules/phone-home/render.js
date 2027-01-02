@@ -5,7 +5,9 @@ import {
     openDatabaseUiWithStatus,
 } from '../phone-core/data-api.js';
 import { subscribeTableUpdate } from '../phone-core/callbacks.js';
-import { getPhoneCoreState } from '../phone-core/state.js';
+import { getPhoneCoreState, phoneRuntime } from '../phone-core/state.js';
+import { registerRoutePageCleanup } from '../phone-core/route-page-lifecycle.js';
+import { createRuntimeScope } from '../runtime-manager.js';
 import { getCurrentRoute, navigateTo } from '../phone-core/routing.js';
 import { defaultSettings, getPhoneSettings } from '../settings.js';
 import { escapeHtmlAttr } from '../utils/dom-escape.js';
@@ -18,7 +20,6 @@ import {
 } from './qq-unread.js';
 import { bindHomeDockInteractions, bindHomeGridInteractions } from './interactions.js';
 import { buildHomeShellStyleText, buildHomeShellHtml, buildHomeAppItemHtml, buildDockItemHtml, buildStatusBarHtml } from './templates.js';
-import { ensureHomeInteractionRuntime } from './runtime.js';
 import { resolveStatusBarData } from './status-bar-data.js';
 import { getQQV2Facade } from '../qq-v2/runtime/default-runtime.js';
 import { MESSAGING_APPS } from '../qq-v2/app-definition.js';
@@ -30,6 +31,23 @@ const HOME_TABLE_READY_RETRY_KEY = '__yuziHomeTableReadyRetry';
 const platformByAppId = new Map(MESSAGING_APPS.map(app => [app.id, app.platform]));
 const renderedHtml = new WeakMap();
 const subscribedHomes = new WeakSet();
+const homeInteractionRuntimes = new WeakMap();
+
+function ensureHomeInteractionRuntime(container) {
+    const previous = homeInteractionRuntimes.get(container);
+    if (previous && !previous.isDisposed()) return previous;
+
+    const runtime = createRuntimeScope('phone-home');
+    homeInteractionRuntimes.set(container, runtime);
+    const releasePage = registerRoutePageCleanup(container, runtime.dispose);
+    const releasePhone = phoneRuntime.registerCleanup(runtime.dispose);
+    runtime.registerCleanup(() => {
+        releasePage();
+        releasePhone();
+        homeInteractionRuntimes.delete(container);
+    });
+    return runtime;
+}
 
 function patchHomeTables(shell, data, settings, unread, navigationContext) {
     const model = buildHomeScreenViewModel(data, settings, {

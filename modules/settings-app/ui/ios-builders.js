@@ -17,14 +17,31 @@ export function iosOptionsHtml(options = [], selectedValue = undefined) {
     }).join('');
 }
 
+export function iosFallbackOptionsHtml(items = [], { placeholder = '', hasSelection = false, stale = null, mapItem } = {}) {
+    const opts = placeholder ? [{ value: '', label: placeholder, selected: !hasSelection }] : [];
+    if (stale) opts.push({ selected: true, ...stale });
+    (Array.isArray(items) ? items : []).forEach((item, index) => {
+        const mapped = mapItem(item, index);
+        if (mapped) opts.push(mapped);
+    });
+    return iosOptionsHtml(opts);
+}
+
+export function iosFooter(text = '', { className = '', id = '', role = '', attrs = '', hidden = false, raw = '' } = {}) {
+    const content = raw || (text ? escapeHtml(text) : '');
+    if (!content && !id && !attrs) return '';
+    return `<p class="${joinClass('phone-ios-group-footer', className)}"${attrPart('id', id)}${attrPart('role', role)}${rawAttrPart(attrs)}${boolAttr('hidden', hidden)}>${content}</p>`;
+}
+
 export function iosGroup({
     header = '', rawHeader = '', body = '', footer = '', rawFooter = '', id = '', extraClass = '',
     headerTag = 'h2', headerClass = '', headerAttrs = '', groupAttrs = '', footerClass = '', footerId = '', footerAttrs = '',
 } = {}) {
     const headContent = rawHeader || (header ? escapeHtml(header) : '');
-    const footContent = rawFooter || (footer ? escapeHtml(footer) : '');
     const headHtml = headContent ? `<${headerTag} class="${joinClass('phone-ios-group-header', headerClass)}"${rawAttrPart(headerAttrs)}>${headContent}</${headerTag}>` : '';
-    const footHtml = footContent ? `<p class="${joinClass('phone-ios-group-footer', footerClass)}"${attrPart('id', footerId)}${rawAttrPart(footerAttrs)}>${footContent}</p>` : '';
+    const footHtml = rawFooter || footer
+        ? iosFooter(footer, { raw: rawFooter, className: footerClass, id: footerId, attrs: footerAttrs })
+        : '';
     return `${headHtml}<section class="${joinClass('phone-ios-group', extraClass)}"${attrPart('id', id)}${rawAttrPart(groupAttrs)}>${body}</section>${footHtml}`;
 }
 
@@ -118,9 +135,12 @@ export function iosActionRow({ id = '', label = '', danger = false, disabled = f
     return `<button type="button" class="${joinClass('phone-ios-row is-action', danger && 'is-danger', className)}"${attrPart('id', id)}${rawAttrPart(attrs)}${boolAttr('disabled', disabled)}${boolAttr('hidden', hidden)}>${escapeHtml(label)}</button>`;
 }
 
-export function iosEntryRow({ label = '', rawLabel = '', value = '', valueAttrs = '', className = '', labelClass = '', attrs = '', hidden = false, disabled = false } = {}) {
-    const valHtml = value || valueAttrs ? `<span class="phone-ios-row-value-text"${rawAttrPart(valueAttrs)}>${escapeHtml(value)}</span>` : '';
-    return `<button type="button" class="${joinClass('phone-ios-row is-tappable', className)}"${rawAttrPart(attrs)}${boolAttr('hidden', hidden)}${boolAttr('disabled', disabled)}><span class="${joinClass('phone-ios-row-label', labelClass)}">${rawLabel || escapeHtml(label)}</span><span class="phone-ios-row-value">${valHtml}${CHEVRON_HTML}</span></button>`;
+export function iosEntryRow({
+    label = '', rawLabel = '', value = '', rawValue = '', valueAttrs = '', valueWrapAttrs = '',
+    chevron = true, className = '', labelClass = '', attrs = '', hidden = false, disabled = false,
+} = {}) {
+    const valHtml = rawValue || (value || valueAttrs ? `<span class="phone-ios-row-value-text"${rawAttrPart(valueAttrs)}>${escapeHtml(value)}</span>` : '');
+    return `<button type="button" class="${joinClass('phone-ios-row is-tappable', className)}"${rawAttrPart(attrs)}${boolAttr('hidden', hidden)}${boolAttr('disabled', disabled)}><span class="${joinClass('phone-ios-row-label', labelClass)}">${rawLabel || escapeHtml(label)}</span><span class="phone-ios-row-value"${rawAttrPart(valueWrapAttrs)}>${valHtml}${chevron ? CHEVRON_HTML : ''}</span></button>`;
 }
 
 export function iosEmptyRow(text, { danger = false, className = '', role = '', tag = 'div', attrs = '' } = {}) {
@@ -129,6 +149,12 @@ export function iosEmptyRow(text, { danger = false, className = '', role = '', t
 
 export function iosMiniBtn({ id = '', label = '', rawLabel = '', danger = false, disabled = false, className = '', attrs = '', type = 'button' } = {}) {
     return `<button type="${escapeHtmlAttr(type)}" class="${joinClass('phone-ios-mini-btn', danger && 'is-danger', className)}"${attrPart('id', id)}${rawAttrPart(attrs)}${boolAttr('disabled', disabled)}>${rawLabel || escapeHtml(label)}</button>`;
+}
+
+export function iosReorderButtons({ index = 0, total = 0, disabled = false, upClass = '', downClass = '', deleteClass = '', attrs = '' } = {}) {
+    return iosMiniBtn({ label: t`上移`, className: upClass, disabled: disabled || index === 0, attrs })
+        + iosMiniBtn({ label: t`下移`, className: downClass, disabled: disabled || index === total - 1, attrs })
+        + iosMiniBtn({ label: t`删除`, danger: true, className: deleteClass, disabled, attrs });
 }
 
 export function iosSliderRow({

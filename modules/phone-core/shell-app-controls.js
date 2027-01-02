@@ -4,6 +4,23 @@ import { bindPhoneProactiveIsland } from './proactive-island.js';
 
 const BOTTOM_BAR_SELECTOR = '[data-phone-bottom-bar]';
 const HOME_REGION_BACKGROUND_PROPERTY = '--yuzi-phone-home-region-background';
+const STATUS_BAR_MODE_ATTRIBUTE = 'data-yuzi-phone-status-bar-mode';
+const STATUS_BAR_TONE_ATTRIBUTE = 'data-yuzi-phone-status-bar-tone';
+const STATUS_BAR_TONE_LIGHT_SELECTOR = '[data-yuzi-phone-status-bar-tone="light"]';
+const LINE_COVER_OPEN_ATTRIBUTE = 'data-ln-cover-open';
+const LINE_COVER_OPEN_SELECTOR = '[data-ln-cover-open="1"]';
+const HOME_LABEL_COLOR_MODE_ATTRIBUTE = 'data-home-app-label-color-mode';
+const STATUS_BAR_OBSERVED_ATTRIBUTES = new Set([
+    STATUS_BAR_TONE_ATTRIBUTE,
+    HOME_LABEL_COLOR_MODE_ATTRIBUTE,
+    LINE_COVER_OPEN_ATTRIBUTE,
+]);
+const RELEVANT_NODE_SELECTOR = [
+    BOTTOM_BAR_SELECTOR,
+    `[${STATUS_BAR_TONE_ATTRIBUTE}]`,
+    `[${LINE_COVER_OPEN_ATTRIBUTE}]`,
+    `.phone-home[${HOME_LABEL_COLOR_MODE_ATTRIBUTE}]`,
+].join(', ');
 
 function isHomeRoute(route) {
     return String(route || '').trim() === 'home';
@@ -86,17 +103,60 @@ function isSelfOrAncestorOfTrackedBottomBar(target, trackedBottomBars, stopAt) {
     return false;
 }
 
-function shouldRefreshForMutations(mutations, screen, root, trackedBottomBars = []) {
+function hasMatchingDescendantOrSelf(container, selector) {
+    if (!container) return false;
+    return Boolean(container.matches?.(selector) || container.querySelector?.(selector));
+}
+
+function findDirectHomeLabelColorMode(page) {
+    if (!page) return '';
+    for (const child of Array.from(page.children || [])) {
+        if (!child?.classList?.contains?.('phone-home')) continue;
+        const mode = child.getAttribute?.(HOME_LABEL_COLOR_MODE_ATTRIBUTE);
+        if (mode === 'black') return 'home-black';
+        if (mode === 'white') return 'home-white';
+    }
+    return '';
+}
+
+export function resolveShellStatusBarMode({ page = null, temporaryLayerHost = null } = {}) {
+    if (hasMatchingDescendantOrSelf(temporaryLayerHost, STATUS_BAR_TONE_LIGHT_SELECTOR)
+        || hasMatchingDescendantOrSelf(page, STATUS_BAR_TONE_LIGHT_SELECTOR)) {
+        return 'overlay-light';
+    }
+    if (hasMatchingDescendantOrSelf(page, LINE_COVER_OPEN_SELECTOR)) {
+        return 'line-cover';
+    }
+    return findDirectHomeLabelColorMode(page);
+}
+
+export function syncShellStatusBarMode(shell, mode) {
+    if (!shell) return;
+    const nextMode = String(mode || '').trim();
+    const currentMode = shell.getAttribute?.(STATUS_BAR_MODE_ATTRIBUTE);
+    if (!nextMode) {
+        if (shell.hasAttribute?.(STATUS_BAR_MODE_ATTRIBUTE)
+            || (currentMode !== null && currentMode !== undefined)) {
+            shell.removeAttribute?.(STATUS_BAR_MODE_ATTRIBUTE);
+        }
+        return;
+    }
+    if (currentMode !== nextMode) {
+        shell.setAttribute?.(STATUS_BAR_MODE_ATTRIBUTE, nextMode);
+    }
+}
+
+function shouldRefreshForMutations(mutations, screen, root, trackedBottomBars = [], temporaryLayerHost = null) {
     const records = Array.from(mutations || []);
-    const containsBottomBar = (node) => node?.matches?.(BOTTOM_BAR_SELECTOR)
-        || !!node?.querySelector?.(BOTTOM_BAR_SELECTOR);
+    const containsRelevantNode = (node) => node?.matches?.(RELEVANT_NODE_SELECTOR)
+        || Boolean(node?.querySelector?.(RELEVANT_NODE_SELECTOR));
     const hasRelevantChildNode = (nodes) => {
         if (!nodes || nodes.length === 0) return false;
         for (const node of nodes) {
             if (!node || (node.nodeType && node.nodeType !== 1)) continue;
             if (node.tagName === 'STYLE'
                 || isSelfOrAncestorOfTrackedBottomBar(node, trackedBottomBars, screen)
-                || containsBottomBar(node)) {
+                || containsRelevantNode(node)) {
                 return true;
             }
         }
@@ -105,9 +165,15 @@ function shouldRefreshForMutations(mutations, screen, root, trackedBottomBars = 
     return records.length === 0 || records.some((mutation) => {
         if (isComposerStyleMutation(mutation)) return false;
         const target = mutation?.target;
-        if (target === screen || target === root || target?.tagName === 'STYLE') return true;
+        if (target === screen
+            || target === root
+            || (temporaryLayerHost && target === temporaryLayerHost)
+            || target?.tagName === 'STYLE') {
+            return true;
+        }
         if (mutation?.type === 'attributes') {
             return mutation.attributeName === 'data-phone-bottom-bar'
+                || STATUS_BAR_OBSERVED_ATTRIBUTES.has(mutation.attributeName)
                 || target?.classList?.contains?.('phone-page')
                 || target?.matches?.(BOTTOM_BAR_SELECTOR)
                 || isSelfOrAncestorOfTrackedBottomBar(target, trackedBottomBars, screen);
@@ -131,8 +197,9 @@ export function bindPhoneShellAppControls(root, {
     let trackedBottomBars = [];
 
     const refresh = () => {
-        if (!indicator) return;
         const page = getCurrentPage(screen);
+        syncShellStatusBarMode(shell, resolveShellStatusBarMode({ page, temporaryLayerHost }));
+        if (!indicator) return;
         const bottomBars = page ? Array.from(page.querySelectorAll?.(BOTTOM_BAR_SELECTOR) || []) : [];
         trackedBottomBars = bottomBars;
         const committedRoute = page?.dataset?.yuziPhoneRoute;
@@ -183,18 +250,39 @@ export function bindPhoneShellAppControls(root, {
 
     indicator?.addEventListener?.('click', onIndicatorClick);
     const MutationObserverClass = view?.MutationObserver || globalThis.MutationObserver;
-    const observer = screen && typeof MutationObserverClass === 'function'
+    const observer = (screen || temporaryLayerHost) && typeof MutationObserverClass === 'function'
         ? new MutationObserverClass((mutations) => {
-            if (shouldRefreshForMutations(mutations, screen, root, trackedBottomBars)) scheduleRefresh();
+            if (shouldRefreshForMutations(mutations, screen, root, trackedBottomBars, temporaryLayerHost)) {
+                scheduleRefresh();
+            }
         })
         : null;
-    observer?.observe?.(screen, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['aria-hidden', 'class', 'hidden', 'style', 'data-phone-bottom-bar'],
-    });
-    if (root && root !== screen) {
+    if (screen) {
+        observer?.observe?.(screen, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [
+                'aria-hidden',
+                'class',
+                'hidden',
+                'style',
+                'data-phone-bottom-bar',
+                STATUS_BAR_TONE_ATTRIBUTE,
+                HOME_LABEL_COLOR_MODE_ATTRIBUTE,
+                LINE_COVER_OPEN_ATTRIBUTE,
+            ],
+        });
+    }
+    if (temporaryLayerHost && temporaryLayerHost !== screen) {
+        observer?.observe?.(temporaryLayerHost, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [STATUS_BAR_TONE_ATTRIBUTE],
+        });
+    }
+    if (root && root !== screen && root !== temporaryLayerHost) {
         observer?.observe?.(root, {
             attributes: true,
             attributeFilter: ['data-yuzi-phone-theme', 'lang'],

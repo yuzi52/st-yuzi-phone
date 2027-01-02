@@ -3,26 +3,23 @@ import { escapeHtml as esc, escapeHtmlAttr as attr } from '../../utils/dom-escap
 import { createLibraryLoader } from '../../utils/observers.js';
 import { buildSettingsPageFrame } from '../layout/primitives.js';
 import { bindSettingsGroupedControls } from '../ui/settings-controls.js';
-import { showSettingsSheet, showSettingsActionSheet } from '../ui/settings-layer.js';
+import { showSettingsSheet, showSettingsActionSheet, showSettingsOptionSheet } from '../ui/settings-layer.js';
 import { showConfirmDialog } from '../ui/confirm-dialog.js';
 import { showToast } from '../ui/toast.js';
-import { CHEVRON_HTML, iosActionRow, iosGroup, iosMiniBtn, iosSegRow, iosStepperRow, iosSwitchControl } from '../ui/ios-builders.js';
-import { openNumericInputSheet } from '../ui/page-helpers.js';
+import { CHEVRON_HTML, iosActionRow, iosEntryRow, iosFooter, iosGroup, iosInputRow, iosMiniBtn, iosSegRow, iosStepperRow, iosSwitchControl, iosSwitchRow } from '../ui/ios-builders.js';
+import { createBusyRunner, createObjectUrlPool, openNumericInputSheet } from '../ui/page-helpers.js';
 import { pickImageFiles } from '../services/media-upload/raw-picker.js';
 import { bodyDialogueService as service } from '../../body-dialogue/runtime.js';
 import { openPersonPicker } from '../../person-picker/sheet.js';
 import { addDialoguePeople, prepareDialoguePeople } from '../../person-picker/dialogue.js';
-import {
-    BODY_DIALOGUE_NUMBERS, bodyDialogueDefaultPrompts, composeBodyDialoguePrompt,
-    hasBodyDialogueFeatures, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage,
-} from '../../body-dialogue/config.js';
+import { BODY_DIALOGUE_NUMBERS, bodyDialogueDefaultPrompts, composeBodyDialoguePrompt, hasBodyDialogueFeatures, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from '../../body-dialogue/config.js';
 import { createDialogueImages, createDialogueView } from '../../body-dialogue/renderer.js';
 import { copyDialogueAsset, randomDialogueAppearance, readDialogueLibrary } from '../../body-dialogue/resources.js';
 import { bodyDialogueRepository } from '../../body-dialogue/repository.js';
 import { BODY_DIALOGUE_PACK_BYTES, readBodyDialoguePeoplePack } from '../../body-dialogue/people-pack.js';
 import { pickJsonPackFile } from '../../qq-v2/ui/json-pack-actions.js';
 import { downloadTextFile } from '../services/media-upload/download.js';
-import { createBodyModuleSettings } from './body-modules.js';
+import { buildBodyDisclosureHtml, buildBodyPromptEditorHtml, createBodyModuleSettings, toggleBodyDisclosure } from './body-modules.js';
 import { BODY_DIALOGUE_EMOTIONS } from '../../body-dialogue/emotions.js';
 import { normalizeQQContactVoice } from '../../qq-v2/voice/contact-voice.js';
 
@@ -40,44 +37,84 @@ const SELECTS = {
     quote: ['装饰引号', { tail: '末尾 ”', pair: '两侧「」' }],
 };
 const SLOT_LIBRARY = { avatar: 'avatar', frame: 'avatar-frame', bubble: 'bubble' };
+const PREVIEW_REBUILD_KEYS = ['base', 'bubble', 'avatar', 'emotion', 'voice', 'bilingual'];
+const VOICE_MODES = [['tone', '语气标记'], ['prosody', '语速与表现力'], ['punctuation', '标点表达']];
 
 const bodySwitch = (key, checked, label, disabled = false) => iosSwitchControl({ role: 'switch', checked, disabled, ariaLabel: label, attrs: `data-body-setting="${key}"` });
-const bodySwitchRow = (key, checked, label, disabled = false) => `<label class="phone-ios-row${disabled ? ' is-disabled' : ''}"><span class="phone-ios-row-label">${esc(label)}</span>${bodySwitch(key, checked, label, disabled)}</label>`;
+const bodySwitchRow = (key, checked, label, disabled = false) => iosSwitchRow({ label, checked, disabled, role: 'switch', ariaLabel: label, inputAttrs: `data-body-setting="${key}"` });
 const bodyAction = (id, label, danger = false) => iosActionRow({ label, danger, attrs: `data-body-action="${id}"` });
 const loadAssetBlob = asset => (asset.blob ? Promise.resolve(asset) : bodyDialogueRepository.getMedia(asset.mediaId));
+const htmlToNodes = (html) => { const tpl = document.createElement('template'); tpl.innerHTML = html; return [...tpl.content.children]; };
+
+function buildPersonRowHtml(person, { selecting, selected, cachedUrl }) {
+    const avatarHtml = cachedUrl
+        ? `<img class="phone-ios-thumb" src="${attr(cachedUrl)}" alt="">`
+        : `<span class="yuzi-body-person-initial" data-body-avatar-person="${attr(person.id)}">${esc(Array.from(person.name)[0] || '?')}</span>`;
+    const fav = Boolean(person.favorite);
+    const btnAttrs = selecting
+        ? `data-body-person-select="${attr(person.id)}" aria-pressed="${selected}"`
+        : `data-body-person="${attr(person.id)}"`;
+    const checkHtml = selecting
+        ? `<span class="yuzi-body-person-check${selected ? ' is-checked' : ''}" aria-hidden="true">${selected ? CHECK_ICON : ''}</span>`
+        : '';
+    const labelHtml = selecting
+        ? `<span class="phone-ios-row-label yuzi-body-person-name-wrap"><span class="phone-ios-row-title">${esc(person.name)}</span>${fav ? `<span class="yuzi-body-star-mark is-inline" aria-label="已收藏">${starIcon(true, 14)}</span>` : ''}</span>`
+        : `<span class="phone-ios-row-label phone-ios-row-title">${esc(person.name)}</span>`;
+    const tailHtml = selecting
+        ? ''
+        : `<button type="button" class="yuzi-body-person-fav${fav ? ' is-favorite' : ''}" data-body-person-fav="${attr(person.id)}" aria-label="${attr(`${fav ? '取消收藏' : '收藏'}${person.name}`)}" aria-pressed="${fav}">${starIcon(fav, 18)}</button>${CHEVRON_HTML}`;
+    return `<div class="yuzi-body-person-item"><button type="button" class="phone-ios-row is-tappable yuzi-body-person-main" ${btnAttrs}>${checkHtml}${avatarHtml}${labelHtml}</button>${tailHtml}</div>`;
+}
 
 export function createBodyDialoguePage({ container, state, render, pageRuntime }) {
     let config = service.readConfig(), drafts = { ...config.prompts }, people = [], scope = service.getScope();
-    let disposed = false, busy = false, loadVersion = 0, groupedCleanup = () => {}, previewViews = [], previewFrame = null;
-    let peopleImages = createDialogueImages();
-    const personAvatarUrls = new Map();
-    let peopleQuery = '', peopleFilter = 'all', peopleSelecting = false, composingPeopleSearch = false;
-    const selectedPeopleIds = new Set();
+    let disposed = false, loadVersion = 0, groupedCleanup = () => {}, previewViews = [], previewFrame = null;
+    let peopleImages = createDialogueImages(), peopleQuery = '', peopleFilter = 'all', peopleSelecting = false, composingPeopleSearch = false;
+    const personAvatarUrls = new Map(), selectedPeopleIds = new Set(), expanded = new Set();
     let backgroundImages = createDialogueImages(), backgroundValue = null, backgroundMediaId = '', backgroundVersion = 0;
-    let sheet = null, personDraft = null, personCard = '', personVersion = 0;
-    let pickerDefaults = {};
-    let cancelPackPick = () => {}, confirmation = null;
-    const expanded = new Set();
-    let styleRows = {}, activeStyleRows = [];
+    let sheet = null, personDraft = null, personCard = '', personVersion = 0, pickerDefaults = {};
+    let cancelPackPick = () => {}, confirmation = null, styleRows = {}, activeStyleRows = [];
 
     const q = selector => container.querySelector(selector);
     const toast = (msg, err = false) => { if (!disposed) showToast(container, msg, err, pageRuntime); };
-    const validPerson = token => !disposed && token === personVersion && service.getScope().card === personCard;
     const handleError = error => toast(error?.message || '操作失败，请重试', true);
+    const runner = createBusyRunner({ isActive: () => !disposed, onError: handleError });
+    const validPerson = token => !disposed && token === personVersion && service.getScope().card === personCard;
+    const startPersonOp = () => {
+        const card = service.getScope().card;
+        if (!card) return null;
+        personCard = card;
+        return { card, token: ++personVersion };
+    };
     const moduleSettings = createBodyModuleSettings({ container, pageRuntime, onChange: () => { if (!disposed) updateInjection(); } });
     const canUseStrictNamed = () => config.base && (config.avatar || config.voice);
     const closeSheet = () => { sheet?.close(); sheet = null; };
     const closeConfirmation = () => { confirmation?.close(); confirmation = null; };
-    const resetPeopleImages = () => {
-        peopleImages.dispose();
-        peopleImages = createDialogueImages();
-        personAvatarUrls.clear();
+    const resetOverlays = () => { personVersion++; backgroundVersion++; cancelPackPick(); closeSheet(); closeConfirmation(); };
+    const openConfirm = (title, message, onConfirm, confirmText, options = {}) => {
+        closeSheet(); closeConfirmation();
+        confirmation = showConfirmDialog(container, title, message, onConfirm, confirmText, '取消', pageRuntime, options);
     };
+    const openManagedSheet = ({ onCleanup, ...opts }) => {
+        closeSheet();
+        const urls = createObjectUrlPool();
+        let alive = true;
+        const created = showSettingsSheet({
+            ...opts, runtime: pageRuntime,
+            onClose: () => { alive = false; onCleanup?.(); urls.dispose(); },
+        });
+        if (!created) return null;
+        sheet = created;
+        return { sheet: created, overlay: created.overlay, urls, isAlive: () => alive };
+    };
+    const loadBlobUrl = (asset, guard, urls, key, onUrl) => {
+        void loadAssetBlob(asset).then((media) => {
+            if (guard() && media?.blob) onUrl(urls.create(media.blob, key));
+        }).catch(handleError);
+    };
+    const resetPeopleImages = () => { peopleImages.dispose(); peopleImages = createDialogueImages(); personAvatarUrls.clear(); };
     const resetPeopleControls = () => {
-        peopleQuery = '';
-        peopleFilter = 'all';
-        peopleSelecting = false;
-        selectedPeopleIds.clear();
+        peopleQuery = ''; peopleFilter = 'all'; peopleSelecting = false; selectedPeopleIds.clear();
         const search = q('[data-body-people-search]');
         if (search) search.value = '';
     };
@@ -86,29 +123,28 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         { runtime: pageRuntime, multiple: false, maxSizeMB: 8, onError: msg => { if (isCurrent()) toast(msg, true); } },
     );
 
-    const promptEditor = (key, owner) => {
-        const dirty = drafts[key] !== config.prompts[key], id = `yuzi-body-prompt-${owner}`;
-        return `<div class="yuzi-body-prompt-editor"><label class="phone-ios-field-label" for="${id}">${PROMPT_LABELS[key]}</label>
-            <textarea class="phone-ios-field" id="${id}" data-body-prompt="${key}">${esc(drafts[key])}</textarea>
-            <div class="yuzi-body-prompt-actions">${iosMiniBtn({ label: '恢复默认', attrs: `data-body-restore="${key}"` })}<span class="phone-ios-badge is-danger" data-body-dirty="${key}"${dirty ? '' : ' hidden'}>未保存</span>${iosMiniBtn({ label: '保存', disabled: !dirty || busy, attrs: `data-body-save="${key}"` })}</div></div>`;
-    };
-    const disclosure = (id, title, content, toggle = '') => `<div class="yuzi-body-module">
-        <div class="yuzi-body-module-head"><button type="button" class="phone-ios-row is-tappable" data-body-expand="${id}" aria-expanded="${expanded.has(id)}" aria-controls="yuzi-body-panel-${id}"><span class="phone-ios-row-label">${esc(title)}</span>${CHEVRON_HTML}</button>${toggle ? bodySwitch(toggle, config[toggle], title) : ''}</div>
-        <div class="yuzi-body-module-content" id="yuzi-body-panel-${id}"${expanded.has(id) ? '' : ' hidden'}>${content}</div></div>`;
+    const promptEditor = (key, owner) => buildBodyPromptEditorHtml({
+        id: `yuzi-body-prompt-${owner}`, label: PROMPT_LABELS[key], value: drafts[key],
+        dirty: drafts[key] !== config.prompts[key], busy: runner.busy,
+        textareaAttrs: `data-body-prompt="${key}"`, restoreAttrs: `data-body-restore="${key}"`,
+        dirtyAttrs: `data-body-dirty="${key}"`, saveAttrs: `data-body-save="${key}"`,
+    });
+    const disclosure = (id, title, content, toggle = '') => buildBodyDisclosureHtml({
+        panelId: `yuzi-body-panel-${id}`, title, content, expanded: expanded.has(id),
+        expandAttr: `data-body-expand="${id}"`, toggleHtml: toggle ? bodySwitch(toggle, config[toggle], title) : '',
+    });
     const numberRow = (key) => {
         const [label, min, max, step, unit] = BODY_DIALOGUE_NUMBERS[key];
         return iosStepperRow({
             inputId: `yuzi-body-${key}`, label, value: config[key], min, max, step, inputStep: step, unit,
-            repeat: true, editable: true, editableAttrs: `data-body-number="${key}" aria-label="设置${label}"`,
-            inputAttrs: `data-body-setting="${key}"`,
+            repeat: true, editable: true, editableAttrs: `data-body-number="${key}" aria-label="设置${label}"`, inputAttrs: `data-body-setting="${key}"`,
         });
     };
     const selectRow = (key) => {
         const [label, options] = SELECTS[key];
         return iosSegRow({
-            selectId: `yuzi-body-${key}`, label, value: config[key], rowClass: 'yuzi-body-segment-row',
-            selectClass: '', selectAttrs: `data-body-setting="${key}"`,
-            options: Object.entries(options).map(([value, text]) => ({ value, label: text })),
+            selectId: `yuzi-body-${key}`, label, value: config[key], rowClass: 'yuzi-body-segment-row', selectClass: '',
+            selectAttrs: `data-body-setting="${key}"`, options: Object.entries(options).map(([value, text]) => ({ value, label: text })),
         });
     };
     const colorRow = (key, label, fallback) => `<label class="phone-ios-row"><span class="phone-ios-row-label">${label}</span><input class="yuzi-body-color" type="color" data-body-setting="${key}" value="${attr(config[key] || fallback)}" aria-label="${label}"></label>`;
@@ -123,7 +159,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     function updateDrafts() {
         container.querySelectorAll('[data-body-prompt]').forEach(el => { if (el.value !== drafts[el.dataset.bodyPrompt]) el.value = drafts[el.dataset.bodyPrompt]; });
         container.querySelectorAll('[data-body-dirty]').forEach(el => { el.hidden = drafts[el.dataset.bodyDirty] === config.prompts[el.dataset.bodyDirty]; });
-        container.querySelectorAll('[data-body-save]').forEach(btn => { btn.disabled = busy || drafts[btn.dataset.bodySave] === config.prompts[btn.dataset.bodySave]; });
+        container.querySelectorAll('[data-body-save]').forEach(btn => { btn.disabled = runner.busy || drafts[btn.dataset.bodySave] === config.prompts[btn.dataset.bodySave]; });
     }
     const getVisiblePeople = () => {
         const keyword = peopleQuery.trim().toLocaleLowerCase();
@@ -139,7 +175,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         const images = peopleImages;
         if (!q('#yuzi-body-panel-people')) return;
         const existingIds = new Set(people.map(p => p.id));
-        for (const id of [...selectedPeopleIds]) if (!existingIds.has(id)) selectedPeopleIds.delete(id);
+        for (const id of selectedPeopleIds) if (!existingIds.has(id)) selectedPeopleIds.delete(id);
         const hasCard = Boolean(scope.card), hasPeople = hasCard && people.length > 0;
         if (!hasPeople) { peopleSelecting = false; selectedPeopleIds.clear(); }
 
@@ -179,16 +215,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                     : kw ? (peopleFilter === 'favorite' ? `收藏中未找到“${kw}”` : `未找到名为“${kw}”的人物`) : '还没有收藏的人物，点列表右侧星标即可收藏';
                 list.innerHTML = `<p class="phone-ios-row-empty">${esc(emptyText)}</p>`;
             } else {
-                list.innerHTML = visible.map((person) => {
-                    const cachedUrl = person.avatar?.mediaId ? personAvatarUrls.get(person.avatar.mediaId) : '';
-                    const avatarHtml = cachedUrl ? `<img class="phone-ios-thumb" src="${attr(cachedUrl)}" alt="">`
-                        : `<span class="yuzi-body-person-initial" data-body-avatar-person="${attr(person.id)}">${esc(Array.from(person.name)[0] || '?')}</span>`;
-                    if (peopleSelecting) {
-                        const checked = selectedPeopleIds.has(person.id);
-                        return `<div class="yuzi-body-person-item"><button type="button" class="phone-ios-row is-tappable yuzi-body-person-main" data-body-person-select="${attr(person.id)}" aria-pressed="${checked}"><span class="yuzi-body-person-check${checked ? ' is-checked' : ''}" aria-hidden="true">${checked ? CHECK_ICON : ''}</span>${avatarHtml}<span class="phone-ios-row-label yuzi-body-person-name-wrap"><span class="phone-ios-row-title">${esc(person.name)}</span>${person.favorite ? `<span class="yuzi-body-star-mark is-inline" aria-label="已收藏">${starIcon(true, 14)}</span>` : ''}</span></button></div>`;
-                    }
-                    return `<div class="yuzi-body-person-item"><button type="button" class="phone-ios-row is-tappable yuzi-body-person-main" data-body-person="${attr(person.id)}">${avatarHtml}<span class="phone-ios-row-label phone-ios-row-title">${esc(person.name)}</span></button><button type="button" class="yuzi-body-person-fav${person.favorite ? ' is-favorite' : ''}" data-body-person-fav="${attr(person.id)}" aria-label="${attr(`${person.favorite ? '取消收藏' : '收藏'}${person.name}`)}" aria-pressed="${Boolean(person.favorite)}">${starIcon(Boolean(person.favorite), 18)}</button>${CHEVRON_HTML}</div>`;
-                }).join('');
+                list.innerHTML = visible.map(person => buildPersonRowHtml(person, {
+                    selecting: peopleSelecting, selected: selectedPeopleIds.has(person.id),
+                    cachedUrl: person.avatar?.mediaId ? personAvatarUrls.get(person.avatar.mediaId) : '',
+                })).join('');
                 const byId = new Map(visible.map(p => [p.id, p]));
                 list.querySelectorAll('[data-body-avatar-person]').forEach((avatar) => {
                     const person = byId.get(avatar.dataset.bodyAvatarPerson);
@@ -210,7 +240,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         setHidden('[data-body-people-batch-actions]', !hasCard || !peopleSelecting);
         const delBtn = q('[data-body-action="delete-selected-people"]');
         if (delBtn) {
-            delBtn.disabled = busy || !selectedPeopleIds.size;
+            delBtn.disabled = runner.busy || !selectedPeopleIds.size;
             delBtn.textContent = selectedPeopleIds.size ? `删除所选 (${selectedPeopleIds.size})` : '删除所选';
         }
         setText('[data-body-scope]', (scope.name || '未选择角色卡') + (scope.card ? ' · 同一卡不同聊天共用' : ''));
@@ -272,8 +302,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             const value = config[input.dataset.bodySetting];
             if (input.type === 'checkbox') input.checked = value;
             else if (input.value !== String(value) && !(input.type === 'color' && !value)) {
-                input.value = value;
-                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.value = value; input.dispatchEvent(new Event('input', { bubbles: true }));
             }
         });
         for (const [setting, enabled] of [['strictNamed', canUseStrictNamed()], ['readOriginal', config.bilingual]]) {
@@ -292,24 +321,24 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             + selectRow('align') + numberRow('nameSize') + colorRow('nameColor', '姓名强调色', '#aa526c')
             + numberRow('fontSize') + numberRow('lineHeight') + colorRow('textColor', '对白文字色', '#253047')
             + numberRow('width') + numberRow('spacing') + numberRow('avatarSize') + selectRow('avatarShape');
-        styleRows = Object.fromEntries([
-            ['bubble', colorRow('bubbleColor', '通用气泡底色', '#ffffff')
-                + `<button type="button" class="phone-ios-row is-tappable" data-body-action="bubble-background"><span class="phone-ios-row-label">通用气泡背景</span><span class="phone-ios-row-value" data-body-background-value></span></button>`
-                + numberRow('radius') + numberRow('paddingInline')],
-            ['quote', selectRow('quote') + numberRow('quoteSize') + colorRow('quoteColor', '引号颜色', '#aa526c')],
-        ].map(([mode, html]) => {
-            const tpl = document.createElement('template');
-            tpl.innerHTML = html;
-            return [mode, [...tpl.content.children]];
-        }));
+        styleRows = {
+            bubble: htmlToNodes(
+                colorRow('bubbleColor', '通用气泡底色', '#ffffff')
+                + iosEntryRow({ label: '通用气泡背景', attrs: 'data-body-action="bubble-background"', valueWrapAttrs: 'data-body-background-value', chevron: false })
+                + numberRow('radius') + numberRow('paddingInline'),
+            ),
+            quote: htmlToNodes(selectRow('quote') + numberRow('quoteSize') + colorRow('quoteColor', '引号颜色', '#aa526c')),
+        };
         activeStyleRows = [];
 
         const voiceSubHtml = promptEditor('name', 'voice')
-            + bodySwitchRow('preGenerate', config.preGenerate, '语音预生成') + '<p class="phone-ios-group-footer">正文生成完成后，按顺序提前生成最新一楼的对白语音，仅缓存，不自动播放。</p>'
-            + bodySwitchRow('reroll', config.reroll, '重roll') + '<p class="phone-ios-group-footer">已有语音时，在播放键旁显示重roll按钮；重新生成后播放，成功替换旧语音，失败保留。</p>'
-            + bodySwitchRow('readOriginal', config.readOriginal, '朗读双语', !config.bilingual) + '<p class="phone-ios-group-footer">开启读上方原文，关闭读下方译文。</p>'
-            + [['tone', '语气标记'], ['prosody', '语速与表现力'], ['punctuation', '标点表达']].map(([k, l]) => disclosure(k, l, promptEditor(k, k), k)).join('')
-            + '<p class="phone-ios-group-footer">共用设置 → TTS 的当前连接，点击对白尾部播放。</p>';
+            + [
+                ['preGenerate', '语音预生成', '正文生成完成后，按顺序提前生成最新一楼的对白语音，仅缓存，不自动播放。', false],
+                ['reroll', '重roll', '已有语音时，在播放键旁显示重roll按钮；重新生成后播放，成功替换旧语音，失败保留。', false],
+                ['readOriginal', '朗读双语', '开启读上方原文，关闭读下方译文。', !config.bilingual],
+            ].map(([k, l, tip, off]) => bodySwitchRow(k, config[k], l, off) + iosFooter(tip)).join('')
+            + VOICE_MODES.map(([k, l]) => disclosure(k, l, promptEditor(k, k), k)).join('')
+            + iosFooter('共用设置 → TTS 的当前连接，点击对白尾部播放。');
 
         const peoplePanelHtml = `<div class="yuzi-body-people-tools" data-body-people-tools hidden>
             <div class="yuzi-body-people-search"><span class="yuzi-body-people-search-icon" aria-hidden="true">${SEARCH_ICON}</span><input type="search" class="phone-ios-field yuzi-body-people-search-input" data-body-people-search value="${attr(peopleQuery)}" placeholder="搜索人物名字" aria-label="搜索人物名字" autocomplete="off"><button type="button" class="yuzi-body-people-search-clear" data-body-action="clear-people-search" aria-label="清空搜索"${peopleQuery ? '' : ' hidden'}>×</button></div>
@@ -334,17 +363,17 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                         + '<div data-body-module-list></div>',
                 }),
                 iosGroup({ header: '人物', body: disclosure('people', '人物管理', peoplePanelHtml) }),
-                '<p class="phone-ios-group-footer" data-body-scope></p>',
+                iosFooter('', { attrs: 'data-body-scope' }),
                 iosGroup({ header: '美化', body: '<div class="yuzi-body-preview" data-body-preview></div>' + disclosure('style', '美化参数', styleHtml) }),
-                iosGroup({ body: disclosure('injection', t('查看写入内容'), `<p class="phone-ios-group-footer">${t('角色卡主世界书 · D0 · 顺序 999 · 蓝灯')}</p><pre class="yuzi-body-injection"></pre>`) }),
-                '<p class="phone-ios-group-footer" data-body-status role="status"></p>',
+                iosGroup({ body: disclosure('injection', t('查看写入内容'), `${iosFooter(t('角色卡主世界书 · D0 · 顺序 999 · 蓝灯'))}<pre class="yuzi-body-injection"></pre>`) }),
+                iosFooter('', { role: 'status', attrs: 'data-body-status' }),
                 iosGroup({ body: bodyAction('sync', '重新同步世界书') }),
             ].join(''),
         });
         updateStyleRows();
         moduleSettings.mount(q('[data-body-module-list]'));
         paintPreview(); updatePeople(); updateBubbleBackground();
-        groupedCleanup = bindSettingsGroupedControls(container, pageRuntime, () => !busy && !disposed);
+        groupedCleanup = bindSettingsGroupedControls(container, pageRuntime, () => !runner.busy && !disposed);
         q('.phone-settings-scroll').scrollTop = scrollTop;
         updateStatus();
     }
@@ -355,56 +384,49 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         if (disposed || token !== loadVersion || nextScope.card !== service.getScope().card) return;
         scope = nextScope; people = records; updatePeople({ resetImages: true });
     }
-    async function save(next, promptKey = '') {
-        if (busy || disposed) return;
+    function save(next, promptKey = '') {
         const previous = config;
-        busy = true; updateDrafts();
-        try {
+        return runner.run(async () => {
             const status = await service.saveConfig(next);
             if (disposed) return;
             config = service.readConfig();
             if (promptKey && drafts[promptKey] === next.prompts[promptKey]) drafts[promptKey] = config.prompts[promptKey];
             if (status?.state === 'error') toast(`设置已保存；${status.message}`, true);
-        } catch (error) { handleError(error); }
-        finally {
-            config = service.readConfig(); busy = false;
-            for (const key of Object.keys(drafts)) if (drafts[key] === previous.prompts[key]) drafts[key] = config.prompts[key];
-            if (!disposed) {
-                updateControls();
-                if (['base', 'bubble', 'avatar', 'emotion', 'voice', 'bilingual'].some(key => previous[key] !== config[key])) paintPreview();
-                else updatePreview();
-            }
-        }
+        }, {
+            onStart: updateDrafts,
+            onFinally: () => {
+                config = service.readConfig();
+                for (const key of Object.keys(drafts)) if (drafts[key] === previous.prompts[key]) drafts[key] = config.prompts[key];
+                if (!disposed) {
+                    updateControls();
+                    if (PREVIEW_REBUILD_KEYS.some(key => previous[key] !== config[key])) paintPreview(); else updatePreview();
+                }
+            },
+        });
     }
-    async function exportPeople() {
+    function exportPeople() {
         const card = service.getScope().card;
-        busy = true;
-        try {
+        return runner.run(async () => {
             const pack = await service.exportPeople(card);
             if (disposed || service.getScope().card !== card) return;
             downloadTextFile('玉子手机-正文人物配置.json', JSON.stringify(pack), 'application/json');
             toast(`已导出全部 ${pack.people.length} 位人物`);
-        } catch (error) { handleError(error); }
-        finally { busy = false; }
+        });
     }
     function importPeople() {
         cancelPackPick();
         personCard = service.getScope().card;
         const card = personCard, token = ++personVersion;
         cancelPackPick = pickJsonPackFile(async (source) => {
-            if (!validPerson(token)) return;
-            busy = true;
-            let incoming, existing;
-            try {
-                incoming = await readBodyDialoguePeoplePack(source, () => validPerson(token));
-                existing = await service.listPeople();
-            }
-            finally { busy = false; }
-            if (!validPerson(token)) return;
+            const loaded = await runner.run(async () => [
+                await readBodyDialoguePeoplePack(source, () => validPerson(token)),
+                await service.listPeople(),
+            ], { guard: () => validPerson(token), rethrow: true });
+            if (!loaded || !validPerson(token)) return;
+            const [incoming, existing] = loaded;
             const names = new Set(existing.map(p => p.name));
             const duplicates = incoming.filter(p => names.has(p.name)).length;
             const favorites = incoming.filter(p => p.favorite).length;
-            closeSheet(); closeConfirmation();
             const content = duplicates ? document.createElement('label') : null;
             if (content) {
                 content.className = 'phone-ios-row';
@@ -413,158 +435,143 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
             const message = `将导入当前角色卡「${service.getScope().name}」的 ${incoming.length} 位人物${favorites ? `（含 ${favorites} 位收藏）` : ''}。`
                 + (duplicates ? `\n其中 ${duplicates} 位与本地同名，默认保留本地；开启覆盖将替换其整套配置（含收藏状态），其他人物不受影响。` : '')
                 + '\n音色使用你的 TTS 连接；不导入密钥，也不自动开启正文模块。';
-            confirmation = showConfirmDialog(container, '导入人物配置', message, () => {
-                if (busy || !validPerson(token)) return;
-                busy = true;
+            openConfirm('导入人物配置', message, () => {
                 const overwrite = content?.querySelector('[data-people-overwrite]')?.checked === true;
-                void service.importPeople(card, incoming, overwrite, () => validPerson(token)).then(async (counts) => {
+                void runner.run(async () => {
+                    const counts = await service.importPeople(card, incoming, overwrite, () => validPerson(token));
                     if (!validPerson(token)) return;
                     await loadPeople();
                     toast(`已新增 ${counts.added} 位，覆盖 ${counts.replaced} 位，保留 ${counts.skipped} 位同名人物`);
-                }).catch(handleError).finally(() => { busy = false; });
-            }, '导入', '取消', pageRuntime, { content });
+                }, { guard: () => validPerson(token) });
+            }, '导入', { content });
         }, { runtime: pageRuntime, maxBytes: BODY_DIALOGUE_PACK_BYTES, onError: msg => { if (validPerson(token)) toast(msg, true); } });
     }
-    async function togglePersonFavorite(id) {
-        const card = service.getScope().card, target = people.find(p => p.id === id);
-        if (!card || busy || !target) return;
-        personCard = card; const token = ++personVersion; busy = true;
-        try {
-            const saved = await service.setPersonFavorite(card, id, !target.favorite);
-            if (!validPerson(token)) return;
+    function togglePersonFavorite(id) {
+        if (runner.busy) return;
+        const target = people.find(p => p.id === id), op = target && startPersonOp();
+        if (!op) return;
+        return runner.run(async () => {
+            const saved = await service.setPersonFavorite(op.card, id, !target.favorite);
+            if (!validPerson(op.token)) return;
             const idx = people.findIndex(p => p.id === saved.id);
             if (idx >= 0) people[idx] = saved;
             updatePeople();
             toast(saved.favorite ? `已收藏“${saved.name}”` : `已取消收藏“${saved.name}”`);
-        } catch (error) { handleError(error); }
-        finally { busy = false; if (!disposed) updatePeople(); }
+        }, () => { if (!disposed) updatePeople(); });
     }
     function deleteSelectedPeople() {
-        const card = service.getScope().card, targets = people.filter(p => selectedPeopleIds.has(p.id));
-        if (!card || busy || !targets.length) return;
-        personCard = card; const token = ++personVersion;
-        closeSheet(); closeConfirmation();
+        const targets = people.filter(p => selectedPeopleIds.has(p.id));
+        const op = !runner.busy && targets.length ? startPersonOp() : null;
+        if (!op) return;
         const previewNames = targets.length <= 5 ? `\n包括：${targets.map(p => p.name).join('、')}` : '';
-        confirmation = showConfirmDialog(container, '删除选中人物', `确定删除选中的 ${targets.length} 位人物资料？不会删除 QQ 仓库的原素材。${previewNames}`, () => {
-            if (busy || !validPerson(token)) return;
-            busy = true; updatePeople();
-            void service.deletePeople(card, targets.map(p => p.id)).then(async (removed) => {
-                if (!validPerson(token)) return;
+        openConfirm('删除选中人物', `确定删除选中的 ${targets.length} 位人物资料？不会删除 QQ 仓库的原素材。${previewNames}`, () => {
+            void runner.run(async () => {
+                const removed = await service.deletePeople(op.card, targets.map(p => p.id));
+                if (!validPerson(op.token)) return;
                 peopleSelecting = false; selectedPeopleIds.clear();
                 await loadPeople();
                 toast(`已删除 ${removed.length} 位人物`);
-            }).catch(handleError).finally(() => { busy = false;
-            if (!disposed) updatePeople(); });
-        }, `删除 (${targets.length})`, '取消', pageRuntime);
+            }, { guard: () => validPerson(op.token), onStart: updatePeople, onFinally: () => { if (!disposed) updatePeople(); } });
+        }, `删除 (${targets.length})`);
     }
     function pickPeople() {
-        if (busy || !service.getScope().card) return;
+        if (runner.busy || !service.getScope().card) return;
         sheet = openPersonPicker({
             container, runtime: pageRuntime,
             async onSubmit(entries, options, target, current) {
                 const message = await addDialoguePeople(entries, options, target, current);
-                return () => {
-                    resetPeopleControls();
-                    void loadPeople().catch(handleError);
-                    toast(message);
-                };
+                return () => { resetPeopleControls(); void loadPeople().catch(handleError); toast(message); };
             },
         });
     }
     async function editPerson(person) {
-        if (!service.getScope().card || busy) return;
-        personCard = service.getScope().card; const token = ++personVersion;
+        const op = !runner.busy ? startPersonOp() : null;
+        if (!op) return;
         pickerDefaults = {};
         personDraft = person ? { ...structuredClone(person), favorite: Boolean(person.favorite) } : { name: '', favorite: false, language: '', avatar: null, frame: null, bubble: null, voice: null };
         personDraft.emotionAvatars ||= {};
         if (!person) {
-            busy = true;
-            try { Object.assign(personDraft, await randomDialogueAppearance()); }
-            catch (error) { handleError(error); }
-            finally { busy = false; }
+            await runner.run(async () => { Object.assign(personDraft, await randomDialogueAppearance()); });
             pickerDefaults = { avatar: personDraft.avatar, voice: personDraft.voice };
         }
-        if (validPerson(token)) showPerson();
+        if (validPerson(op.token)) showPerson();
     }
     function showPerson() {
         if (!validPerson(personVersion)) return;
         const draft = personDraft, token = personVersion;
-        closeSheet();
         let picker;
-        const urls = []; let alive = true;
-        const release = () => {
-            alive = false;
-            picker?.close();
-            urls.splice(0).forEach(url => URL.revokeObjectURL(url));
-        };
         const slots = [['avatar', '默认头像'], ...(config.emotion ? [['emotions', '情绪头像']] : []), ['frame', '头像框'], ['bubble', '气泡'], ['voice', '音色']];
-        sheet = showSettingsSheet({
-            title: draft.id ? '编辑人物' : '新建人物', runtime: pageRuntime, onClose: release, className: 'phone-settings-page', doneText: '保存',
+        const slotValueHtml = (key, label) => (
+            key === 'emotions' ? `${BODY_DIALOGUE_EMOTIONS.filter(({ id }) => draft.emotionAvatars[id]).length} / ${BODY_DIALOGUE_EMOTIONS.length}`
+                : key === 'voice' ? esc(draft.voice?.name || '未设置')
+                    : draft[key] ? `<img class="phone-ios-thumb" alt="${label}" data-person-thumb="${key}">` : '未设置'
+        );
+        const managed = openManagedSheet({
+            title: draft.id ? '编辑人物' : '新建人物', className: 'phone-settings-page', doneText: '保存',
+            onCleanup: () => picker?.close(),
             onDone: (overlay) => {
-                if (busy || !alive || !validPerson(token)) return false;
-                busy = true;
                 const controls = [...overlay.querySelectorAll('button, input')];
-                controls.forEach(c => { c.disabled = true; });
-                void service.savePerson(personCard, draft).then(async (saved) => {
-                    if (!alive || !validPerson(token)) return;
+                void runner.run(async () => {
+                    const saved = await service.savePerson(personCard, draft);
+                    if (!managed.isAlive() || !validPerson(token)) return;
                     closeSheet();
                     const idx = people.findIndex(p => p.id === saved.id), prev = people[idx];
                     if (prev && prev.name === saved.name && prev.avatar?.mediaId === saved.avatar?.mediaId && !(draft.avatar?.blob instanceof Blob)) {
                         people[idx] = saved; updatePeople();
                     } else await loadPeople();
                     toast('人物已保存');
-                }).catch(handleError).finally(() => {
-                    busy = false;
-                    controls.forEach(c => { c.disabled = false; });
-                    if (alive) updatePersonColor();
+                }, {
+                    guard: () => managed.isAlive() && validPerson(token),
+                    onStart: () => controls.forEach(c => { c.disabled = true; }),
+                    onFinally: () => { controls.forEach(c => { c.disabled = false; }); if (managed.isAlive()) updatePersonColor(); },
                 });
                 return false;
             },
             bodyHtml: [
                 iosGroup({
                     body: `<div class="phone-ios-row"><label class="phone-ios-row-label"><span class="phone-ios-field-label">姓名</span><input class="phone-ios-field" data-person-name value="${attr(draft.name)}" placeholder="填写正文中的姓名" autocomplete="off"></label>${draft.id ? '' : iosMiniBtn({ label: '选择人物', attrs: 'data-body-action="pick-name"' })}</div>`
-                        + `<label class="phone-ios-row"><span class="phone-ios-row-label">收藏此人物</span>${iosSwitchControl({ role: 'switch', checked: draft.favorite, ariaLabel: '收藏此人物', attrs: 'data-person-favorite' })}</label>`,
+                        + iosSwitchRow({ label: '收藏此人物', role: 'switch', checked: draft.favorite, ariaLabel: '收藏此人物', inputAttrs: 'data-person-favorite' }),
                 }),
                 iosGroup({
                     header: '形象与声音',
-                    body: slots.map(([key, label]) => `<button type="button" class="phone-ios-row is-tappable" data-person-slot="${key}"><span class="phone-ios-row-label">${label}</span><span class="phone-ios-row-value" data-person-slot-value="${key}">${key === 'emotions' ? `${BODY_DIALOGUE_EMOTIONS.filter(({ id }) => draft.emotionAvatars[id]).length} / ${BODY_DIALOGUE_EMOTIONS.length}` : key === 'voice' ? esc(draft.voice?.name || '未设置') : draft[key] ? `<img class="phone-ios-thumb" alt="${label}" data-person-thumb="${key}">` : '未设置'}${CHEVRON_HTML}</span></button>`).join('')
-                        + `<label class="phone-ios-row"><span class="phone-ios-row-label">语言</span><input class="phone-ios-inline-input" type="text" data-person-language aria-label="语言" value="${attr(normalizeBodyDialogueLanguage(draft.language))}" placeholder="默认" autocomplete="off"></label>`
+                    body: slots.map(([key, label]) => iosEntryRow({ label, attrs: `data-person-slot="${key}"`, valueWrapAttrs: `data-person-slot-value="${key}"`, rawValue: slotValueHtml(key, label) })).join('')
+                        + iosInputRow({ label: '语言', labelClass: 'phone-ios-row-label', value: normalizeBodyDialogueLanguage(draft.language), placeholder: '默认', autocomplete: 'off', inputAttrs: 'data-person-language aria-label="语言"' })
                         + `<div class="phone-ios-row"><span class="phone-ios-row-label">对白文字色</span><div class="phone-ios-row-actions"><input class="yuzi-body-color" type="color" data-person-color aria-label="人物对白文字色">${iosMiniBtn({ label: '恢复默认', attrs: 'data-body-action="reset-person-color"' })}</div></div>`,
                     footer: '头像上传保留原图；仓库素材选取后独立保存。对白文字色默认跟随美化参数，单独设置后固定。',
                 }),
                 draft.id ? iosGroup({ body: bodyAction('delete-person', '删除人物', true) }) : '',
             ].join(''),
         });
-        if (!sheet) return;
-        const overlay = sheet.overlay, color = overlay.querySelector('[data-person-color]'), resetColor = overlay.querySelector('[data-body-action="reset-person-color"]');
+        if (!managed) return;
+        const { overlay, urls, isAlive } = managed;
+        const color = overlay.querySelector('[data-person-color]'), resetColor = overlay.querySelector('[data-body-action="reset-person-color"]');
         const updatePersonColor = () => {
             const custom = normalizeBodyDialogueColor(draft.textColor);
             color.value = custom || service.readConfig().textColor || getComputedStyle(container).getPropertyValue('--yuzi-body-default-text').trim();
             resetColor.disabled = !custom; resetColor.textContent = custom ? '恢复默认' : '跟随默认';
         };
         updatePersonColor();
-        sheet.bind(overlay.querySelector('[data-person-name]'), 'input', e => { draft.name = e.currentTarget.value; });
-        sheet.bind(overlay.querySelector('[data-person-favorite]'), 'change', e => { draft.favorite = e.currentTarget.checked; });
-        sheet.bind(overlay.querySelector('[data-person-language]'), 'input', e => { draft.language = e.currentTarget.value; });
-        sheet.bind(color, 'input', () => { if (!busy && alive && validPerson(token)) {
-            draft.textColor = color.value;
-            updatePersonColor();
-        } });
-        sheet.bind(overlay, 'click', (event) => {
-            if (busy) return;
+        [['[data-person-name]', 'input', 'name', 'value'], ['[data-person-favorite]', 'change', 'favorite', 'checked'], ['[data-person-language]', 'input', 'language', 'value']]
+            .forEach(([sel, ev, key, prop]) => managed.sheet.bind(overlay.querySelector(sel), ev, e => { draft[key] = e.currentTarget[prop]; }));
+        managed.sheet.bind(color, 'input', () => {
+            if (!runner.busy && isAlive() && validPerson(token)) { draft.textColor = color.value; updatePersonColor(); }
+        });
+        managed.sheet.bind(overlay, 'click', (event) => {
+            if (runner.busy) return;
             const slot = event.target.closest('[data-person-slot]')?.dataset.personSlot;
             if (slot === 'emotions') { showEmotionAvatars(); return; }
             if (slot) { void selectAsset(slot).catch(handleError); return; }
             const actionId = event.target.closest('[data-body-action]')?.dataset.bodyAction;
-            if (actionId === 'pick-name' && !draft.id && validPerson(token)) {
+            if (!actionId || !validPerson(token)) return;
+            if (actionId === 'pick-name' && !draft.id) {
                 const copyable = Object.keys(pickerDefaults);
                 picker = openPersonPicker({
                     container: overlay, single: true, copyable, runtime: pageRuntime,
                     async onSubmit(entries, options, target, current) {
-                        const { drafts, missing } = await prepareDialoguePeople(entries, options, current);
+                        const { drafts: pickedList, missing } = await prepareDialoguePeople(entries, options, current);
                         return () => {
-                            if (!alive || !validPerson(token) || !target.current()) return;
-                            const [picked] = drafts;
+                            if (!isAlive() || !validPerson(token) || !target.current()) return;
+                            const [picked] = pickedList;
                             draft.name = picked.name;
                             for (const key of copyable) draft[key] = picked[key] ?? pickerDefaults[key];
                             showPerson();
@@ -572,81 +579,51 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                         };
                     },
                 });
-                return;
-            }
-            if (actionId === 'reset-person-color' && validPerson(token)) {
-                draft.textColor = '';
-                updatePersonColor();
-                return;
-            }
-            if (actionId === 'delete-person' && validPerson(token)) {
-                closeSheet(); closeConfirmation();
-                confirmation = showConfirmDialog(container, '删除人物', `删除“${draft.name}”的正文人物资料？不会删除 QQ 仓库的原素材。`, () => {
-                    if (busy || !validPerson(token)) return;
-                    busy = true;
-                    void service.deletePerson(personCard, draft.id).then(async () => { if (validPerson(token)) await loadPeople(); })
-                        .catch(error => {
-                            if (validPerson(token)) showPerson();
-                            handleError(error);
-                        }).finally(() => { busy = false; });
-                }, '删除', '取消', pageRuntime, { onCancel: () => { if (validPerson(token)) showPerson(); } });
+            } else if (actionId === 'reset-person-color') {
+                draft.textColor = ''; updatePersonColor();
+            } else if (actionId === 'delete-person') {
+                openConfirm('删除人物', `删除“${draft.name}”的正文人物资料？不会删除 QQ 仓库的原素材。`, () => {
+                    void runner.run(async () => {
+                        await service.deletePerson(personCard, draft.id);
+                        if (validPerson(token)) await loadPeople();
+                    }, { guard: () => validPerson(token), onError: (error) => { if (validPerson(token)) showPerson(); handleError(error); } });
+                }, '删除', { onCancel: () => { if (validPerson(token)) showPerson(); } });
             }
         });
         for (const [slot] of slots.filter(([k]) => k !== 'voice' && k !== 'emotions')) {
             const asset = draft[slot], image = overlay.querySelector(`[data-person-thumb="${slot}"]`);
-            if (asset && image) void loadAssetBlob(asset).then((media) => {
-                if (!alive || !validPerson(token) || !image.isConnected || !media?.blob) return;
-                const url = URL.createObjectURL(media.blob); urls.push(url); image.src = url;
-            }).catch(handleError);
+            if (asset && image) loadBlobUrl(asset, () => isAlive() && validPerson(token) && image.isConnected, urls, null, url => { image.src = url; });
         }
     }
     function showEmotionAvatars() {
         if (!validPerson(personVersion) || !config.emotion) return;
-        closeSheet();
-        const draft = personDraft, token = personVersion, urls = new Map();
-        let alive = true;
-        const release = () => {
-            alive = false;
-            urls.forEach(url => URL.revokeObjectURL(url));
-            urls.clear();
-        };
-        sheet = showSettingsSheet({
-            title: '情绪头像', runtime: pageRuntime, className: 'phone-settings-page', onClose: release, doneText: '返回', onDone: () => {
-                showPerson();
-                return false;
-            },
+        const draft = personDraft, token = personVersion;
+        const managed = openManagedSheet({
+            title: '情绪头像', className: 'phone-settings-page', doneText: '返回', onDone: () => { showPerson(); return false; },
             bodyHtml: `<section class="phone-ios-group"><div class="phone-ios-icon-grid yuzi-body-emotion-grid">${BODY_DIALOGUE_EMOTIONS.map(({ id, label }) => `<div class="yuzi-body-emotion-slot"><button type="button" class="phone-ios-icon-cell" data-person-emotion="${id}" aria-label="上传${label}头像"><span class="phone-ios-icon-cell-art"><span data-emotion-placeholder aria-hidden="true">＋</span><img data-emotion-image alt="" hidden></span><span class="phone-ios-icon-cell-label">${label}</span></button>${iosMiniBtn({ label: '清空', danger: true, attrs: `data-clear-emotion="${id}" aria-label="清空${label}头像" hidden` })}</div>`).join('')}</div></section>`,
             footer: '点按头像上传或替换，圆点表示已设置；未设置时使用默认头像。返回后点“保存”生效。',
         });
-        if (!sheet) return;
-        const overlay = sheet.overlay;
+        if (!managed) return;
+        const { overlay, urls, isAlive } = managed;
         const paintEmotion = (id) => {
             const asset = draft.emotionAvatars[id], btn = overlay.querySelector(`[data-person-emotion="${id}"]`);
             const img = btn.querySelector('[data-emotion-image]'), ph = btn.querySelector('[data-emotion-placeholder]');
-            if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
+            urls.revoke(id);
             btn.classList.toggle('is-custom', Boolean(asset));
             overlay.querySelector(`[data-clear-emotion="${id}"]`).hidden = !asset;
-            img.onload = img.onerror = null;
-            img.hidden = true;
-            img.removeAttribute('src');
-            ph.hidden = false;
+            img.onload = img.onerror = null; img.hidden = true; img.removeAttribute('src'); ph.hidden = false;
             if (!asset) return;
-            void loadAssetBlob(asset).then((media) => {
-                if (!alive || !validPerson(token) || draft.emotionAvatars[id] !== asset || !media?.blob) return;
-                const url = URL.createObjectURL(media.blob); urls.set(id, url);
-                img.onload = () => { if (alive) { img.hidden = false; ph.hidden = true; } };
+            loadBlobUrl(asset, () => isAlive() && validPerson(token) && draft.emotionAvatars[id] === asset, urls, id, (url) => {
+                img.onload = () => { if (isAlive()) { img.hidden = false; ph.hidden = true; } };
                 img.onerror = () => { img.hidden = true; ph.hidden = false; };
                 img.src = url;
-            }).catch(handleError);
+            });
         };
         BODY_DIALOGUE_EMOTIONS.forEach(({ id }) => paintEmotion(id));
-        sheet.bind(overlay, 'click', (event) => {
-            if (busy || !alive || !validPerson(token)) return;
+        managed.sheet.bind(overlay, 'click', (event) => {
+            if (runner.busy || !isAlive() || !validPerson(token)) return;
             const uploadId = event.target.closest('[data-person-emotion]')?.dataset.personEmotion;
-            if (uploadId) pickSingleImage(file => {
-                draft.emotionAvatars[uploadId] = { blob: file };
-                paintEmotion(uploadId);
-            }, () => alive && validPerson(token));
+            if (uploadId) pickSingleImage(file => { draft.emotionAvatars[uploadId] = { blob: file }; paintEmotion(uploadId); }, () => isAlive() && validPerson(token));
             const clearId = event.target.closest('[data-clear-emotion]')?.dataset.clearEmotion;
             if (clearId) {
                 draft.emotionAvatars[clearId] = null;
@@ -657,7 +634,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     }
     async function selectAsset(slot) {
         const token = personVersion;
-        const apply = value => {
+        const apply = (value) => {
             if (!validPerson(token)) return;
             // 手动选择或清空后，后续换人都保留这个槽位。
             delete pickerDefaults[slot];
@@ -669,25 +646,23 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         closeSheet();
         if (slot === 'voice') {
             const entries = [null, ...library.voices];
-            sheet = showSettingsSheet({
-                title: '音色仓库', runtime: pageRuntime, doneText: '返回', onDone: () => {
-                    showPerson();
-                    return false;
-                },
-                bodyHtml: `<section class="phone-ios-group" role="listbox" aria-label="音色仓库">${entries.map((entry, idx) => `<button type="button" class="phone-ios-row phone-ios-option" role="option" aria-selected="${(entry?.voiceId || '') === (personDraft.voice?.voiceId || '')}" data-body-voice-index="${idx}"><span class="phone-ios-row-label">${esc(entry?.name || '未设置')}</span><span class="phone-ios-option-check" aria-hidden="true">✓</span></button>`).join('')}</section>`,
+            const close = showSettingsOptionSheet({
+                title: '音色仓库', runtime: pageRuntime, doneText: '返回', onDone: () => { showPerson(); return false; },
+                groups: [{
+                    options: entries.map(entry => ({
+                        value: entry, label: entry?.name || '未设置', allowReselect: true,
+                        selected: (entry?.voiceId || '') === (personDraft.voice?.voiceId || ''),
+                    })),
+                }],
+                onSelect: entry => { if (validPerson(token)) apply(normalizeQQContactVoice(entry)); },
             });
-            if (sheet) sheet.bind(sheet.overlay, 'click', (event) => {
-                const btn = event.target.closest('[data-body-voice-index]');
-                if (!btn || !validPerson(token)) return;
-                apply(normalizeQQContactVoice(entries[Number(btn.dataset.bodyVoiceIndex)]));
-            });
+            if (close) sheet = { close };
             return;
         }
         showImageLibrary({
             assets: library.assets,
             headerHtml: bodyAction('unset', '不使用此素材') + (slot === 'avatar' ? bodyAction('upload', '上传头像') : ''),
-            isCurrent: () => validPerson(token), onReturn: showPerson,
-            onSelect: apply,
+            isCurrent: () => validPerson(token), onReturn: showPerson, onSelect: apply,
             onAction: (actionId, isCurrent) => {
                 if (actionId === 'unset') apply(null);
                 if (actionId === 'upload') pickSingleImage(file => apply({ blob: file }), isCurrent);
@@ -695,72 +670,52 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         });
     }
     function showImageLibrary({ assets, headerHtml = '', isCurrent, onReturn, onSelect, onAction }) {
-        closeSheet();
-        const urls = [];
-        let alive = true, loader;
-        const release = () => {
-            alive = false;
-            loader?.dispose();
-            urls.splice(0).forEach(url => URL.revokeObjectURL(url));
-        };
-        const current = () => alive && isCurrent();
-        sheet = showSettingsSheet({
-            title: '图片资料', runtime: pageRuntime, onClose: release, doneText: '返回', onDone: onReturn ? () => {
-                onReturn();
-                return false;
-            } : null,
+        let loader;
+        const managed = openManagedSheet({
+            title: '图片资料', doneText: '返回', onCleanup: () => loader?.dispose(),
+            onDone: onReturn ? () => { onReturn(); return false; } : null,
             bodyHtml: `${headerHtml ? iosGroup({ body: headerHtml }) : ''}<section class="phone-ios-group"><div class="phone-ios-icon-grid yuzi-body-library">${assets.map((_, i) => `<button type="button" class="phone-ios-icon-cell" data-body-asset-index="${i}" aria-label="选择素材 ${i + 1}"><img class="phone-ios-thumb" alt="素材 ${i + 1}"></button>`).join('')}</div>${assets.length ? '' : '<p class="phone-ios-row-empty">仓库暂无素材</p>'}</section>`,
         });
-        if (!sheet) return;
-        loader = createLibraryLoader({ root: sheet.overlay.querySelector('.phone-ios-sheet-body'), rootMargin: '100px', threshold: 0 });
-        const loadPreview = async btn => {
-            if (!current() || !btn.isConnected) return;
-            const asset = await copyDialogueAsset(assets[Number(btn.dataset.bodyAssetIndex)]);
-            if (!current() || !btn.isConnected) return;
-            const url = URL.createObjectURL(asset.blob);
-            urls.push(url);
-            btn.querySelector('img').src = url;
-        };
-        sheet.overlay.querySelectorAll('[data-body-asset-index]').forEach(btn => loader.loadWhenVisible(btn, loadPreview));
-        sheet.bind(sheet.overlay, 'click', (event) => {
-            const btn = event.target.closest('button'); if (!btn || busy || !current()) return;
+        if (!managed) return;
+        const { overlay, urls, isAlive } = managed, current = () => isAlive() && isCurrent();
+        loader = createLibraryLoader({ root: overlay.querySelector('.phone-ios-sheet-body'), rootMargin: '100px', threshold: 0 });
+        overlay.querySelectorAll('[data-body-asset-index]').forEach(btn => loader.loadWhenVisible(btn, async (target) => {
+            if (!current() || !target.isConnected) return;
+            const asset = await copyDialogueAsset(assets[Number(target.dataset.bodyAssetIndex)]);
+            if (current() && target.isConnected) target.querySelector('img').src = urls.create(asset.blob);
+        }));
+        managed.sheet.bind(overlay, 'click', (event) => {
+            const btn = event.target.closest('button');
+            if (!btn || runner.busy || !current()) return;
             if (btn.dataset.bodyAssetIndex !== undefined) {
-                busy = true;
-                void copyDialogueAsset(assets[Number(btn.dataset.bodyAssetIndex)]).then(asset => { if (current()) return onSelect(asset); }).catch(handleError).finally(() => { busy = false; });
+                void runner.run(() => copyDialogueAsset(assets[Number(btn.dataset.bodyAssetIndex)]), { guard: current })
+                    .then(asset => { if (asset && current()) return onSelect(asset); })
+                    .catch(handleError);
             }
             if (btn.dataset.bodyAction) onAction?.(btn.dataset.bodyAction, current);
         });
     }
-    async function saveBubbleBackground(asset) {
-        if (disposed) return;
-        busy = true; updateDrafts();
-        try {
+    function saveBubbleBackground(asset) {
+        return runner.run(async () => {
             await service.saveBubbleBackground(asset);
             if (disposed) return;
             config = service.readConfig();
-            closeSheet();
-            updateControls();
-            updatePreview();
-        }
-        catch (error) { handleError(error); }
-        finally { busy = false; if (!disposed) updateDrafts(); }
+            closeSheet(); updateControls(); updatePreview();
+        }, { onStart: updateDrafts, onFinally: () => { if (!disposed) updateDrafts(); } });
     }
     function showBubbleBackgroundMenu() {
         closeSheet();
         const token = ++backgroundVersion, current = () => !disposed && token === backgroundVersion;
-        const choose = async () => {
-            busy = true;
-            try {
-                const { assets } = await readDialogueLibrary({ library: 'bubble', voices: false });
-                if (current()) showImageLibrary({ assets, isCurrent: current, onSelect: saveBubbleBackground });
-            } finally { busy = false; }
-        };
+        const choose = () => runner.run(async () => {
+            const { assets } = await readDialogueLibrary({ library: 'bubble', voices: false });
+            if (current()) showImageLibrary({ assets, isCurrent: current, onSelect: saveBubbleBackground });
+        }, { guard: current });
         const close = showSettingsActionSheet({
             title: '通用气泡背景', runtime: pageRuntime,
             actions: [
-                { label: '从图片资料选择', onSelect: () => void choose().catch(handleError) },
-                { label: '从本地上传', onSelect: () => pickSingleImage(file => (!busy ? saveBubbleBackground({ blob: file }) : undefined), current) },
-                config.bubbleBackground && { label: '清除图片', danger: true, onSelect: () => { if (current() && !busy) void saveBubbleBackground(null); } },
+                { label: '从图片资料选择', onSelect: () => void choose() },
+                { label: '从本地上传', onSelect: () => pickSingleImage(file => (!runner.busy ? saveBubbleBackground({ blob: file }) : undefined), current) },
+                config.bubbleBackground && { label: '清除图片', danger: true, onSelect: () => { if (current() && !runner.busy) void saveBubbleBackground(null); } },
             ],
         });
         if (close) sheet = { close };
@@ -769,27 +724,15 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     const click = (event) => {
         const btn = event.target.closest('button');
         if (!btn || !container.contains(btn)) return;
-        if (btn.classList.contains('phone-nav-back')) {
-            state.mode = 'home';
-            render();
-            return;
-        }
-        if (btn.dataset.bodyExpand) {
-            const key = btn.dataset.bodyExpand;
-            if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
-            btn.setAttribute('aria-expanded', String(expanded.has(key)));
-            q(`#yuzi-body-panel-${key}`).hidden = !expanded.has(key);
-            return;
-        }
+        if (btn.classList.contains('phone-nav-back')) { state.mode = 'home'; render(); return; }
+        if (btn.dataset.bodyExpand) { toggleBodyDisclosure(container, expanded, btn.dataset.bodyExpand, btn, 'yuzi-body-panel-'); return; }
         if (btn.dataset.bodyRestore) {
             drafts[btn.dataset.bodyRestore] = bodyDialogueDefaultPrompts(config)[btn.dataset.bodyRestore];
-            updateDrafts();
-            return;
+            updateDrafts(); return;
         }
         if (btn.dataset.bodySave) {
             const key = btn.dataset.bodySave;
-            void save({ ...config, prompts: { ...config.prompts, [key]: drafts[key] } }, key);
-            return;
+            void save({ ...config, prompts: { ...config.prompts, [key]: drafts[key] } }, key); return;
         }
         if (btn.dataset.bodyPeopleFilter) {
             const next = btn.dataset.bodyPeopleFilter === 'favorite' ? 'favorite' : 'all';
@@ -803,55 +746,57 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
         }
         const actionId = btn.dataset.bodyAction;
         if (actionId === 'clear-people-search') {
-            peopleQuery = ''; const search = q('[data-body-people-search]');
+            peopleQuery = '';
+            const search = q('[data-body-people-search]');
             if (search) { search.value = ''; search.focus(); }
             updatePeople(); return;
         }
         if (actionId === 'toggle-people-select') {
             peopleSelecting = !peopleSelecting;
             if (!peopleSelecting) selectedPeopleIds.clear();
-            updatePeople();
-            return;
+            updatePeople(); return;
         }
         if (actionId === 'toggle-people-select-all') {
-            const visible = getVisiblePeople(); if (!visible.length) return;
+            const visible = getVisiblePeople();
+            if (!visible.length) return;
             const all = visible.every(p => selectedPeopleIds.has(p.id));
             visible.forEach(p => (all ? selectedPeopleIds.delete(p.id) : selectedPeopleIds.add(p.id)));
             updatePeople(); return;
         }
-        if (busy) return;
-        if (btn.dataset.bodyPersonFav) {
-            void togglePersonFavorite(btn.dataset.bodyPersonFav);
-            return;
-        }
+        if (runner.busy) return;
+        if (btn.dataset.bodyPersonFav) { void togglePersonFavorite(btn.dataset.bodyPersonFav); return; }
         if (btn.dataset.bodyNumber) {
             const key = btn.dataset.bodyNumber, [title, min, max, step] = BODY_DIALOGUE_NUMBERS[key];
-            sheet = openNumericInputSheet({ title, min, max, step, value: config[key], doneText: '保存', runtime: pageRuntime, validate: (_r, _p, input) => input?.reportValidity?.() !== false, onConfirm: val => void save({ ...config, [key]: val }) });
+            sheet = openNumericInputSheet({
+                title, min, max, step, value: config[key], doneText: '保存', runtime: pageRuntime,
+                validate: (_r, _p, input) => input?.reportValidity?.() !== false,
+                onConfirm: val => void save({ ...config, [key]: val }),
+            });
             return;
         }
-        if (actionId === 'pick-people') { pickPeople(); return; }
-        if (btn.dataset.bodyPerson) {
-            void editPerson(people.find(p => p.id === btn.dataset.bodyPerson)).catch(handleError);
-            return;
-        }
-        ({ 'delete-selected-people': deleteSelectedPeople, 'bubble-background': showBubbleBackgroundMenu, 'new-person': () => void editPerson(null).catch(handleError), 'import-people': importPeople, 'export-people': () => void exportPeople(), sync: () => void service.sync().then(updateStatus).catch(handleError) })[actionId]?.();
+        if (btn.dataset.bodyPerson) { void editPerson(people.find(p => p.id === btn.dataset.bodyPerson)).catch(handleError); return; }
+        ({
+            'pick-people': pickPeople, 'delete-selected-people': deleteSelectedPeople,
+            'bubble-background': showBubbleBackgroundMenu, 'new-person': () => void editPerson(null).catch(handleError),
+            'import-people': importPeople, 'export-people': () => void exportPeople(),
+            sync: () => void service.sync().then(updateStatus).catch(handleError),
+        })[actionId]?.();
     };
 
     return {
         mount() {
+            const on = (type, fn) => pageRuntime.addEventListener(container, type, fn);
+            const isSearch = target => target?.matches?.('[data-body-people-search]');
             paint(); void loadPeople().catch(handleError);
-            pageRuntime.addEventListener(container, 'click', click);
-            pageRuntime.addEventListener(container, 'compositionstart', e => { if (e.target.matches?.('[data-body-people-search]')) composingPeopleSearch = true; });
-            pageRuntime.addEventListener(container, 'compositionend', e => {
-                if (!e.target.matches?.('[data-body-people-search]')) return;
+            on('click', click);
+            on('compositionstart', e => { if (isSearch(e.target)) composingPeopleSearch = true; });
+            on('compositionend', e => {
+                if (!isSearch(e.target)) return;
                 composingPeopleSearch = false; peopleQuery = e.target.value; updatePeople();
             });
-            pageRuntime.addEventListener(container, 'input', (event) => {
-                if (event.target.matches?.('[data-body-people-search]')) {
-                    if (!composingPeopleSearch && !event.isComposing) {
-                        peopleQuery = event.target.value;
-                        updatePeople();
-                    }
+            on('input', (event) => {
+                if (isSearch(event.target)) {
+                    if (!composingPeopleSearch && !event.isComposing) { peopleQuery = event.target.value; updatePeople(); }
                     return;
                 }
                 const key = event.target.dataset.bodyPrompt;
@@ -859,11 +804,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 const setting = event.target.dataset.bodySetting;
                 if (setting && event.target.type === 'number') updatePreview({ ...config, [setting]: Number(event.target.value) });
             });
-            pageRuntime.addEventListener(container, 'change', (event) => {
+            on('change', (event) => {
                 const key = event.target.dataset.bodySetting;
                 if (!key) return;
-                if (busy) { updateControls(); return; }
-                const val = event.target.type === 'checkbox' ? event.target.checked : event.target.type === 'number' ? Number(event.target.value) : event.target.value;
+                if (runner.busy) { updateControls(); return; }
+                const val = event.target.type === 'checkbox'
+                    ? event.target.checked
+                    : event.target.type === 'number' ? Number(event.target.value) : event.target.value;
                 void save({ ...config, [key]: val });
             });
             pageRuntime.registerCleanup(service.subscribe(() => {
@@ -871,39 +818,22 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                 const bg = service.readConfig().bubbleBackground;
                 if (JSON.stringify(bg) !== JSON.stringify(config.bubbleBackground)) {
                     config = { ...config, bubbleBackground: bg };
-                    updateBubbleBackground();
-                    updatePreview();
+                    updateBubbleBackground(); updatePreview();
                 }
                 const current = service.getScope();
                 if (current.card !== scope.card) {
-                    personVersion++;
-                    backgroundVersion++;
-                    cancelPackPick();
-                    closeSheet();
-                    closeConfirmation();
-                    resetPeopleControls();
-                    scope = current;
-                    people = [];
-                    updatePeople({ resetImages: true });
-                    paintPreview();
+                    resetOverlays(); resetPeopleControls();
+                    scope = current; people = [];
+                    updatePeople({ resetImages: true }); paintPreview();
                     void loadPeople().catch(handleError);
-                } else if (current.userName !== scope.userName) { scope = current;
-                paintPreview(); }
+                } else if (current.userName !== scope.userName) { scope = current; paintPreview(); }
                 updateStatus();
             }));
         },
         dispose() {
-            groupedCleanup();
-            disposed = true;
-            resetPeopleImages();
-            backgroundImages.dispose();
-            moduleSettings.dispose();
-            personVersion++;
-            backgroundVersion++;
-            cancelPackPick();
-            closeSheet();
-            closeConfirmation();
-            cancelAnimationFrame(previewFrame);
+            groupedCleanup(); disposed = true;
+            resetPeopleImages(); backgroundImages.dispose(); moduleSettings.dispose();
+            resetOverlays(); cancelAnimationFrame(previewFrame);
             previewViews.splice(0).forEach(view => view.dispose());
             styleRows = {}; activeStyleRows = [];
         },

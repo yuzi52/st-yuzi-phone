@@ -2,7 +2,7 @@ import { escapeHtml } from '../utils/dom-escape.js';
 import { importContentPresetModule, invokeContentPresetMount } from '../content-presets/script-runtime.js';
 import { timeBarModule } from './time-bar.js';
 
-export const BODY_MODULE_FORMAT = 'yuzi-body-modules';
+const BODY_MODULE_FORMAT = 'yuzi-body-modules';
 export const BODY_MODULE_BYTES = 32 * 1024 * 1024;
 export const BODY_MODULE_KEY = 'beautifyModules';
 export const BODY_TIME_ID = 'builtin-time-bar';
@@ -20,7 +20,7 @@ const prompt = (value, label) => {
 };
 
 // Data validation never evaluates an imported script. A disabled module is inert.
-export function validateBodyModule(source) {
+function validateBodyModule(source) {
     if (!object(source)) throw new Error('模块必须是对象');
     const name = text(source.name, '模块名称').trim();
     if (!name) throw new Error('模块名称不能为空');

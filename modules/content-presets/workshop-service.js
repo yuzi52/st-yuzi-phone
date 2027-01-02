@@ -1,4 +1,3 @@
-import { importQQPresetResources } from './qq-resources.js';
 import { t } from '../i18n/index.js';
 import { getTableData } from '../phone-core/data-api.js';
 import { isContentPresetFullPageRuntimeEnabled } from './activation-gate.js';
@@ -10,6 +9,15 @@ import { enqueueContentPresetMutation } from './mutation-coordinator.js';
 import { convergeCurrentContentPresetRoute } from './route-convergence.js';
 import { contentPresetScrollRegistry } from './scroll-registry.js';
 import * as repository from './repository.js';
+
+// The adapter uses QQ's public intent. It does not write QQ's database directly.
+async function importQQPresetResources(preset) {
+    if (!preset.qq?.resources?.length) return;
+    const { initializeQQV2Runtime, getQQV2Facade } = await import('../qq-v2/runtime/default-runtime.js');
+    if (!getQQV2Facade()) await initializeQQV2Runtime();
+    const result = await getQQV2Facade()?.intent?.importBeautifyPreset({ preset });
+    if (!result?.ok) throw new Error(result?.error?.message || 'QQ 装饰素材入库失败，请重试');
+}
 
 const DEFAULT_WORKSHOP_DEPS = Object.freeze({
     importQQPresetResources,
@@ -32,6 +40,7 @@ const DEFAULT_WORKSHOP_DEPS = Object.freeze({
     deletePresetRecord: repository.deletePresetRecord,
     getPresetExportRecord: repository.getPresetExportRecord,
     getPresetRecord: repository.getPresetRecord,
+    listPresetCatalogRecords: repository.listPresetCatalogRecords,
     listPresetRecords: repository.listPresetRecords,
     replacePresetRecord: repository.replacePresetRecord,
     setPageActiveBinding: repository.setPageActiveBinding,
@@ -83,6 +92,7 @@ export function createUnavailableContentPresetWorkshopService() {
 
 function createContentPresetWorkshopServiceWithDeps(options = {}, overrides = {}) {
     const runtimeDeps = { ...DEFAULT_WORKSHOP_DEPS, ...overrides };
+    if (overrides.listPresetRecords && !overrides.listPresetCatalogRecords) runtimeDeps.listPresetCatalogRecords = overrides.listPresetRecords;
     if (overrides.setActiveBinding && !overrides.setPageActiveBinding) runtimeDeps.setPageActiveBinding = overrides.setActiveBinding;
     if (overrides.clearActiveBinding && !overrides.clearPageActiveBinding) runtimeDeps.clearPageActiveBinding = overrides.clearActiveBinding;
     if (overrides.clearAllActiveBindings && !overrides.clearAllPageActiveBindings) runtimeDeps.clearAllPageActiveBindings = overrides.clearAllActiveBindings;
@@ -93,7 +103,7 @@ function createContentPresetWorkshopServiceWithDeps(options = {}, overrides = {}
 
     const readTableData = options.getTableData || getTableData;
     const getViewModel = async () => {
-        const [presets, rawData] = await Promise.all([runtimeDeps.listPresetRecords(), Promise.resolve(readTableData())]);
+        const [presets, rawData] = await Promise.all([runtimeDeps.listPresetCatalogRecords(), Promise.resolve(readTableData())]);
         const index = runtimeDeps.getContentPresetIndexSnapshot();
         return Object.freeze({
             status: index.status, error: index.error, revision: index.revision, presets: Object.freeze(presets),

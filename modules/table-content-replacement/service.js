@@ -104,6 +104,16 @@ function findTableMapping(config, sheetKey, tableName) {
     )) || null;
 }
 
+function mergeReplacementRules(globalRules = [], tableRules = []) {
+    if (tableRules.length === 0) return [...globalRules];
+    if (globalRules.length === 0) return [...tableRules];
+    const overriddenSources = new Set(tableRules.map(rule => rule.source));
+    return [
+        ...globalRules.filter(rule => !overriddenSources.has(rule.source)),
+        ...tableRules,
+    ];
+}
+
 function safeCall(fn, ...args) {
     try {
         return fn?.(...args);
@@ -182,7 +192,8 @@ export function createTableContentReplacementService(options = {}) {
 
             globalRules ??= config.global.enabled ? getValidReplacementRules(config.global.rules) : [];
             const mapping = findTableMapping(config, asText(entry.sheetKey), asText(entry.sheet?.name));
-            const rules = [...globalRules, ...(mapping?.enabled ? getValidReplacementRules(mapping.rules) : [])];
+            const tableRules = mapping?.enabled ? getValidReplacementRules(mapping.rules) : [];
+            const rules = mergeReplacementRules(globalRules, tableRules);
             if (rules.length === 0) continue;
 
             const content = entry.sheet.content;
@@ -385,5 +396,6 @@ export function createTableContentReplacementService(options = {}) {
 export const __test__tableContentReplacement = Object.freeze({
     getChangedSheetKeys,
     getTextColumnIndexes,
+    mergeReplacementRules,
     resolveTableEntry,
 });

@@ -40,8 +40,7 @@ export function renderGenericDetailPage(options = {}) {
         ddlFieldMetadata: effectiveDdlFieldMetadata,
         sheetKey, rowsCount: rows.length, rowOrder, saving: state.saving,
         isTableRowLocked: (_sk, rowIndex) => lockedRows.has(Number(rowIndex)),
-        isTableCellLocked: (_sk, rowIndex, colIndex) => lockedRows.has(Number(rowIndex))
-            || lockedCols.has(Number(colIndex))
+        isTableCellLocked: (_sk, rowIndex, colIndex) => lockedCols.has(Number(colIndex))
             || lockedCells.has(`${Number(rowIndex)}:${Number(colIndex)}`),
     });
 

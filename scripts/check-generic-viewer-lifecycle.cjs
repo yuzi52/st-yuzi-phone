@@ -1,140 +1,372 @@
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
+const { assert, importModule, readSource, withGlobals, runSuite } = require('./helpers/test-env.cjs');
+const { installFakeDom } = require('./helpers/fake-dom.cjs');
+const { extractFunctionBody } = require('./helpers/source-functions.cjs');
 
-const ROOT = process.cwd();
-
-function read(relativePath) {
-    return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+function collapseWs(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
-function normalize(value) {
-    return String(value || '').replace(/\r\n/g, '\n');
+function assertNormalizedIncludes(source, snippet, message) {
+    assert.ok(collapseWs(source).includes(collapseWs(snippet)), message);
 }
 
-function assertIncludes(source, snippet, message, failures) {
-    if (!normalize(source).includes(normalize(snippet))) {
-        failures.push(message);
+function extractCallBlock(source, callee) {
+    const start = source.indexOf(`${callee}(`);
+    assert.ok(start >= 0, `未找到 ${callee}(`);
+    let depth = 0;
+    for (let i = start + callee.length; i < source.length; i += 1) {
+        if (source[i] === '(') depth += 1;
+        else if (source[i] === ')') {
+            depth -= 1;
+            if (depth === 0) return source.slice(start, i + 1);
+        }
     }
+    throw new Error(`${callee} 调用括号不平衡`);
 }
 
-function extractBlock(source, label, pattern, failures) {
-    const match = pattern.exec(source);
-    if (!match) {
-        failures.push(`${label} 未找到`);
-        return '';
-    }
+async function testRowDeleteLifecycleAndPartialSelection() {
+    await withGlobals({ window: {} }, async () => {
+        const { createRowDeleteController } = await importModule('modules/table-viewer/row-delete-controller.js');
 
-    let index = match.index + match[0].length;
-    let depth = 1;
-    while (index < source.length && depth > 0) {
-        const char = source[index];
-        if (char === '{') depth += 1;
-        if (char === '}') depth -= 1;
-        index += 1;
-    }
-    if (depth !== 0) {
-        failures.push(`${label} 函数体括号不平衡`);
-        return '';
-    }
-    return source.slice(match.index, index);
-}
+        // 1. Partial delete remaps view indexes & keeps unattempted/failed rows selected
+        const rows = [['甲'], ['乙'], ['丙']];
+        let selected;
+        const { deleteRowsFromList } = createRowDeleteController({
+            sheetKey: 'sheet_test',
+            rows,
+            getSheetDataByKey: () => ({ tableName: '示例表', rows }),
+            deleteSheetRows: async () => ({ ok: false, deletedRowIndexes: [0], failedRowIndexes: [1] }),
+            syncRowsFromSheet: () => { rows.shift(); return true; },
+            state: { setSelectedDeleteRowIndexes: (indexes) => { selected = indexes; } },
+        });
+        const result = await deleteRowsFromList([0, 1, 2]);
+        assert.deepEqual(result.failedRowIndexes, [1]);
+        assert.deepEqual(result.unattemptedRowIndexes, [2]);
+        assert.deepEqual(result.failedViewRowIndexes, [0]);
+        assert.deepEqual(result.unattemptedViewRowIndexes, [1]);
+        assert.deepEqual(selected, [0, 1]);
 
-function countOccurrences(source, snippet) {
-    if (!snippet) return 0;
-    return String(source || '').split(snippet).length - 1;
-}
-
-async function checkPartialDeleteSelection() {
-    global.window = {}; // 不连接酒馆数据库。
-    const { createRowDeleteController } = await import('../modules/table-viewer/row-delete-controller.js');
-    const rows = [['甲'], ['乙'], ['丙']];
-    let selected;
-    const { deleteRowsFromList } = createRowDeleteController({
-        sheetKey: 'sheet_test', rows,
-        getSheetDataByKey: () => ({ tableName: '示例表', rows }),
-        deleteSheetRows: async () => ({ ok: false, deletedRowIndexes: [0], failedRowIndexes: [1] }),
-        syncRowsFromSheet: () => { rows.shift(); return true; },
-        state: { setSelectedDeleteRowIndexes: indexes => { selected = indexes; } },
+        // 2. Disposed viewer skips old UI sync, toast & state updates
+        let disposed = false;
+        let syncCalls = 0;
+        let toastCalls = 0;
+        let stateUpdated = false;
+        const disposedCtrl = createRowDeleteController({
+            sheetKey: 'sheet_disposed_test',
+            rows: [['甲'], ['乙']],
+            viewerRuntime: { isDisposed: () => disposed },
+            getSheetDataByKey: () => ({ tableName: '示例表', rows: [['甲'], ['乙']] }),
+            deleteSheetRows: async () => { disposed = true; return { ok: true, deletedRowIndexes: [0], deletedCount: 1 }; },
+            syncRowsFromSheet: () => { syncCalls += 1; return true; },
+            showInlineToast: () => { toastCalls += 1; },
+            state: {
+                batchUpdate: () => { stateUpdated = true; },
+                setSelectedDeleteRowIndexes: () => { stateUpdated = true; },
+                clearDeleteSelection: () => { stateUpdated = true; },
+            },
+        });
+        const disposedRes = await disposedCtrl.deleteRowsFromList([0]);
+        assert.equal(disposedRes.ok, true);
+        assert.equal(disposedRes.deleted, true);
+        assert.equal(disposedRes.viewSynced, null);
+        assert.equal(syncCalls, 0);
+        assert.equal(toastCalls, 0);
+        assert.equal(stateUpdated, false);
     });
-    const result = await deleteRowsFromList([0, 1, 2]);
-    assert.deepEqual(result.failedRowIndexes, [1], '乙删除失败');
-    assert.deepEqual(result.unattemptedRowIndexes, [2], '丙未尝试，不计入失败');
-    assert.deepEqual(result.failedViewRowIndexes, [0], '删除甲后乙位于首行');
-    assert.deepEqual(result.unattemptedViewRowIndexes, [1], '删除甲后丙位于第二行');
-    assert.deepEqual(selected, [0, 1], '同步后乙和丙仍被勾选');
 }
 
-async function main() {
-    const failures = [];
-    const addRowModal = read('modules/table-viewer/add-row-modal.js');
-    const listRenderer = read('modules/table-viewer/list-page-renderer.js');
-    const genericRuntime = read('modules/table-viewer/generic-runtime.js');
-    const rowDelete = read('modules/table-viewer/row-delete-controller.js');
-    const listController = read('modules/table-viewer/list-page-controller.js');
-    const detailEdit = read('modules/table-viewer/detail-edit-controller.js');
-    const reconcileBody = extractBlock(
-        addRowModal,
-        'reconcileInsertedRow',
-        /async\s+function\s+reconcileInsertedRow\s*\([^)]*\)\s*{/,
-        failures,
-    );
-    const reconcileRetryLoop = extractBlock(
-        reconcileBody,
-        'reconcileInsertedRow retry loop',
-        /for\s*\(const\s+waitMs\s+of\s+retryWaits\)\s*{/,
-        failures,
-    );
+function testViewerLifecycleGuardContracts() {
+    const addRowModal = readSource('modules/table-viewer/add-row-modal.js');
+    const listRenderer = readSource('modules/table-viewer/list-page-renderer.js');
+    const genericRuntime = readSource('modules/table-viewer/generic-runtime.js');
+    const rowDelete = readSource('modules/table-viewer/row-delete-controller.js');
+    const listController = readSource('modules/table-viewer/list-page-controller.js');
+    const detailEdit = readSource('modules/table-viewer/detail-edit-controller.js');
 
-    assertIncludes(addRowModal, 'function isRuntimeDisposed(runtime) {\n    return !!(runtime && typeof runtime.isDisposed === \'function\' && runtime.isDisposed());\n}', 'add-row-modal 暴露 runtime disposed helper', failures);
-    assertIncludes(addRowModal, 'viewerRuntime: providedViewerRuntime,', 'add-row-modal 接收显式 viewerRuntime', failures);
-    assertIncludes(addRowModal, 'const viewerRuntime = providedViewerRuntime && typeof providedViewerRuntime === \'object\'\n        ? providedViewerRuntime\n        : resolveViewerRuntime(container);', 'add-row-modal 优先使用显式 viewerRuntime，保留 DOM 反查 fallback', failures);
-    assertIncludes(addRowModal, 'const result = await insertTableRow(tableName, newData);\n            if (!isViewerActive()) return;', 'add-row-modal insert await 后阻断旧 UI 回写', failures);
-    assertIncludes(reconcileBody, 'if (!isRuntimeActive(viewerRuntime)) {\n            return {\n                reachedExpected,\n                latestSummary,\n                aborted: true,\n                recoveryRefreshed,\n            };\n        }', 'add-row-modal reconcile sleep 后检查 viewer lifecycle', failures);
-    if (reconcileRetryLoop.includes('refreshTableProjection')) {
-        failures.push('add-row-modal 默认三轮只读对账不得主动刷新投影');
+    const reconcileBody = extractFunctionBody(addRowModal, 'reconcileInsertedRow', /async\s+function\s+reconcileInsertedRow\s*\([^)]*\)\s*{/);
+    const retryLoop = extractFunctionBody(reconcileBody, 'reconcileInsertedRow retry loop', /for\s*\(const\s+waitMs\s+of\s+retryWaits\)\s*{/);
+    assert.ok(!retryLoop.includes('refreshTableProjection'), '默认三轮只读对账不得主动刷新投影');
+    assert.equal(reconcileBody.split('refreshTableProjection()').length - 1, 1, 'reconcile 必须恰好保留一次 recovery refresh');
+    assert.match(extractCallBlock(addRowModal, 'reconcileInsertedRow'), /\bviewerRuntime\b/);
+    assert.match(extractCallBlock(listRenderer, 'showGenericAddRowModal'), /\bviewerRuntime\b/);
+    assert.match(extractCallBlock(genericRuntime, 'createRowDeleteController'), /\bviewerRuntime\b/);
+
+    const checks = [
+        [addRowModal, "function isRuntimeDisposed(runtime) { return !!(runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed()); }"],
+        [addRowModal, 'viewerRuntime: providedViewerRuntime,'],
+        [addRowModal, 'const result = await insertTableRow(tableName, newData); if (!isViewerActive()) return;'],
+        [reconcileBody, 'if (!isRuntimeActive(viewerRuntime)) { return { reachedExpected, latestSummary, aborted: true, recoveryRefreshed, }; }'],
+        [reconcileBody, 'if (!reachedExpected && isRuntimeActive(viewerRuntime)) { recoveryRefreshed = await refreshTableProjection(); if (!isRuntimeActive(viewerRuntime)) {'],
+        [addRowModal, 'if (!isViewerActive()) return; showInlineToast(container, t`新增异常: ${err?.message || t("未知错误")}`);'],
+        [rowDelete, 'const isViewerActive = () => isRuntimeActive(viewerRuntime);'],
+        [rowDelete, 'if (!result.ok && !hasDeletion) { const message = result.message || t("删除失败"); if (isViewerActive()) { syncRowsFromSheet(); showInlineToast(container, message, true); }'],
+        [rowDelete, 'if (hasDeletion && isViewerActive()) { remapTableLockStateAfterRowsDelete(sheetKey, deletedRowIndexes, { beforeState: lockStateBeforeDelete }); } if (!isViewerActive()) {'],
+        [listController, 'function isGenericListContextActive(context) {'],
+        [listController, 'deleteOutcome = normalizeDeleteOutcome(await context.deleteRowsFromList(rowIndexes)); if (deleteOutcome.deleted && isGenericListContextActive(context)) {'],
+        [listController, "if (typeof nextContext.setSuppressExternalTableUpdate === 'function') { nextContext.setSuppressExternalTableUpdate(false); } if (!isGenericListContextActive(nextContext)) return;"],
+        [detailEdit, "const isViewerActive = () => !(runtime && typeof runtime.isDisposed === 'function' && runtime.isDisposed());"],
+        [detailEdit, 'const result = await updateTableRow(liveTableName, dataRowIndex, updateData); if (!isViewerActive()) return;'],
+        [detailEdit, 'runtime.setSuppressExternalTableUpdate(true); suppressExternalTableUpdate = true;'],
+        [detailEdit, "if (suppressExternalTableUpdate && typeof runtime?.setSuppressExternalTableUpdate === 'function') { runtime.setSuppressExternalTableUpdate(false); } if (isViewerActive()) {"],
+        [detailEdit, 'if (isViewerActive()) { showInlineToast(container, t`保存异常: ${err?.message || t("未知错误")}`); } } finally {'],
+        [detailEdit, 'if (isViewerActive()) { state.setSaving(false); renderKeepScroll(); if (deferredToast) {'],
+    ];
+    for (const [src, snippet] of checks) {
+        assertNormalizedIncludes(src, snippet, `缺少 lifecycle guard: ${snippet.slice(0, 60)}`);
     }
-    assertIncludes(reconcileBody, 'if (!reachedExpected && isRuntimeActive(viewerRuntime)) {\n        recoveryRefreshed = await refreshTableProjection();\n        if (!isRuntimeActive(viewerRuntime)) {', 'add-row-modal 仅在最终未收敛时 recovery refresh，且 await 后检查 viewer lifecycle', failures);
-    if (countOccurrences(reconcileBody, 'refreshTableProjection()') !== 1) {
-        failures.push('add-row-modal reconcile 必须恰好保留一次 recovery refresh');
-    }
-    assertIncludes(addRowModal, 'viewerRuntime,\n                })).catch((reconcileError) => {', 'add-row-modal 将 viewerRuntime 传入 reconcile', failures);
-    assertIncludes(addRowModal, "if (!isViewerActive()) return;\n            showInlineToast(container, t`新增异常: ${err?.message || t(\"未知错误\")}`);", 'add-row-modal catch 分支 disposed 后不 toast/恢复旧按钮', failures);
-
-    assertIncludes(listRenderer, 'refreshListAfterDataMutation,\n            viewerRuntime,\n        });', 'list-page-renderer 向新增弹窗显式传 viewerRuntime', failures);
-    assertIncludes(genericRuntime, 'deleteSheetRows,\n        showInlineToast,\n        viewerRuntime,\n    });', 'generic-runtime 向删除控制器传 viewerRuntime', failures);
-
-    assertIncludes(rowDelete, 'function isRuntimeDisposed(runtime) {\n    return !!(runtime && typeof runtime.isDisposed === \'function\' && runtime.isDisposed());\n}', 'row-delete-controller 暴露 runtime disposed helper', failures);
-    assertIncludes(rowDelete, 'viewerRuntime,\n    } = options;\n\n    const isViewerActive = () => isRuntimeActive(viewerRuntime);', 'row-delete-controller 接收 viewerRuntime 并建立 active helper', failures);
-    await checkPartialDeleteSelection();
-    assertIncludes(rowDelete, "if (!result.ok && !hasDeletion) {\n            const message = result.message || t(\"删除失败\");\n            if (isViewerActive()) {\n                syncRowsFromSheet();\n                showInlineToast(container, message, true);\n            }\n            return createDeleteOutcome({", 'row-delete-controller 删除失败 await 后只在 active 时同步旧 UI', failures);
-    assertIncludes(rowDelete, 'if (hasDeletion && isViewerActive()) {\n            remapTableLockStateAfterRowsDelete(sheetKey, deletedRowIndexes, { beforeState: lockStateBeforeDelete });\n        }\n        if (!isViewerActive()) {\n            return createDeleteOutcome({\n                ok: !!result.ok,\n                deleted: hasDeletion,', 'row-delete-controller 依据删除前快照重排锁，inactive 后不写锁或旧 UI', failures);
-    assertIncludes(rowDelete, "const synced = syncRowsFromSheet();\n        const message = result.message || (deletedRowIndexes.length > 1 ? t`已删除 ${deletedRowIndexes.length} 条记录` : t(\"删除成功\"));", 'row-delete-controller active 成功路径才同步当前视图', failures);
-
-    assertIncludes(listController, 'function isRuntimeDisposed(runtime) {\n    return !!(runtime && typeof runtime.isDisposed === \'function\' && runtime.isDisposed());\n}\n\nfunction isGenericListContextActive(context) {', 'list-page-controller 暴露 context active helper', failures);
-    assertIncludes(listController, 'deleteOutcome = normalizeDeleteOutcome(await context.deleteRowsFromList(rowIndexes));\n        if (deleteOutcome.deleted && isGenericListContextActive(context)) {', 'list-page-controller 批量 delete await 后 inactive 不 toast', failures);
-    assertIncludes(listController, 'if (typeof nextContext.setSuppressExternalTableUpdate === \'function\') {\n            nextContext.setSuppressExternalTableUpdate(false);\n        }\n        if (!isGenericListContextActive(nextContext)) return;', 'list-page-controller finally 先恢复 suppress 再阻断旧 UI 回写', failures);
-
-    assertIncludes(detailEdit, 'const isViewerActive = () => !(runtime && typeof runtime.isDisposed === \'function\' && runtime.isDisposed());', 'detail-edit-controller 建立 runtime active helper', failures);
-    assertIncludes(detailEdit, 'const result = await updateTableRow(liveTableName, dataRowIndex, updateData);\n            if (!isViewerActive()) return;', 'detail-edit-controller updateRow await 后阻断旧 UI 回写', failures);
-    assertIncludes(detailEdit, 'runtime.setSuppressExternalTableUpdate(true);\n                suppressExternalTableUpdate = true;', 'detail-edit-controller 保存前开启 external update suppress', failures);
-    assertIncludes(detailEdit, 'if (suppressExternalTableUpdate && typeof runtime?.setSuppressExternalTableUpdate === \'function\') {\n                runtime.setSuppressExternalTableUpdate(false);\n            }\n            if (isViewerActive()) {', 'detail-edit-controller finally 先恢复 suppress 再判断 active', failures);
-    assertIncludes(detailEdit, "if (isViewerActive()) {\n                showInlineToast(container, t`保存异常: ${err?.message || t(\"未知错误\")}`);\n            }\n        } finally {", 'detail-edit-controller catch 只在 active 时 toast', failures);
-    assertIncludes(detailEdit, 'if (isViewerActive()) {\n                state.setSaving(false);\n                renderKeepScroll();\n                if (deferredToast) {', 'detail-edit-controller finally 只在 active 时恢复 saving、render 并消费延迟 toast', failures);
-    assertIncludes(detailEdit, 'const refreshedFromSheet = typeof syncRowsFromSheet === \'function\' && syncRowsFromSheet();', 'detail-edit-controller 保存成功后从 sheet 对账', failures);
-
-    if (failures.length > 0) {
-        console.error('[generic-viewer-lifecycle-check] 检查失败：');
-        failures.forEach((failure) => console.error(`- ${failure}`));
-        process.exitCode = 1;
-        return;
-    }
-
-    console.log('[generic-viewer-lifecycle-check] 检查通过');
-    console.log('- OK | 新增链路 insert/reconcile await 后接入 viewer lifecycle guard');
-    console.log('- OK | 批量删除链路区分锁状态重排副作用与旧 UI 回写');
-    console.log('- OK | 删除外层 finally 先恢复 suppress，再阻断旧 UI 刷新');
-    console.log('- OK | 保存链路 save await 与 catch/finally 接入 viewer lifecycle guard');
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+async function testViewerRuntimeSessionLeaseAndSuppress() {
+    const env = installFakeDom();
+    try {
+        const runtimeMod = await importModule('modules/table-viewer/runtime.js');
+        const callbacksMod = await importModule('modules/phone-core/callbacks.js');
+        const { removeRoutePage } = await importModule('modules/phone-core/route-page-lifecycle.js');
+        const { resetPhoneCoreState } = await importModule('modules/phone-core/state.js');
+
+        // 1. Start session order & dispose cleanup
+        const order = [];
+        const container = env.document.createElement('div');
+        env.document.body.appendChild(container);
+        const origObserve = env.FakeMutationObserver.prototype.observe;
+        const origDisconnect = env.FakeMutationObserver.prototype.disconnect;
+        env.FakeMutationObserver.prototype.observe = function (target, opts) {
+            order.push(`observe:${target.tagName.toLowerCase()}`);
+            return origObserve.call(this, target, opts);
+        };
+        env.FakeMutationObserver.prototype.disconnect = function () {
+            order.push('observer-disconnect');
+            return origDisconnect.call(this);
+        };
+        try {
+            const rt = runtimeMod.createViewerRuntime({
+                container,
+                sheetKey: 'sheet_runtime',
+                rerenderViewer: () => {},
+                runtimeDeps: {
+                    acquireCurrentViewingSheet: (sk) => { order.push(`acquire:${sk}`); return { sheetKey: sk }; },
+                    releaseCurrentViewingSheet: (owner) => order.push(`release:${owner.sheetKey}`),
+                    resetDataVersion: () => order.push('reset'),
+                    bindTemplateDraftPreviewForViewer: (host, sk) => {
+                        order.push(`draft:${sk}`);
+                        host.__yuziDraftPreviewCleanup = () => order.push('draft-cleanup');
+                    },
+                    getObserverRoot: () => env.document.body,
+                },
+            });
+            assert.equal(rt.startViewerSession(), true);
+            assert.deepEqual(order.slice(0, 4), ['acquire:sheet_runtime', 'reset', 'draft:sheet_runtime', 'observe:body']);
+            rt.dispose();
+            assert.ok(order.includes('draft-cleanup'));
+            assert.ok(order.includes('observer-disconnect'));
+            assert.ok(order.includes('release:sheet_runtime'));
+        } finally {
+            env.FakeMutationObserver.prototype.observe = origObserve;
+            env.FakeMutationObserver.prototype.disconnect = origDisconnect;
+        }
+
+        // 2. Cancelled unconnected candidate page stops RAF polling & leaves unrelated modal intact
+        const frames = new Set();
+        env.window.requestAnimationFrame = (fn) => { frames.add(fn); return fn; };
+        env.window.cancelAnimationFrame = (fn) => frames.delete(fn);
+        let releases = 0;
+        let unrelatedModalClosed = false;
+        const origGetById = env.document.getElementById.bind(env.document);
+        env.document.getElementById = () => ({ __yuziCleanup() { unrelatedModalClosed = true; } });
+        try {
+            const page = env.document.createElement('div');
+            const rt = runtimeMod.createViewerRuntime({
+                container: page,
+                sheetKey: 'sheet_pending',
+                runtimeDeps: { acquireCurrentViewingSheet: () => ({}), releaseCurrentViewingSheet: () => { releases += 1; } },
+            });
+            rt.startViewerSession();
+            removeRoutePage(page);
+            assert.equal(frames.size, 0);
+            assert.equal(rt.isDisposed(), true);
+            rt.dispose();
+            assert.equal(releases, 1);
+            assert.equal(unrelatedModalClosed, false);
+        } finally {
+            env.document.getElementById = origGetById;
+        }
+
+        // 3. Viewing sheet lease race & resetPhoneCoreState cleanup
+        callbacksMod.setCurrentViewingSheet(null);
+        const ownerA = callbacksMod.acquireCurrentViewingSheet('sheet_a');
+        const ownerB = callbacksMod.acquireCurrentViewingSheet('sheet_b');
+        assert.equal(callbacksMod.getCurrentViewingSheet(), 'sheet_b');
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(ownerA), false);
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(ownerB), true);
+        assert.equal(callbacksMod.getCurrentViewingSheet(), null);
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(ownerA), false);
+
+        const visible = callbacksMod.acquireCurrentViewingSheet('visible');
+        const first = callbacksMod.acquireCurrentViewingSheet('first');
+        const second = callbacksMod.acquireCurrentViewingSheet('second');
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(first), false);
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(second), true);
+        assert.equal(callbacksMod.getCurrentViewingSheet(), 'visible');
+        assert.equal(callbacksMod.isCurrentViewingSheetOwner(visible), true);
+        resetPhoneCoreState();
+        assert.equal(callbacksMod.releaseCurrentViewingSheet(visible), false);
+        assert.equal(callbacksMod.getCurrentViewingSheet(), null);
+
+        // 4. Suppress external table update depth counter (nested + underflow safe)
+        const suppressRt = runtimeMod.createViewerRuntime({
+            container,
+            sheetKey: 'sheet_suppress',
+            rerenderViewer: () => {},
+        });
+        assert.equal(suppressRt.isSuppressingExternalTableUpdate(), false);
+        suppressRt.setSuppressExternalTableUpdate(true);
+        suppressRt.setSuppressExternalTableUpdate(true);
+        assert.equal(suppressRt.isSuppressingExternalTableUpdate(), true);
+        suppressRt.setSuppressExternalTableUpdate(false);
+        assert.equal(suppressRt.isSuppressingExternalTableUpdate(), true);
+        suppressRt.setSuppressExternalTableUpdate(false);
+        assert.equal(suppressRt.isSuppressingExternalTableUpdate(), false);
+        suppressRt.setSuppressExternalTableUpdate(false);
+        assert.equal(suppressRt.isSuppressingExternalTableUpdate(), false);
+    } finally {
+        env.restore();
+    }
+}
+
+async function testGenericRuntimeRefreshAndDetailSnapshots() {
+    const env = installFakeDom();
+    try {
+        const genericMod = await importModule('modules/table-viewer/generic-runtime.js');
+        const { renderGenericListPage } = await importModule('modules/table-viewer/list-page-renderer.js');
+        const { renderGenericDetailPage } = await importModule('modules/table-viewer/detail-page-renderer.js');
+        const locks = await importModule('modules/phone-core/data-api/lock-repository.js');
+
+        // 1. Generic runtime start order: bind then render
+        const order = [];
+        const startRt = genericMod.createGenericTableViewerRuntime(
+            env.document.createElement('div'),
+            { sheetKey: 'sheet_generic', tableName: 'Generic', headers: [], rawHeaders: [], rows: [], genericMatch: null },
+            {
+                viewerRuntime: { addRowModalId: 'modal-generic', bindExternalTableUpdate: () => order.push('bind'), setSuppressExternalTableUpdate() {} },
+                renderListPage: () => order.push('render'),
+            },
+        );
+        assert.equal(startRt.start(), true);
+        assert.deepEqual(order, ['bind', 'render']);
+
+        // 2. Refresh coalescing, single lock read, detail update, missing-handler fallback
+        let lockReads = 0;
+        let lockedRows = [];
+        env.window.AutoCardUpdaterAPI = {
+            exportTableAsJson: () => ({ sheet_refresh: { name: 'Refresh', content: [['name'], ['fresh']] } }),
+            getTableLockState: () => { lockReads += 1; return { rows: lockedRows, cols: [], cells: [] }; },
+        };
+        let listRenders = 0;
+        let detailRenders = 0;
+        let patches = 0;
+        let setListRefreshHandler;
+        const frames = new Map();
+        let nextFrame = 0;
+        const rt = genericMod.createGenericTableViewerRuntime(env.document.createElement('div'), {
+            sheetKey: 'sheet_refresh', tableName: 'Refresh', headers: ['name'], rawHeaders: ['name'], rows: [['old']],
+        }, {
+            viewerRuntime: {
+                requestAnimationFrame: (cb) => { const id = ++nextFrame; frames.set(id, cb); return id; },
+                cancelAnimationFrame: (id) => frames.delete(id),
+            },
+            renderListPage(options) {
+                listRenders += 1;
+                setListRefreshHandler = options.setListRefreshHandler;
+                renderGenericListPage({
+                    ...options,
+                    setListRefreshHandler: (refresh) => setListRefreshHandler((keys) => { patches += 1; refresh(keys); }),
+                });
+            },
+            renderDetailPage() { detailRenders += 1; },
+        });
+        rt.start();
+        lockReads = 0;
+        rt.refreshListAfterDataMutation();
+        assert.equal(patches, 1);
+        assert.equal(lockReads, 1);
+        lockReads = 0;
+        lockedRows = [0];
+        rt.handleTableUpdate();
+        assert.equal(patches, 2);
+        assert.equal(lockReads, 1);
+        assert.deepEqual(rt.state.lockState.rows, [0]);
+
+        rt.state.set('listSearchQuery', 'a');
+        rt.state.set('listSearchQuery', 'ab');
+        assert.equal(frames.size, 1);
+        const [frameCb] = frames.values();
+        frames.clear();
+        frameCb();
+        assert.equal(patches, 3);
+
+        rt.state.enterDetailMode(0);
+        rt.handleTableUpdate();
+        assert.equal(detailRenders, 1);
+        assert.equal(patches, 3);
+        rt.state.returnToListMode();
+        setListRefreshHandler(null);
+        rt.handleTableUpdate();
+        assert.equal(listRenders, 2);
+        assert.equal(patches, 3);
+
+        // 3. 80-field detail render reads lock snapshot once & lazy-reads DDL only in edit mode
+        const headers = Array.from({ length: 80 }, (_, i) => `field_${i}`);
+        const rows = [headers.map((_, i) => `value_${i}`)];
+        for (const [lockState, expectedLocked] of [
+            [{ rows: [], cols: [1], cells: ['0:2'] }, 2],
+            [{ rows: [0], cols: [], cells: [] }, 80],
+        ]) {
+            let reads = 0;
+            env.window.AutoCardUpdaterAPI = { getTableLockState: () => { reads += 1; return lockState; } };
+            const container = env.document.createElement('div');
+            renderGenericDetailPage({
+                container,
+                state: { rowIndex: 0, draftValues: {}, syncLockState(v) { this.lockState = v; } },
+                sheetKey: 'sheet_locks',
+                headers,
+                rawHeaders: headers,
+                rows,
+                ddlFieldMetadata: { byRawIndex: { 0: { type: 'text' } } },
+                getTableLockState: locks.getTableLockState,
+                isTableRowLocked: locks.isTableRowLocked,
+                isTableCellLocked: locks.isTableCellLocked,
+            });
+            assert.equal(reads, 1);
+            assert.equal((container.innerHTML.match(/phone-generic-slot-detail-field is-locked/g) || []).length, expectedLocked);
+        }
+
+        const sample = JSON.parse(readSource('docs/reference/merged-template-sample.json'));
+        const [invHeaders, ...invRows] = sample.sheet_inventory.content;
+        let tableReads = 0;
+        env.window.AutoCardUpdaterAPI = { exportTableAsJson: () => { tableReads += 1; return sample; } };
+        const detailOpts = {
+            container: env.document.createElement('div'),
+            state: { rowIndex: 0, editMode: false, draftValues: {}, syncLockState() {} },
+            sheetKey: 'sheet_inventory',
+            headers: invHeaders,
+            rawHeaders: invHeaders,
+            rows: invRows,
+            getTableLockState: locks.getTableLockState,
+        };
+        renderGenericDetailPage(detailOpts);
+        assert.equal(tableReads, 0);
+        detailOpts.state.editMode = true;
+        renderGenericDetailPage(detailOpts);
+        assert.equal(tableReads, 1);
+        assert.match(detailOpts.container.innerHTML, /<option value="材料"/);
+    } finally {
+        env.restore();
+    }
+}
+
+runSuite('generic-viewer-lifecycle', [
+    ['row-delete partial selection & disposed guard', testRowDeleteLifecycleAndPartialSelection],
+    ['viewer lifecycle guard contracts (add/delete/list/detail)', testViewerLifecycleGuardContracts],
+    ['viewer runtime session, cancelled candidate, lease race & suppress depth', testViewerRuntimeSessionLeaseAndSuppress],
+    ['generic runtime refresh coalescing & detail lock/DDL snapshot', testGenericRuntimeRefreshAndDetailSnapshots],
+]);

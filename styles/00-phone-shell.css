@@ -16,6 +16,7 @@
     display: none;
     touch-action: auto;
     user-select: none;
+    contain: layout style;
 }
 
 .yuzi-phone-root .yuzi-phone-standalone.visible {

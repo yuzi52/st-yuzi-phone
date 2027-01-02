@@ -25,13 +25,7 @@ export function pad2(value) {
     return Number.isFinite(number) ? String(Math.trunc(Math.abs(number))).padStart(2, '0') : '00';
 }
 
-export function clampDay(day, maxDay) {
-    const safeDay = Number(day);
-    if (!Number.isFinite(safeDay)) return 1;
-    return Math.min(Math.max(1, Math.trunc(safeDay)), Math.max(1, Math.trunc(maxDay) || ABSTRACT_DAYS_PER_MONTH));
-}
-
-export function getRealMonthDays(year, monthIndex) {
+function getRealMonthDays(year, monthIndex) {
     const safeYear = Number(year);
     const safeMonthIndex = Number(monthIndex);
     if (!Number.isInteger(safeYear) || !Number.isInteger(safeMonthIndex) || safeMonthIndex < 0 || safeMonthIndex > 11) {
@@ -40,16 +34,16 @@ export function getRealMonthDays(year, monthIndex) {
     return new Date(safeYear, safeMonthIndex + 1, 0).getDate();
 }
 
-export function normalizeAbstractMonthDays(monthDaysValue = '') {
+function normalizeAbstractMonthDays(monthDaysValue = '') {
     const number = Number(monthDaysValue);
     return Number.isInteger(number) && number >= 28 && number <= 31 ? number : ABSTRACT_DAYS_PER_MONTH;
 }
 
-export function formatDateKey(year, monthIndex, day) {
+function formatDateKey(year, monthIndex, day) {
     return `${year}-${pad2(Number(monthIndex) + 1)}-${pad2(day)}`;
 }
 
-export function formatDateLabel(year, monthIndex, day) {
+function formatDateLabel(year, monthIndex, day) {
     return formatDateKey(year, monthIndex, day);
 }
 
@@ -229,53 +223,6 @@ export function parseDateText(dateText, monthDaysValue = '') {
     return parseRealDateText(text) || parseAbstractDateText(text, monthDaysValue);
 }
 
-export function getDateWithOffset(anchor, offset) {
-    const safeOffset = Number(offset);
-    if (!Number.isInteger(safeOffset)) return null;
-
-    if (anchor?.kind === 'abstract') {
-        const monthDays = normalizeAbstractMonthDays(anchor.monthDays);
-        const total = (Number(anchor.monthIndex) * monthDays) + Number(anchor.day) - 1 + safeOffset;
-        const cycleDays = monthDays * ABSTRACT_MONTHS_PER_YEAR;
-        const yearOffset = Math.floor(total / cycleDays);
-        const normalizedYearDay = ((total % cycleDays) + cycleDays) % cycleDays;
-        const monthIndex = Math.floor(normalizedYearDay / monthDays);
-        const day = (normalizedYearDay % monthDays) + 1;
-        const displayYear = Number.isFinite(Number(anchor.year)) ? Number(anchor.year) + yearOffset : FALLBACK_ANCHOR.year + yearOffset;
-        const daySerial = typeof anchor.daySerial === 'bigint'
-            ? anchor.daySerial + BigInt(safeOffset)
-            : null;
-        return {
-            year: displayYear,
-            monthIndex,
-            day,
-            key: formatDateKey(displayYear, monthIndex, day),
-            label: formatDateLabel(displayYear, monthIndex, day),
-            kind: 'abstract-derived',
-            daySerial,
-        };
-    }
-
-    const anchorDaySerial = typeof anchor?.daySerial === 'bigint'
-        ? anchor.daySerial
-        : computeRealDateSerial(anchor?.year, Number(anchor?.monthIndex) + 1, anchor?.day);
-    if (typeof anchorDaySerial !== 'bigint') return null;
-
-    const daySerial = anchorDaySerial + BigInt(safeOffset);
-    const resolved = resolveRealDatePartsFromSerial(daySerial, typeof anchor?.year === 'number' ? BigInt(anchor.year) : null);
-    if (!resolved) return null;
-
-    return {
-        year: resolved.year,
-        monthIndex: resolved.month - 1,
-        day: resolved.day,
-        key: formatDateKey(resolved.year, resolved.month - 1, resolved.day),
-        label: formatDateLabel(resolved.year, resolved.month - 1, resolved.day),
-        kind: 'real-derived',
-        daySerial,
-    };
-}
-
 function extractLeadingDateFromText(text) {
     const value = normalizeDateText(text);
     if (!value) return '';
@@ -380,8 +327,8 @@ function computeRealDateSerialBigInt(year, month, day) {
     return days + BigInt(safeDay - 1);
 }
 
-function resolveRealDateSearchRange(daySerial, yearHint) {
-    let lower = typeof yearHint === 'bigint' ? yearHint : floorDivBigInt(daySerial, 366n) + 1n;
+function resolveRealDateSearchRange(daySerial) {
+    let lower = floorDivBigInt(daySerial, 366n) + 1n;
     let upper = lower;
     let step = 1n;
 
@@ -401,10 +348,10 @@ function resolveRealDateSearchRange(daySerial, yearHint) {
     return { lower, upper };
 }
 
-function resolveRealDatePartsFromSerial(daySerial, yearHint = null) {
+function resolveRealDatePartsFromSerial(daySerial) {
     if (typeof daySerial !== 'bigint') return null;
 
-    const { lower, upper } = resolveRealDateSearchRange(daySerial, yearHint);
+    const { lower, upper } = resolveRealDateSearchRange(daySerial);
     let low = lower;
     let high = upper;
     while (low < high) {
@@ -435,17 +382,13 @@ function resolveRealDatePartsFromSerial(daySerial, yearHint = null) {
     };
 }
 
-function computeRealDateSerial(year, month, day) {
-    return computeRealDateSerialBigInt(year, month, day);
-}
-
 function getComparableDateKind(parsedDate) {
     if (parsedDate?.kind === 'real') return 'real';
-    if (parsedDate?.kind === 'abstract' || parsedDate?.kind === 'abstract-derived') return 'abstract';
+    if (parsedDate?.kind === 'abstract') return 'abstract';
     return '';
 }
 
-export function calculateDateDiffDays(todayDate, targetDate) {
+function calculateDateDiffDays(todayDate, targetDate) {
     if (!todayDate || !targetDate) return null;
     if (getComparableDateKind(todayDate) !== getComparableDateKind(targetDate)) return null;
     if (typeof todayDate.daySerial !== 'bigint' || typeof targetDate.daySerial !== 'bigint') return null;
@@ -503,7 +446,7 @@ function normalizeHalfUnitCount(totalDays, halfUnitDays) {
     return { wholeUnits, hasHalf };
 }
 
-export function formatRelativeDays(diffDays) {
+function formatRelativeDays(diffDays) {
     if (diffDays === null || diffDays === undefined) return '';
     const numericDiff = typeof diffDays === 'bigint' ? diffDays : BigInt(diffDays);
     if (numericDiff === 0n) return '今天';

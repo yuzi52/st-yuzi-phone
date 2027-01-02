@@ -19,10 +19,10 @@ function getGenericListControllerContext(container) {
 
 function setGenericListControllerContext(container, options = {}) {
     if (!(container instanceof HTMLElement)) return null;
-    const current = getGenericListControllerContext(container) || { delegatedBound: false };
-    Object.assign(current, options);
-    container[GENERIC_LIST_CONTROLLER_KEY] = current;
-    return current;
+    const previous = getGenericListControllerContext(container);
+    const next = { delegatedBound: previous?.delegatedBound === true, ...options };
+    container[GENERIC_LIST_CONTROLLER_KEY] = next;
+    return next;
 }
 
 function restoreSearchSelection(container, selectionStart = 0, selectionEnd = selectionStart) {
@@ -133,6 +133,7 @@ function normalizeDeleteOutcome(result) {
             requestedRowIndexes: [], deletedRowIndexes: [], failedRowIndexes: [],
             attemptedRowIndexes: [], unattemptedRowIndexes: [], notDeletedRowIndexes: [],
             failedViewRowIndexes: [], unattemptedViewRowIndexes: [], notDeletedViewRowIndexes: [],
+            pendingStatePatch: null,
         };
     }
     const requestedRowIndexes = normalizeRowIndexes(result.requestedRowIndexes || []);
@@ -163,6 +164,9 @@ function normalizeDeleteOutcome(result) {
         failedViewRowIndexes,
         unattemptedViewRowIndexes,
         notDeletedViewRowIndexes,
+        pendingStatePatch: result.pendingStatePatch && typeof result.pendingStatePatch === 'object'
+            ? { ...result.pendingStatePatch }
+            : null,
     };
 }
 
@@ -202,6 +206,24 @@ function handleSelectAllDeleteRows(container) {
     context.state.setSelectedDeleteRowIndexes(visibleRows.every(i => selected.has(i)) ? [] : visibleRows);
 }
 
+function areRowIndexListsEqual(a = [], b = []) {
+    return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function resolvePostDeleteSelection(context, deleteOutcome, currentSelected) {
+    const { state } = context;
+    const pendingPatch = deleteOutcome.pendingStatePatch;
+    if (pendingPatch && Object.prototype.hasOwnProperty.call(pendingPatch, 'selectedDeleteRowIndexes')) {
+        const candidates = normalizeRowIndexes(pendingPatch.selectedDeleteRowIndexes);
+        return state.deleteManageMode && candidates.length > 0
+            ? selectableDeleteRows(context, candidates)
+            : [];
+    }
+    return state.deleteManageMode && currentSelected.length > 0
+        ? selectableDeleteRows(context, currentSelected)
+        : currentSelected;
+}
+
 async function executeDeleteSelectedRows(container, requestedRowIndexes) {
     const context = getGenericListControllerContext(container);
     if (!context?.state || typeof context.deleteRowsFromList !== 'function' || isDeletingBusy(context.state)) return;
@@ -212,20 +234,24 @@ async function executeDeleteSelectedRows(container, requestedRowIndexes) {
         return context.showInlineToast(container, t("未选择可删除的条目"), true);
     }
 
+    let deleteOutcome = normalizeDeleteOutcome(false);
     context.state.setDeletingSelection(true);
     context.setSuppressExternalTableUpdate?.(true);
-    let deleteOutcome = normalizeDeleteOutcome(false);
 
     try {
         deleteOutcome = normalizeDeleteOutcome(await context.deleteRowsFromList(rowIndexes));
         if (deleteOutcome.deleted && isGenericListContextActive(context)) {
-            const toastMessage = deleteOutcome.message || t`已删除 ${deleteOutcome.deletedCount || rowIndexes.length} 条记录`;
-            const toastIsError = deleteOutcome.refreshed === false
-                || deleteOutcome.viewSynced === false
-                || deleteOutcome.notDeletedViewRowIndexes.length > 0;
-            context.showInlineToast(container, toastMessage, toastIsError);
+            if (getGenericListControllerContext(container) === context) {
+                const toastMessage = deleteOutcome.message || t`已删除 ${deleteOutcome.deletedCount || rowIndexes.length} 条记录`;
+                const toastIsError = deleteOutcome.refreshed === false
+                    || deleteOutcome.viewSynced === false
+                    || deleteOutcome.notDeletedViewRowIndexes.length > 0;
+                context.showInlineToast(container, toastMessage, toastIsError);
+            }
         } else if (!deleteOutcome.deleted && isGenericListContextActive(context)) {
-            context.showInlineToast(container, deleteOutcome.message || t("删除失败"), true);
+            if (getGenericListControllerContext(container) === context) {
+                context.showInlineToast(container, deleteOutcome.message || t("删除失败"), true);
+            }
         }
     } catch (err) {
         logger.warn({
@@ -234,18 +260,42 @@ async function executeDeleteSelectedRows(container, requestedRowIndexes) {
             context: { sheetKey: String(context.sheetKey || ''), rowIndexes, active: isGenericListContextActive(context) },
             error: err,
         });
-        if (isGenericListContextActive(context)) {
+        if (isGenericListContextActive(context) && getGenericListControllerContext(container) === context) {
             context.showInlineToast(container, t`删除异常: ${err?.message || t("未知错误")}`, true);
         }
     } finally {
         const nextContext = getGenericListControllerContext(container);
-        if (!nextContext?.state) return;
+        if (nextContext !== context) {
+            context.setSuppressExternalTableUpdate?.(false);
+            return;
+        }
         if (typeof nextContext.setSuppressExternalTableUpdate === 'function') {
             nextContext.setSuppressExternalTableUpdate(false);
         }
         if (!isGenericListContextActive(nextContext)) return;
-        nextContext.state.batchUpdate({ deletingSelection: false, lockState: nextContext.getTableLockState(nextContext.sheetKey) });
-        syncDeleteSelectionToVisibleRows(nextContext);
+
+        const basePatch = {
+            deletingSelection: false,
+            lockState: nextContext.getTableLockState(nextContext.sheetKey),
+        };
+        if (deleteOutcome.pendingStatePatch && Object.prototype.hasOwnProperty.call(deleteOutcome.pendingStatePatch, 'rowIndex')) {
+            basePatch.rowIndex = deleteOutcome.pendingStatePatch.rowIndex;
+        }
+
+        const currentSelected = normalizeRowIndexes(nextContext.state.selectedDeleteRowIndexes);
+        let refined = false;
+        const computeSelectionPatch = () => {
+            refined = true;
+            const nextSelected = resolvePostDeleteSelection(nextContext, deleteOutcome, currentSelected);
+            return areRowIndexListsEqual(currentSelected, nextSelected)
+                ? null
+                : { selectedDeleteRowIndexes: nextSelected };
+        };
+        nextContext.state.batchUpdate(basePatch, computeSelectionPatch);
+        if (!refined) {
+            const fallbackPatch = computeSelectionPatch();
+            if (fallbackPatch) nextContext.state.setSelectedDeleteRowIndexes?.(fallbackPatch.selectedDeleteRowIndexes);
+        }
         if (deleteOutcome.deleted) {
             refreshListAfterDataMutation(container);
         }

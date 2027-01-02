@@ -1,5 +1,5 @@
 // Visual-neutral shared dialogs, sheets, context menus & chat-actions kit (WeChat/LINE/WhatsApp/KakaoTalk).
-import { asArray, asText, btn, el, mountPlatformTemporaryOverlay } from './platform-shell-kit.js';
+import { asArray, asText, btn, el, mountPlatformTemporaryOverlay, textEl } from './platform-shell-kit.js';
 import { createFriendEntry } from './friend-entry.js';
 import {
     copyTextToClipboard,
@@ -22,7 +22,6 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const attrMap = (spec) => (!spec ? {} : typeof spec === 'string' ? { [spec]: '1' } : spec);
 const iconNode = (ic) => (typeof ic === 'function' ? ic() : ic || null);
 const reportErr = (fn, err) => { if (typeof fn === 'function') fn(err); };
-const textEl = (tag, className, text, attrs) => { const n = el(tag, className, attrs); n.textContent = text; return n; };
 const bindEnterOk = (inp) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.closest('[role="dialog"]')?.querySelector('[data-pf-dialog-ok="1"]')?.click(); });
 const bindCloseAct = (node, getDispose, fn, errFn) => node.addEventListener('click', () => { getDispose()(); void Promise.resolve(fn?.()).catch((e) => reportErr(errFn, e)); });
 const mountLayer = (mountOverlay, node, { layerClass = '', fallbackHost = null, onClose = null } = {}) => (
@@ -102,6 +101,47 @@ export function createPlatformModalKit({ getRoot = () => null, closeOverlays = (
         return openDialog({ title, bodyEl, confirmText, cancelText, danger, onConfirm: () => onConfirm?.(input ? asText(input.value) : true) });
     }
     return Object.freeze({ openActionSheet, openDialog, openPromptDialog });
+}
+
+export function openPlatformStatusDialog({
+    modalKit, title = '状态消息', initialValue = '', placeholder = '', confirmText = '保存',
+    presets = [], chipsWrapClass = '', chipClass = '', chipsStyle = '', toggleOnly = false,
+    inputClass = '', onSave = null, reportError = null,
+} = {}) {
+    if (!modalKit?.openDialog) return () => {};
+    if (!asArray(presets).length && !toggleOnly) {
+        return modalKit.openPromptDialog({
+            title, placeholder, initialValue, confirmText,
+            onConfirm: (val) => runGuarded(() => onSave?.(val), reportError, true),
+        });
+    }
+    let picked = asText(initialValue);
+    let input = null;
+    const wrap = toggleOnly ? el('div', chipsWrapClass) : el('div');
+    if (!toggleOnly) {
+        input = el('input', inputClass, { type: 'text', value: String(initialValue ?? ''), placeholder });
+        bindEnterOk(input);
+        wrap.append(input);
+    }
+    const chipsHost = toggleOnly ? wrap : el('div', chipsWrapClass);
+    if (!toggleOnly && chipsStyle) chipsHost.style.cssText = chipsStyle;
+    asArray(presets).forEach((preset) => {
+        const chip = btn(preset, cls(chipClass, toggleOnly && picked === preset && 'is-active'));
+        chip.addEventListener('click', () => {
+            if (toggleOnly) {
+                picked = picked === preset ? '' : preset;
+                chipsHost.querySelectorAll('button').forEach((n) => n.classList.toggle('is-active', n.textContent === picked));
+            } else if (input) {
+                input.value = preset;
+            }
+        });
+        chipsHost.append(chip);
+    });
+    if (!toggleOnly) wrap.append(chipsHost);
+    return modalKit.openDialog({
+        title, bodyEl: wrap, confirmText,
+        onConfirm: () => runGuarded(() => onSave?.(toggleOnly ? picked : asText(input?.value)), reportError, true),
+    });
 }
 
 // 2. Profile / Chat Media Asset Picker Sheet
@@ -366,35 +406,62 @@ export function positionAnchoredMessageMenu({ layer, root = null, menu, anchorEl
     menu.classList.add(placeAbove ? 'is-above' : 'is-below');
 }
 
+export function buildReactionBar({
+    reactions = [], activeReactions = [], barClass = '', btnClass = '', attrName = '', activeBg = '', onSelect = null,
+} = {}) {
+    const list = asArray(reactions);
+    if (!list.length || typeof onSelect !== 'function') return null;
+    const bar = el('div', barClass);
+    const activeSet = new Set(activeReactions || []);
+    list.forEach((emoji) => {
+        const active = activeSet.has(emoji);
+        const rBtn = btn(emoji, cls(btnClass, active && 'is-active'), {
+            ...(attrName ? { [attrName]: emoji } : {}),
+            'aria-label': `回应 ${emoji}`,
+        });
+        if (active && activeBg) rBtn.style.background = activeBg;
+        rBtn.addEventListener('click', () => onSelect(emoji));
+        bar.append(rBtn);
+    });
+    return bar;
+}
+
+export function buildActionMenuList({ menuClass = '', menuAttr = '', itemClass = '', actions = [], itemIconFirst = false, getDispose = () => () => {}, reportError = null } = {}) {
+    const menu = el('div', menuClass, { role: 'menu', ...attrMap(menuAttr) });
+    asArray(actions).filter(Boolean).forEach((act) => {
+        const item = btn('', cls(itemClass, act.danger && 'is-danger'), { role: 'menuitem' });
+        const lb = textEl('span', '', act.label);
+        const ic = iconNode(act.icon);
+        item.append(...(itemIconFirst ? [ic, lb] : [lb, ic]).filter(Boolean));
+        bindCloseAct(item, getDispose, act.onSelect, reportError);
+        menu.append(item);
+    });
+    return menu;
+}
+
 export function openPlatformReactionContextOverlay(opts = {}) {
     const {
         overlayClass = '', overlayAttr = '', layerClass = '', getRoot = null, reactBarClass = '', reactBtnClass = '', reactAttr = '',
         activeReactBg = '', menuClass = '', itemClass = '', reactions = [], activeReactions = [], actions = [],
         onToggleReaction = null, closeOverlays = () => {}, mountOverlay = null, reportError = null, itemIconFirst = false,
     } = opts;
+    const cleanActions = asArray(actions).filter(Boolean);
+    const cleanReactions = asArray(reactions);
+    if (!cleanActions.length && (!cleanReactions.length || typeof onToggleReaction !== 'function')) return () => {};
     closeOverlays?.();
-    const overlay = el('div', overlayClass, attrMap(overlayAttr)), activeSet = new Set(activeReactions || []);
+    const overlay = el('div', overlayClass, attrMap(overlayAttr));
     let dispose = () => {};
-    if (asArray(reactions).length > 0 && typeof onToggleReaction === 'function') {
-        const reactBar = el('div', reactBarClass);
-        reactions.forEach((emoji) => {
-            const active = activeSet.has(emoji);
-            const rBtn = btn(emoji, cls(reactBtnClass, active && 'is-active'), { ...(reactAttr ? { [reactAttr]: emoji } : {}), 'aria-label': `回应 ${emoji}` });
-            if (active && activeReactBg) rBtn.style.background = activeReactBg;
-            bindCloseAct(rBtn, () => dispose, () => onToggleReaction(emoji), reportError);
-            reactBar.append(rBtn);
-        });
-        overlay.append(reactBar);
-    }
-    const menu = el('div', menuClass, { role: 'menu' });
-    asArray(actions).filter(Boolean).forEach((act) => {
-        const item = btn('', cls(itemClass, act.danger && 'is-danger'), { role: 'menuitem' });
-        const lb = textEl('span', '', act.label), ic = iconNode(act.icon);
-        item.append(...(itemIconFirst ? [ic, lb] : [lb, ic]).filter(Boolean));
-        bindCloseAct(item, () => dispose, act.onSelect, reportError);
-        menu.append(item);
+    const reactBar = buildReactionBar({
+        reactions: cleanReactions, activeReactions, barClass: reactBarClass, btnClass: reactBtnClass, attrName: reactAttr, activeBg: activeReactBg,
+        onSelect: typeof onToggleReaction === 'function'
+            ? (emoji) => {
+                dispose();
+                void Promise.resolve(onToggleReaction(emoji)).catch((e) => reportErr(reportError, e));
+            }
+            : null,
     });
-    overlay.append(menu);
+    if (reactBar) overlay.append(reactBar);
+    if (cleanActions.length) overlay.append(buildActionMenuList({ menuClass, itemClass, actions: cleanActions, itemIconFirst, getDispose: () => dispose, reportError }));
     overlay.addEventListener('click', (e) => { if (e.target === overlay) dispose(); });
     dispose = mountLayer(mountOverlay, overlay, { layerClass, fallbackHost: getRoot?.() || null });
     return dispose;
@@ -402,8 +469,10 @@ export function openPlatformReactionContextOverlay(opts = {}) {
 
 // 5. Call, Sticker, Platform Migration & Row Swipe Helpers
 export function launchPlatformCall({ facade, scopeId = '', platform = 'wechat', conv, mode = 'voice', getRoot = () => null, selfName = '我', storyTime = '', renderAvatar = null, showToast = () => {}, getActiveCall = null, setActiveCall = null, onFinished = null } = {}) {
-    if (!conv?.conversationId) return null;
-    if (conv.kind === 'group') { showToast('群聊暂不支持发起单人通话'); return null; }
+    if (!conv?.conversationId || conv.kind === 'group') {
+        if (conv?.kind === 'group') showToast('群聊暂不支持发起单人通话');
+        return null;
+    }
     try { getActiveCall?.()?.dispose?.(); } catch { /* ignore */ }
     setActiveCall?.(null);
     const handle = openPlatformCall({
@@ -415,17 +484,27 @@ export function launchPlatformCall({ facade, scopeId = '', platform = 'wechat', 
     return handle;
 }
 
-export function openPlatformChatStickerSheet({ facade, session, mediaCache = null, conv, getRoot = () => null, showToast = () => {}, onSent = null, onChanged = null } = {}) {
-    if (!conv?.conversationId) return null;
+export function openPlatformChatStickerSheet({ facade, session, mediaCache = null, conv = null, getRoot = () => null, showToast = () => {}, sendHint = '请在聊天界面中点击发送表情', onSent = null, onChanged = null } = {}) {
+    const cid = asText(conv?.conversationId);
     return openPlatformStickerSheet({
-        facade, conversationId: conv.conversationId, container: getRoot?.(), onToast: showToast,
+        facade, conversationId: cid, container: getRoot?.(), onToast: showToast,
         onSendSticker: async (sticker) => {
+            if (!cid) {
+                showToast(sendHint);
+                return;
+            }
             const desc = asText(sticker?.description);
-            const res = await session.sendSticker(conv.conversationId, sticker.stickerId, { description: desc, content: desc || '[表情]', isGroup: conv.kind === 'group' });
-            if (!res?.ok) { showToast(res?.error?.message || '表情发送失败', true); return; }
+            const res = await session.sendSticker(cid, sticker.stickerId, { description: desc, content: desc || '[表情]', isGroup: conv.kind === 'group' });
+            if (!res?.ok) {
+                showToast(res?.error?.message || '表情发送失败', true);
+                return;
+            }
             await onSent?.(res, sticker);
         },
-        onChanged: () => { mediaCache?.invalidateStickers?.(); void onChanged?.(); },
+        onChanged: () => {
+            mediaCache?.invalidateStickers?.();
+            void onChanged?.();
+        },
     });
 }
 

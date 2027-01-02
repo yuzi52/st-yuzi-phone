@@ -1,6 +1,9 @@
 import { startBottomVisualization, stopBottomVisualization, suspendBottomVisualization, resumeBottomVisualization } from '../bottom-visualization/index.js';
 import { Logger } from '../error-handler.js';
 import { clearQQSkinCache } from '../content-presets/qq-skin.js';
+import { clearScopedPageStyleCache } from '../content-presets/renderer.js';
+import { clearContentPresetRepositoryCache } from '../content-presets/repository.js';
+import { clearContentPresetModuleCache } from '../content-presets/script-runtime.js';
 import { invalidateTableImageSession, startTableImageSession } from '../image-generation/table-image-session.js';
 import { subscribeTableUpdate } from './callbacks.js';
 import {
@@ -35,6 +38,9 @@ export function applyTableContentReplacementArea(area = {}) {
 
 const defaultDeps = Object.freeze({
     clearQQSkinCache,
+    clearScopedPageStyleCache,
+    clearContentPresetRepositoryCache,
+    clearContentPresetModuleCache,
     startBottomVisualization, stopBottomVisualization, suspendBottomVisualization, resumeBottomVisualization,
     startChronicle: startChronicleTodayRelationInjection,
     stopChronicle: stopChronicleTodayRelationInjection,
@@ -299,6 +305,9 @@ export function stopPhoneBackgroundServices(reason = 'disabled') {
         { reason, generation: runtime.generation },
     );
     callLifecycleDependency(deps.clearQQSkinCache, 'qq-skin.clear');
+    callLifecycleDependency(deps.clearScopedPageStyleCache, 'content-presets.scoped-style-cache.clear');
+    callLifecycleDependency(deps.clearContentPresetRepositoryCache, 'content-presets.repository-cache.clear');
+    callLifecycleDependency(deps.clearContentPresetModuleCache, 'content-presets.module-cache.clear');
     callLifecycleDependency(
         deps.stopTableUpdateReview,
         'table-update-review.stop',

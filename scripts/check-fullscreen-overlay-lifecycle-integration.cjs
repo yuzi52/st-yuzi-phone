@@ -1,51 +1,27 @@
+const {
+    assert,
+    importFresh,
+    readSource,
+    flushMicrotasks,
+    createFakeClock,
+    runSuite,
+} = require('./helpers/test-env.cjs');
+const { FakeDocument } = require('./helpers/fake-dom.cjs');
 const { createDeferred } = require('./helpers/deferred.cjs');
-const assert = require('assert/strict');
-const fs = require('fs');
-const path = require('path');
-const { pathToFileURL } = require('url');
 
-const ROOT = process.cwd();
-
-function moduleUrl(relativePath) {
-    return `${pathToFileURL(path.join(ROOT, relativePath)).href}?t=${Date.now()}-${Math.random()}`;
-}
-
-function read(relativePath) {
-    return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
-}
-
-async function flushAsync() {
-    await Promise.resolve();
-    await Promise.resolve();
-    await new Promise(resolve => setImmediate(resolve));
-}
-
-function createRuntimeHarness(createFullscreenOverlayRuntime, options = {}) {
+async function createRuntimeHarness(options = {}) {
+    const { createFullscreenOverlayRuntime } = await importFresh('modules/fullscreen-overlay/runtime.js');
     let rawData = {
-        sheet_a: {
-            name: '表 A',
-            content: [['内容'], ['A-1']],
-        },
-        sheet_b: {
-            name: '表 B',
-            content: [['内容'], ['B-1']],
-        },
-        sheet_unsupported: {
-            name: '未适配表',
-            content: [['内容'], ['X-1']],
-        },
+        sheet_a: { name: '表 A', content: [['内容'], ['A-1']] },
+        sheet_b: { name: '表 B', content: [['内容'], ['B-1']] },
+        sheet_unsupported: { name: '未适配表', content: [['内容'], ['X-1']] },
     };
     let settings = {
         enabled: false,
-        sourceEnabledBySheetKey: {
-            sheet_a: true,
-            sheet_b: true,
-        },
+        sourceEnabledBySheetKey: { sheet_a: true, sheet_b: true },
         sourceOrder: ['sheet_b', 'sheet_a', 'sheet_unsupported'],
         sourceModelBySheetKey: {},
-        models: {
-            barrage: { marker: 'current-model-settings' },
-        },
+        models: { barrage: { marker: 'current-model-settings' } },
     };
 
     const calls = [];
@@ -63,27 +39,14 @@ function createRuntimeHarness(createFullscreenOverlayRuntime, options = {}) {
         sheet_b: () => [{ text: sourceSignatures.sheet_b() }],
     };
     const adapters = new Map([
-        ['source-a', {
-            id: 'source-a',
-            modelId: 'barrage',
-            getSignature: () => sourceSignatures.sheet_a(),
-            readEvents: (...args) => sourceEventReaders.sheet_a(...args),
-        }],
-        ['source-b', {
-            id: 'source-b',
-            modelId: 'barrage',
-            getSignature: () => sourceSignatures.sheet_b(),
-            readEvents: (...args) => sourceEventReaders.sheet_b(...args),
-        }],
+        ['source-a', { id: 'source-a', modelId: 'barrage', getSignature: () => sourceSignatures.sheet_a(), readEvents: (...args) => sourceEventReaders.sheet_a(...args) }],
+        ['source-b', { id: 'source-b', modelId: 'barrage', getSignature: () => sourceSignatures.sheet_b(), readEvents: (...args) => sourceEventReaders.sheet_b(...args) }],
     ]);
 
     const coordinator = {
         start() {
             calls.push(['coordinator.start']);
-            const accepted = typeof options.coordinatorStart === 'function'
-                ? options.coordinatorStart()
-                : true;
-            coordinatorStarted = accepted === true;
+            coordinatorStarted = (typeof options.coordinatorStart === 'function' ? options.coordinatorStart() : true) === true;
             return coordinatorStarted;
         },
         stop() {
@@ -105,72 +68,45 @@ function createRuntimeHarness(createFullscreenOverlayRuntime, options = {}) {
             calls.push(['coordinator.invalidate']);
             return coordinatorStarted;
         },
-        getState() {
-            return {
-                started: coordinatorStarted,
-                suspended: coordinatorSuspended,
-            };
-        },
+        getState: () => ({ started: coordinatorStarted, suspended: coordinatorSuspended }),
     };
+
     const scheduler = {
         replace(batches) {
             calls.push(['scheduler.replace', batches]);
             return schedulerReplaceBehavior(batches);
         },
-        clear() {
-            calls.push(['scheduler.clear']);
-        },
-        dispose() {
-            calls.push(['scheduler.dispose']);
-        },
-        getState() {
-            return { disposed: false };
-        },
+        clear() { calls.push(['scheduler.clear']); },
+        dispose() { calls.push(['scheduler.dispose']); },
+        getState: () => ({ disposed: false }),
     };
+
     const layerRuntime = {
-        mount() {
-            calls.push(['layer.mount']);
-            return {};
-        },
-        clear() {
-            calls.push(['layer.clear']);
-        },
-        dispose() {
-            calls.push(['layer.dispose']);
-        },
-        getState() {
-            return { mounted: true };
-        },
+        mount() { calls.push(['layer.mount']); return {}; },
+        clear() { calls.push(['layer.clear']); },
+        dispose() { calls.push(['layer.dispose']); },
+        getState: () => ({ mounted: true }),
     };
 
     const runtime = createFullscreenOverlayRuntime({
         settingKey: 'fullscreenOverlay',
-        normalizeSettings(value) {
-            return {
-                enabled: value?.enabled === true,
-                sourceEnabledBySheetKey: { ...(value?.sourceEnabledBySheetKey || {}) },
-                sourceOrder: [...(value?.sourceOrder || [])],
-                sourceModelBySheetKey: { ...(value?.sourceModelBySheetKey || {}) },
-                models: { ...(value?.models || {}) },
-            };
-        },
+        normalizeSettings: (value) => ({
+            enabled: value?.enabled === true,
+            sourceEnabledBySheetKey: { ...(value?.sourceEnabledBySheetKey || {}) },
+            sourceOrder: [...(value?.sourceOrder || [])],
+            sourceModelBySheetKey: { ...(value?.sourceModelBySheetKey || {}) },
+            models: { ...(value?.models || {}) },
+        }),
         getSettings: () => ({ fullscreenOverlay: settings }),
         readSnapshot: async () => {
             calls.push(['snapshot.read']);
-            return typeof options.readSnapshot === 'function'
-                ? options.readSnapshot(rawData)
-                : rawData;
+            return typeof options.readSnapshot === 'function' ? options.readSnapshot(rawData) : rawData;
         },
-        getSnapshotSignature: snapshot => JSON.stringify(snapshot),
-        registry: {
-            get: sourceId => adapters.get(sourceId) || null,
-        },
+        getSnapshotSignature: (snapshot) => JSON.stringify(snapshot),
+        registry: { get: (sourceId) => adapters.get(sourceId) || null },
         buildSourceCatalog(_snapshot, currentSettings) {
-            const ordered = currentSettings.sourceOrder;
-            return ordered.map((sheetKey) => {
-                const sourceId = sheetKey === 'sheet_a'
-                    ? 'source-a'
-                    : (sheetKey === 'sheet_b' ? 'source-b' : '');
+            return currentSettings.sourceOrder.map((sheetKey) => {
+                const sourceId = sheetKey === 'sheet_a' ? 'source-a' : (sheetKey === 'sheet_b' ? 'source-b' : '');
                 return {
                     sheetKey,
                     tableName: rawData[sheetKey]?.name || '',
@@ -182,1101 +118,535 @@ function createRuntimeHarness(createFullscreenOverlayRuntime, options = {}) {
             });
         },
         createLayerRuntime: () => layerRuntime,
-        createRendererRegistry: options.createRendererRegistry
-            || (() => new Map([['barrage', { id: 'renderer' }]])),
-        createScheduler: options.createScheduler
-            || (() => scheduler),
+        createRendererRegistry: options.createRendererRegistry || (() => new Map([['barrage', { id: 'renderer' }]])),
+        createScheduler: options.createScheduler || (() => scheduler),
         createCoordinator(callbacks) {
             coordinatorCallbacks = callbacks;
             return coordinator;
         },
-        logger: {
-            debug() {},
-            warn() {},
-        },
+        logger: { debug() {}, warn() {} },
         setTimeout: options.setTimeout,
         clearTimeout: options.clearTimeout,
     });
 
-    return {
+    const helper = {
         runtime,
         calls,
         getSettings: () => settings,
-        setSettings(next) {
-            settings = next;
-        },
+        setSettings(next) { settings = next; },
         getRawData: () => rawData,
-        setRawData(next) {
+        setRawData(next) { rawData = next; },
+        mutateCell(sheetKey, value) {
+            const next = structuredClone(rawData);
+            next[sheetKey].content[1][0] = value;
             rawData = next;
+            return next;
         },
-        setSchedulerReplaceBehavior(callback) {
-            schedulerReplaceBehavior = typeof callback === 'function'
-                ? callback
-                : () => true;
-        },
-        setSourceEventReader(sheetKey, callback) {
-            assert.equal(
-                typeof sourceEventReaders[sheetKey],
-                'function',
-                `unknown source event reader: ${sheetKey}`,
-            );
-            sourceEventReaders[sheetKey] = callback;
-        },
-        setSourceSignatureReader(sheetKey, callback) {
-            assert.equal(
-                typeof sourceSignatures[sheetKey],
-                'function',
-                `unknown source signature reader: ${sheetKey}`,
-            );
-            sourceSignatures[sheetKey] = callback;
-        },
-        getCoordinatorInvalidationCount() {
-            return coordinatorInvalidationCount;
+        setSchedulerReplaceBehavior(fn) { schedulerReplaceBehavior = typeof fn === 'function' ? fn : () => true; },
+        setSourceEventReader(sheetKey, fn) { sourceEventReaders[sheetKey] = fn; },
+        setSourceSignatureReader(sheetKey, fn) { sourceSignatures[sheetKey] = fn; },
+        getCoordinatorInvalidationCount: () => coordinatorInvalidationCount,
+        nonEmptyReplaces: () => calls.filter((c) => c[0] === 'scheduler.replace' && c[1].length > 0),
+        async startEnabled() {
+            assert.equal(runtime.start(), true);
+            await flushMicrotasks(8);
+            settings = { ...settings, enabled: true };
+            runtime.refreshSettings();
+            await flushMicrotasks(8);
         },
         async publishStableSnapshot(snapshot = rawData) {
             if (!coordinatorCallbacks) return false;
-            return coordinatorCallbacks.onStableSnapshot(snapshot, {
-                signature: JSON.stringify(snapshot),
-            });
+            return coordinatorCallbacks.onStableSnapshot(snapshot, { signature: JSON.stringify(snapshot) });
         },
     };
+    return helper;
 }
 
 async function testReadEventsFailureRetriesWithoutConfusingLegalEmptyEvents() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
+    const h = await createRuntimeHarness();
+    try {
+        await h.startEnabled();
+        h.mutateCell('sheet_a', 'A-read-events-retry');
+        const sigsBefore = h.runtime.getState().sourceSignatures;
+        let readAttempts = 0;
+        h.setSourceEventReader('sheet_a', () => {
+            readAttempts += 1;
+            if (readAttempts === 1) throw new Error('模拟 readEvents 瞬时失败');
+            return [{ text: 'A-read-events-retry' }];
+        });
 
-    assert.equal(seam.start(), true);
-    await flushAsync();
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
+        assert.equal(await h.publishStableSnapshot(), false);
+        assert.deepEqual(h.runtime.getState().sourceSignatures, sigsBefore);
+        assert.equal(await h.publishStableSnapshot(), true);
+        assert.equal(readAttempts, 2);
+        assert.deepEqual(h.nonEmptyReplaces().at(-1)[1].map((b) => b.items[0].text), ['A-read-events-retry']);
 
-    const failedSnapshot = structuredClone(h.getRawData());
-    failedSnapshot.sheet_a.content[1][0] = 'A-read-events-retry';
-    h.setRawData(failedSnapshot);
-    const signaturesBeforeFailure = seam.getState().sourceSignatures;
-    let readAttempts = 0;
-    h.setSourceEventReader('sheet_a', () => {
-        readAttempts += 1;
-        if (readAttempts === 1) {
-            throw new Error('模拟 readEvents 瞬时失败');
-        }
-        return [{ text: 'A-read-events-retry' }];
-    });
+        h.mutateCell('sheet_a', 'A-empty-events-signature');
+        h.setSettings({
+            ...h.getSettings(),
+            sourceModelBySheetKey: { ...h.getSettings().sourceModelBySheetKey, sheet_a: 'missing-model-must-not-matter-for-empty-events' },
+        });
+        h.runtime.refreshSettings();
+        let emptyReads = 0;
+        h.setSourceEventReader('sheet_a', () => { emptyReads += 1; return []; });
 
-    assert.equal(
-        await h.publishStableSnapshot(),
-        false,
-        '已启用且已变化来源读取失败时，稳定快照不得被接受',
-    );
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signaturesBeforeFailure,
-        'readEvents 失败不得提交任何来源签名',
-    );
-
-    assert.equal(
-        await h.publishStableSnapshot(),
-        true,
-        '下一次有效通知必须能重试完全相同的快照',
-    );
-    assert.equal(readAttempts, 2);
-    assert.deepEqual(
-        h.calls
-            .filter(call => call[0] === 'scheduler.replace' && call[1].length > 0)
-            .at(-1)[1]
-            .map(batch => batch.items[0].text),
-        ['A-read-events-retry'],
-        '恢复后必须重新生成首次失败来源的完整批次',
-    );
-
-    const emptySnapshot = structuredClone(h.getRawData());
-    emptySnapshot.sheet_a.content[1][0] = 'A-empty-events-signature';
-    h.setRawData(emptySnapshot);
-    h.setSettings({
-        ...h.getSettings(),
-        sourceModelBySheetKey: {
-            ...h.getSettings().sourceModelBySheetKey,
-            sheet_a: 'missing-model-must-not-matter-for-empty-events',
-        },
-    });
-    seam.refreshSettings();
-    let emptyReadCount = 0;
-    h.setSourceEventReader('sheet_a', () => {
-        emptyReadCount += 1;
-        return [];
-    });
-
-    assert.equal(
-        await h.publishStableSnapshot(),
-        true,
-        '合法空事件表示内容从有到无，仍必须接受并提交新签名',
-    );
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-empty-events-signature',
-    );
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.equal(
-        emptyReadCount,
-        1,
-        '合法空事件签名提交后，同一快照不得反复读取和重试',
-    );
-    seam.stop('test-complete');
+        assert.equal(await h.publishStableSnapshot(), true);
+        assert.equal(h.runtime.getState().sourceSignatures.sheet_a, 'A-empty-events-signature');
+        assert.equal(await h.publishStableSnapshot(), true);
+        assert.equal(emptyReads, 1);
+    } finally {
+        h.runtime.stop('test-complete');
+    }
 }
 
-async function testRendererFailureInvalidatesOnlyFailedSourceAndRetries() {
-    const [
-        { createFullscreenOverlayRuntime },
-        { createFullscreenOverlayScheduler },
-    ] = await Promise.all([
-        import(moduleUrl('modules/fullscreen-overlay/runtime.js')),
-        import(moduleUrl('modules/fullscreen-overlay/scheduler.js')),
-    ]);
+async function testRendererFailuresInvalidateOnlyFailedSourceAndNeverCommitEarly() {
+    const { createFullscreenOverlayScheduler } = await importFresh('modules/fullscreen-overlay/scheduler.js');
+
+    // 1. Async renderer failure rolls back only sheet_a and retries cleanly
     const firstPlay = createDeferred();
     const playedBatches = [];
     let schedulerRuntime = null;
-    const renderer = {
-        play(batch) {
-            playedBatches.push(batch);
-            if (playedBatches.length === 1) return firstPlay.promise;
-            return Promise.resolve();
-        },
-        clear() {},
-        dispose() {},
-    };
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        createRendererRegistry: () => new Map([['barrage', renderer]]),
-        createScheduler: schedulerOptions => {
-            schedulerRuntime = createFullscreenOverlayScheduler({
-                ...schedulerOptions,
-                documentRef: {
-                    hidden: false,
-                    addEventListener() {},
-                    removeEventListener() {},
-                },
-                sourceGapMs: 0,
-            });
-            return schedulerRuntime;
-        },
+    const h1 = await createRuntimeHarness({
+        createRendererRegistry: () => new Map([['barrage', {
+            play(batch) {
+                playedBatches.push(batch);
+                return playedBatches.length === 1 ? firstPlay.promise : Promise.resolve();
+            },
+            clear() {},
+            dispose() {},
+        }]]),
+        createScheduler: (opts) => (schedulerRuntime = createFullscreenOverlayScheduler({ ...opts, documentRef: new FakeDocument(), sourceGapMs: 0 })),
     });
-    const seam = h.runtime;
+    try {
+        await h1.startEnabled();
+        h1.mutateCell('sheet_a', 'A-renderer-retry');
+        assert.equal(await h1.publishStableSnapshot(), true);
+        await flushMicrotasks(8);
+        assert.equal(playedBatches.length, 1);
+        assert.equal(h1.runtime.getState().sourceSignatures.sheet_a, 'A-renderer-retry');
 
-    assert.equal(seam.start(), true);
-    await flushAsync();
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
+        firstPlay.reject(new Error('模拟 renderer.play 首次失败'));
+        await schedulerRuntime.whenIdle();
+        await flushMicrotasks(8);
+        assert.equal(h1.getCoordinatorInvalidationCount(), 1);
+        assert.equal(Object.prototype.hasOwnProperty.call(h1.runtime.getState().sourceSignatures, 'sheet_a'), false);
+        assert.equal(h1.runtime.getState().sourceSignatures.sheet_b, 'B-1');
+
+        assert.equal(await h1.publishStableSnapshot(), true);
+        await schedulerRuntime.whenIdle();
+        assert.equal(playedBatches.length, 2);
+        assert.deepEqual(playedBatches[1].items.map((i) => i.text), ['A-renderer-retry']);
+        assert.equal(h1.runtime.getState().sourceSignatures.sheet_a, 'A-renderer-retry');
+    } finally {
+        h1.runtime.stop('test-complete');
+    }
+
+    // 2. Immediate rejection before confirmation commits directly rejects snapshot
+    let immediateAttempts = 0;
+    let immediateScheduler = null;
+    const h2 = await createRuntimeHarness({
+        createRendererRegistry: () => new Map([['barrage', {
+            play() {
+                immediateAttempts += 1;
+                return immediateAttempts === 1 ? Promise.reject(new Error('同步排队后的立即播放失败')) : Promise.resolve();
+            },
+            clear() {},
+            dispose() {},
+        }]]),
+        createScheduler: (opts) => (immediateScheduler = createFullscreenOverlayScheduler({ ...opts, documentRef: new FakeDocument(), sourceGapMs: 0 })),
     });
-    seam.refreshSettings();
-    await flushAsync();
+    try {
+        await h2.startEnabled();
+        h2.mutateCell('sheet_a', 'A-immediate-renderer-retry');
+        assert.equal(await h2.publishStableSnapshot(), false);
+        await immediateScheduler.whenIdle();
+        assert.equal(h2.getCoordinatorInvalidationCount(), 1);
+        assert.equal(Object.prototype.hasOwnProperty.call(h2.runtime.getState().sourceSignatures, 'sheet_a'), false);
 
-    const failedSnapshot = structuredClone(h.getRawData());
-    failedSnapshot.sheet_a.content[1][0] = 'A-renderer-retry';
-    h.setRawData(failedSnapshot);
-
-    assert.equal(
-        await h.publishStableSnapshot(),
-        true,
-        '队列接收不得等待整批视觉播放完成',
-    );
-    await flushAsync();
-    assert.equal(playedBatches.length, 1);
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-renderer-retry',
-        '队列接收后可先确认来源签名，后续播放失败再精确撤销',
-    );
-
-    firstPlay.reject(new Error('模拟 renderer.play 首次失败'));
-    await schedulerRuntime.whenIdle();
-    await flushAsync();
-
-    assert.equal(
-        h.getCoordinatorInvalidationCount(),
-        1,
-        '非 Abort 播放失败必须使 coordinator 的整库签名基线失效',
-    );
-    assert.equal(
-        Object.prototype.hasOwnProperty.call(
-            seam.getState().sourceSignatures,
-            'sheet_a',
-        ),
-        false,
-        '播放失败只能撤销对应来源的确认签名',
-    );
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_b,
-        'B-1',
-        '其他已成功确认来源不得被播放失败连带撤销',
-    );
-
-    assert.equal(
-        await h.publishStableSnapshot(),
-        true,
-        '下一次有效通知必须重试完全相同的失败来源快照',
-    );
-    await schedulerRuntime.whenIdle();
-    assert.equal(playedBatches.length, 2);
-    assert.deepEqual(
-        playedBatches[1].items.map(item => item.text),
-        ['A-renderer-retry'],
-        '恢复后只能重试失败来源，不得重复播放其他已确认来源',
-    );
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-renderer-retry',
-    );
-    seam.stop('test-complete');
+        assert.equal(await h2.publishStableSnapshot(), true);
+        await immediateScheduler.whenIdle();
+        assert.equal(immediateAttempts, 2);
+        assert.equal(h2.runtime.getState().sourceSignatures.sheet_a, 'A-immediate-renderer-retry');
+    } finally {
+        h2.runtime.stop('test-complete');
+    }
 }
 
-async function testImmediateRendererFailureCannotCommitPendingConfirmation() {
-    const [
-        { createFullscreenOverlayRuntime },
-        { createFullscreenOverlayScheduler },
-    ] = await Promise.all([
-        import(moduleUrl('modules/fullscreen-overlay/runtime.js')),
-        import(moduleUrl('modules/fullscreen-overlay/scheduler.js')),
-    ]);
-    let playAttempts = 0;
-    let schedulerRuntime = null;
-    const renderer = {
-        play() {
-            playAttempts += 1;
-            if (playAttempts === 1) {
-                return Promise.reject(new Error('同步排队后的立即播放失败'));
-            }
-            return Promise.resolve();
-        },
-        clear() {},
-        dispose() {},
-    };
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        createRendererRegistry: () => new Map([['barrage', renderer]]),
-        createScheduler: schedulerOptions => {
-            schedulerRuntime = createFullscreenOverlayScheduler({
-                ...schedulerOptions,
-                documentRef: {
-                    hidden: false,
-                    addEventListener() {},
-                    removeEventListener() {},
-                },
-                sourceGapMs: 0,
-            });
-            return schedulerRuntime;
-        },
-    });
-    const seam = h.runtime;
+async function testSignatureModelResolutionAndStaleBatchFailures() {
+    // 1. Signature & model resolution failures remain retryable
+    const h1 = await createRuntimeHarness();
+    try {
+        await h1.startEnabled();
+        h1.mutateCell('sheet_a', 'A-signature-retry');
+        const sigsBeforeSig = h1.runtime.getState().sourceSignatures;
+        let sigAttempts = 0;
+        h1.setSourceSignatureReader('sheet_a', () => {
+            sigAttempts += 1;
+            if (sigAttempts === 1) throw new Error('模拟来源签名瞬时失败');
+            return h1.getRawData().sheet_a.content[1][0];
+        });
+        h1.setSourceEventReader('sheet_a', () => [{ text: h1.getRawData().sheet_a.content[1][0] }]);
+        assert.equal(await h1.publishStableSnapshot(), false);
+        assert.deepEqual(h1.runtime.getState().sourceSignatures, sigsBeforeSig);
+        assert.equal(await h1.publishStableSnapshot(), true);
+        assert.equal(sigAttempts, 2);
+        assert.equal(h1.runtime.getState().sourceSignatures.sheet_a, 'A-signature-retry');
 
-    assert.equal(seam.start(), true);
-    await flushAsync();
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-    const failedSnapshot = structuredClone(h.getRawData());
-    failedSnapshot.sheet_a.content[1][0] = 'A-immediate-renderer-retry';
-    h.setRawData(failedSnapshot);
+        h1.mutateCell('sheet_a', 'A-model-retry');
+        h1.setSettings({ ...h1.getSettings(), sourceModelBySheetKey: { ...h1.getSettings().sourceModelBySheetKey, sheet_a: 'missing-model' } });
+        h1.runtime.refreshSettings();
+        const sigsBeforeModel = h1.runtime.getState().sourceSignatures;
+        assert.equal(await h1.publishStableSnapshot(), false);
+        assert.deepEqual(h1.runtime.getState().sourceSignatures, sigsBeforeModel);
 
-    assert.equal(
-        await h.publishStableSnapshot(),
-        false,
-        'renderer 若在来源确认提交前已失败，本次稳定快照必须直接拒绝',
-    );
-    await schedulerRuntime.whenIdle();
-    assert.equal(h.getCoordinatorInvalidationCount(), 1);
-    assert.equal(
-        Object.prototype.hasOwnProperty.call(
-            seam.getState().sourceSignatures,
-            'sheet_a',
-        ),
-        false,
-        '立即失败的待确认批次不得留下来源签名',
-    );
+        h1.setSettings({ ...h1.getSettings(), sourceModelBySheetKey: { ...h1.getSettings().sourceModelBySheetKey, sheet_a: 'barrage' } });
+        h1.runtime.refreshSettings();
+        assert.equal(await h1.publishStableSnapshot(), true);
+        assert.deepEqual(h1.nonEmptyReplaces().at(-1)[1].map((b) => b.items[0].text), ['A-model-retry']);
+    } finally {
+        h1.runtime.stop('test-complete');
+    }
 
-    assert.equal(await h.publishStableSnapshot(), true);
-    await schedulerRuntime.whenIdle();
-    assert.equal(playAttempts, 2);
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-immediate-renderer-retry',
-    );
-    seam.stop('test-complete');
-}
-
-async function testSignatureAndModelResolutionFailuresRemainRetryable() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
-
-    assert.equal(seam.start(), true);
-    await flushAsync();
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-
-    const signatureSnapshot = structuredClone(h.getRawData());
-    signatureSnapshot.sheet_a.content[1][0] = 'A-signature-retry';
-    h.setRawData(signatureSnapshot);
-    const signaturesBeforeSignatureFailure = seam.getState().sourceSignatures;
-    let signatureAttempts = 0;
-    h.setSourceSignatureReader('sheet_a', () => {
-        signatureAttempts += 1;
-        if (signatureAttempts === 1) {
-            throw new Error('模拟来源签名瞬时失败');
-        }
-        return h.getRawData().sheet_a.content[1][0];
-    });
-    h.setSourceEventReader('sheet_a', () => [{
-        text: h.getRawData().sheet_a.content[1][0],
-    }]);
-
-    assert.equal(await h.publishStableSnapshot(), false);
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signaturesBeforeSignatureFailure,
-        '来源签名失败不得提交部分来源基线',
-    );
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.equal(signatureAttempts, 2);
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-signature-retry',
-    );
-
-    const modelSnapshot = structuredClone(h.getRawData());
-    modelSnapshot.sheet_a.content[1][0] = 'A-model-retry';
-    h.setRawData(modelSnapshot);
-    h.setSettings({
-        ...h.getSettings(),
-        sourceModelBySheetKey: {
-            ...h.getSettings().sourceModelBySheetKey,
-            sheet_a: 'missing-model',
-        },
-    });
-    seam.refreshSettings();
-    const signaturesBeforeModelFailure = seam.getState().sourceSignatures;
-
-    assert.equal(
-        await h.publishStableSnapshot(),
-        false,
-        '非空事件无法解析到可用模型时不得接受稳定快照',
-    );
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signaturesBeforeModelFailure,
-        '模型解析失败不得提交来源签名',
-    );
-
-    h.setSettings({
-        ...h.getSettings(),
-        sourceModelBySheetKey: {
-            ...h.getSettings().sourceModelBySheetKey,
-            sheet_a: 'barrage',
-        },
-    });
-    seam.refreshSettings();
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.deepEqual(
-        h.calls
-            .filter(call => call[0] === 'scheduler.replace' && call[1].length > 0)
-            .at(-1)[1]
-            .map(batch => batch.items[0].text),
-        ['A-model-retry'],
-        '模型恢复后必须重建同一来源快照的完整批次',
-    );
-    seam.stop('test-complete');
-}
-
-async function testStaleBatchFailureCannotRollbackNewSignatureOrGeneration() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
+    // 2. Stale batch failure cannot roll back newer signature, generation, or stopped runtime
     const scheduledBatches = [];
     let reportBatchFailure = null;
-    const scheduler = {
-        replace(batches) {
-            scheduledBatches.push(batches);
-            return true;
-        },
-        clear() {},
-        dispose() {},
-        getState() {
-            return { disposed: false };
-        },
-    };
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        createScheduler(options) {
-            reportBatchFailure = options.onBatchFailure;
-            return scheduler;
+    const h2 = await createRuntimeHarness({
+        createScheduler(opts) {
+            reportBatchFailure = opts.onBatchFailure;
+            return { replace: (b) => { scheduledBatches.push(b); return true; }, clear() {}, dispose() {}, getState: () => ({ disposed: false }) };
         },
     });
-    const seam = h.runtime;
+    await h2.startEnabled();
+    h2.mutateCell('sheet_a', 'A-old-confirmation');
+    assert.equal(await h2.publishStableSnapshot(), true);
+    const oldBatch = scheduledBatches.findLast((b) => b.length > 0)[0];
 
-    assert.equal(seam.start(), true);
-    await flushAsync();
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
+    h2.mutateCell('sheet_a', 'A-new-confirmation');
+    assert.equal(await h2.publishStableSnapshot(), true);
+    const newBatch = scheduledBatches.findLast((b) => b.length > 0)[0];
+    const invalidationsBeforeStale = h2.getCoordinatorInvalidationCount();
 
-    const oldSnapshot = structuredClone(h.getRawData());
-    oldSnapshot.sheet_a.content[1][0] = 'A-old-confirmation';
-    h.setRawData(oldSnapshot);
-    assert.equal(await h.publishStableSnapshot(), true);
-    const oldBatch = scheduledBatches.findLast(batches => batches.length > 0)[0];
+    assert.equal(reportBatchFailure(new Error('旧签名批次晚到失败'), oldBatch, { phase: 'play' }), false);
+    assert.equal(h2.runtime.getState().sourceSignatures.sheet_a, 'A-new-confirmation');
+    assert.equal(h2.getCoordinatorInvalidationCount(), invalidationsBeforeStale);
 
-    const newSnapshot = structuredClone(h.getRawData());
-    newSnapshot.sheet_a.content[1][0] = 'A-new-confirmation';
-    h.setRawData(newSnapshot);
-    assert.equal(await h.publishStableSnapshot(), true);
-    const newBatch = scheduledBatches.findLast(batches => batches.length > 0)[0];
-    const invalidationsBeforeStaleFailure = h.getCoordinatorInvalidationCount();
+    assert.equal(h2.runtime.suspendForChatChange('next-chat'), true);
+    assert.equal(await h2.runtime.resumeAfterChatChange(h2.getRawData()), true);
+    const invalidationsBeforeGen = h2.getCoordinatorInvalidationCount();
+    assert.equal(reportBatchFailure(new Error('旧 generation 批次晚到失败'), newBatch, { phase: 'play' }), false);
+    assert.equal(h2.runtime.getState().sourceSignatures.sheet_a, 'A-new-confirmation');
+    assert.equal(h2.getCoordinatorInvalidationCount(), invalidationsBeforeGen);
 
-    assert.equal(
-        reportBatchFailure(
-            new Error('旧签名批次晚到失败'),
-            oldBatch,
-            { phase: 'play' },
-        ),
-        false,
-        '旧批次签名与当前来源签名不一致时必须忽略',
-    );
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-new-confirmation',
-    );
-    assert.equal(
-        h.getCoordinatorInvalidationCount(),
-        invalidationsBeforeStaleFailure,
-        '旧签名失败不得使新整库基线失效',
-    );
-
-    assert.equal(seam.suspendForChatChange('next-chat'), true);
-    assert.equal(await seam.resumeAfterChatChange(h.getRawData()), true);
-    const invalidationsBeforeOldGenerationFailure = h.getCoordinatorInvalidationCount();
-    assert.equal(
-        reportBatchFailure(
-            new Error('旧 generation 批次晚到失败'),
-            newBatch,
-            { phase: 'play' },
-        ),
-        false,
-        '聊天切换后的旧 generation 失败必须忽略',
-    );
-    assert.equal(
-        seam.getState().sourceSignatures.sheet_a,
-        'A-new-confirmation',
-    );
-    assert.equal(
-        h.getCoordinatorInvalidationCount(),
-        invalidationsBeforeOldGenerationFailure,
-    );
-
-    seam.stop('test-complete');
-    assert.equal(
-        reportBatchFailure(
-            new Error('stop 后旧批次晚到失败'),
-            newBatch,
-            { phase: 'play' },
-        ),
-        false,
-        'stop 后旧失败不得污染已销毁运行时',
-    );
+    h2.runtime.stop('test-complete');
+    assert.equal(reportBatchFailure(new Error('stop 后旧批次晚到失败'), newBatch, { phase: 'play' }), false);
 }
 
-async function testRuntimeStableSnapshotAcknowledgementSemantics() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
+async function testAcknowledgementOrchestrationChatAndEternalLoop() {
+    // 1. Scheduler rejection / exception acknowledgement semantics
+    const h1 = await createRuntimeHarness();
+    try {
+        assert.equal(h1.runtime.start(), true);
+        await flushMicrotasks(8);
+        assert.equal(h1.runtime.getState().coordinator, null);
+        assert.deepEqual(h1.runtime.getState().sourceSignatures, {});
 
-    assert.equal(seam.start(), true);
-    await flushAsync();
+        h1.setSettings({ ...h1.getSettings(), enabled: true });
+        h1.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        h1.mutateCell('sheet_a', 'A-rejected-once');
+        const sigsBeforeReject = h1.runtime.getState().sourceSignatures;
 
-    assert.equal(seam.getState().coordinator, null, '关闭不创建审核消费者');
-    assert.deepEqual(seam.getState().sourceSignatures, {});
+        h1.setSchedulerReplaceBehavior(() => false);
+        assert.equal(await h1.publishStableSnapshot(), false);
+        assert.deepEqual(h1.runtime.getState().sourceSignatures, sigsBeforeReject);
 
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-    const rejectedSnapshot = structuredClone(h.getRawData());
-    rejectedSnapshot.sheet_a.content[1][0] = 'A-rejected-once';
-    h.setRawData(rejectedSnapshot);
-    const signaturesBeforeReject = seam.getState().sourceSignatures;
+        h1.setSchedulerReplaceBehavior(() => true);
+        assert.equal(await h1.publishStableSnapshot(), true);
+        assert.deepEqual(h1.nonEmptyReplaces().at(-1)[1].map((b) => b.items[0].text), ['A-rejected-once']);
+        assert.equal(h1.runtime.getState().sourceSignatures.sheet_a, 'A-rejected-once');
 
-    h.setSchedulerReplaceBehavior(() => false);
-    assert.equal(
-        await h.publishStableSnapshot(),
-        false,
-        '调度器明确拒绝批次时 runtime 必须向 coordinator 返回拒绝',
-    );
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signaturesBeforeReject,
-        '调度失败不得提前提交运行时来源签名',
-    );
+        h1.mutateCell('sheet_b', 'B-thrown-once');
+        const sigsBeforeThrow = h1.runtime.getState().sourceSignatures;
+        h1.setSchedulerReplaceBehavior(() => { throw new Error('模拟调度器异常'); });
+        assert.equal(await h1.publishStableSnapshot(), false);
+        assert.deepEqual(h1.runtime.getState().sourceSignatures, sigsBeforeThrow);
 
-    h.setSchedulerReplaceBehavior(() => true);
-    assert.equal(
-        await h.publishStableSnapshot(),
-        true,
-        '调度恢复后必须能重新接收完全相同的稳定快照',
-    );
-    assert.deepEqual(
-        h.calls
-            .filter(call => call[0] === 'scheduler.replace' && call[1].length > 0)
-            .at(-1)[1]
-            .map(batch => batch.items[0].text),
-        ['A-rejected-once'],
-        '重试时必须保留首次调度失败的原始变更批次',
-    );
-    assert.equal(seam.getState().sourceSignatures.sheet_a, 'A-rejected-once');
-
-    const thrownSnapshot = structuredClone(h.getRawData());
-    thrownSnapshot.sheet_b.content[1][0] = 'B-thrown-once';
-    h.setRawData(thrownSnapshot);
-    const signaturesBeforeThrow = seam.getState().sourceSignatures;
-    h.setSchedulerReplaceBehavior(() => {
-        throw new Error('模拟调度器异常');
-    });
-    assert.equal(
-        await h.publishStableSnapshot(),
-        false,
-        '调度器抛错时 runtime 必须返回拒绝而不是假确认',
-    );
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signaturesBeforeThrow,
-        '调度异常不得提前提交运行时来源签名',
-    );
-
-    h.setSchedulerReplaceBehavior(() => true);
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.deepEqual(
-        h.calls
-            .filter(call => call[0] === 'scheduler.replace' && call[1].length > 0)
-            .at(-1)[1]
-            .map(batch => batch.items[0].text),
-        ['B-thrown-once'],
-        '调度异常后的同签名快照必须可在下一次有效通知中重试',
-    );
-}
-
-async function testRuntimePublicSeamAndSourceOrchestration() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    assert.equal(typeof createFullscreenOverlayRuntime, 'function');
-
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
-    for (const methodName of [
-        'start',
-        'stop',
-        'suspendForChatChange',
-        'resumeAfterChatChange',
-        'refreshSettings',
-        'testSelectedSources',
-        'clear',
-        'getState',
-    ]) {
-        assert.equal(typeof seam[methodName], 'function', `runtime seam 缺少 ${methodName}`);
+        h1.setSchedulerReplaceBehavior(() => true);
+        assert.equal(await h1.publishStableSnapshot(), true);
+        assert.deepEqual(h1.nonEmptyReplaces().at(-1)[1].map((b) => b.items[0].text), ['B-thrown-once']);
+    } finally {
+        h1.runtime.stop('test-complete');
     }
 
-    assert.equal(seam.start('extension-enabled'), true);
-    await flushAsync();
-    assert.equal(seam.getState().started, true);
-    assert.equal(seam.getState().suspended, false);
-    assert.equal(seam.getState().disabled, true);
-    assert.equal(seam.getState().coordinatorStatus, 'disabled');
-    assert.equal(
-        h.calls.some(call => call[0] === 'coordinator.start' || call[0] === 'snapshot.read'),
-        false,
-        '主开关关闭时 Runtime 启动不得启动 coordinator 或读取 baseline',
-    );
-    assert.equal(
-        h.calls.filter(call => call[0] === 'scheduler.replace' && call[1].length > 0).length,
-        0,
-        '初始基线不得播放已有表格内容',
-    );
-
-    const disabledSnapshot = structuredClone(h.getRawData());
-    disabledSnapshot.sheet_a.content[1][0] = 'A-disabled-change';
-    h.setRawData(disabledSnapshot);
-    await h.publishStableSnapshot();
-    assert.equal(
-        h.calls.filter(call => call[0] === 'scheduler.replace' && call[1].length > 0).length,
-        0,
-        '浮层主开关关闭时自动更新不得播放',
-    );
-
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-    assert(h.calls.some(call => call[0] === 'coordinator.resume'), 'false→true 必须建立一次基线');
-    const changedSnapshot = structuredClone(h.getRawData());
-    changedSnapshot.sheet_a.content[1][0] = 'A-2';
-    changedSnapshot.sheet_b.content[1][0] = 'B-2';
-    h.setRawData(changedSnapshot);
-    await h.publishStableSnapshot();
-
-    const automaticBatchCall = h.calls
-        .filter(call => call[0] === 'scheduler.replace' && call[1].length > 0)
-        .at(-1);
-    assert.deepEqual(
-        automaticBatchCall[1].map(batch => batch.sheetKey),
-        ['sheet_b', 'sheet_a'],
-        '自动批次必须只取 enabled+supported 来源，并遵循 sourceOrder',
-    );
-    assert.deepEqual(
-        automaticBatchCall[1].map(batch => batch.items[0].text),
-        ['B-2', 'A-2'],
-    );
-
-    await h.publishStableSnapshot();
-    assert.equal(
-        h.calls.filter(call => call[0] === 'scheduler.replace' && call[1].length > 0).length,
-        1,
-        '来源签名未变化时不得重复播放',
-    );
-
-    const signatureStateBeforeTest = seam.getState().sourceSignatures;
-    const testResult = await seam.testSelectedSources();
-    assert.equal(testResult.ok, true, '开启状态允许测试');
-    assert.equal(testResult.sourceCount, 2);
-    assert.deepEqual(
-        h.calls.filter(call => call[0] === 'scheduler.replace' && call[1].length > 0).at(-1)[1]
-            .map(batch => batch.sheetKey),
-        ['sheet_b', 'sheet_a'],
-        '测试仍必须尊重来源勾选与排序',
-    );
-    assert.deepEqual(
-        seam.getState().sourceSignatures,
-        signatureStateBeforeTest,
-        '测试不得改写自动触发签名基线',
-    );
-}
-
-async function testChatAndStopLifecycle() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
-
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.start();
-    await flushAsync();
-    h.calls.length = 0;
-
-    assert.equal(seam.suspendForChatChange('chat-b'), true);
-    assert(
-        h.calls.some(call => (
-            call[0] === 'coordinator.suspend'
-            && call[1] === 'chat-b'
-        )),
-        'Runtime 必须把 chatId 原样传给 coordinator',
-    );
-    assert(h.calls.some(call => call[0] === 'scheduler.replace' && call[1].length === 0));
-    assert.equal(
-        h.calls.some(call => call[0] === 'scheduler.clear' || call[0] === 'layer.clear'),
-        false,
-        '聊天切换只能清未发射队列，不得强删已显示内容',
-    );
-
-    h.calls.length = 0;
-    assert.equal(await seam.resumeAfterChatChange(), true);
-    assert(h.calls.some(call => call[0] === 'coordinator.resume'));
-    assert.equal(
-        h.calls.some(call => call[0] === 'scheduler.replace' && call[1].length > 0),
-        false,
-        '聊天恢复只能建立新基线',
-    );
-
-    seam.clear();
-    assert(h.calls.some(call => call[0] === 'scheduler.clear'));
-    assert(h.calls.some(call => call[0] === 'layer.clear'));
-
-    h.calls.length = 0;
-    assert.equal(seam.stop('extension-disabled'), true);
-    assert(h.calls.some(call => call[0] === 'coordinator.stop'));
-    assert(h.calls.some(call => call[0] === 'scheduler.dispose'));
-    assert(h.calls.some(call => call[0] === 'layer.dispose'));
-    assert.equal(seam.getState().started, false);
-}
-
-async function testEternalLoopKeepsCurrentCycleWhenUpdateHasNoEvents() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const loopCalls = [];
-    const renderer = {
-        id: 'renderer',
-        refreshSettings() {},
-        stopLoop() {
-            loopCalls.push('stop');
-        },
-    };
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        createRendererRegistry: () => new Map([['barrage', renderer]]),
-    });
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-        models: {
-            barrage: { eternalEnabled: true },
-        },
-    });
-    const seam = h.runtime;
-    assert.equal(seam.start(), true);
-    await flushAsync();
-
-    const firstSnapshot = structuredClone(h.getRawData());
-    firstSnapshot.sheet_a.content[1][0] = 'A-永恒首轮';
-    h.setRawData(firstSnapshot);
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.equal(loopCalls.length, 1, '有新有效内容时必须先终止旧循环，再交给新首轮接管');
-    const scheduledCount = h.calls.filter(call => call[0] === 'scheduler.replace').length;
-
-    h.setSourceEventReader('sheet_a', () => []);
-    const emptySnapshot = structuredClone(h.getRawData());
-    emptySnapshot.sheet_a.content[1][0] = 'A-空弹幕更新';
-    h.setRawData(emptySnapshot);
-    assert.equal(await h.publishStableSnapshot(), true);
-    assert.equal(
-        loopCalls.length,
-        1,
-        '审核确认表格变化但没有有效弹幕文本时，不能停止现有永恒循环',
-    );
-    assert.equal(
-        h.calls.filter(call => call[0] === 'scheduler.replace').length,
-        scheduledCount,
-        '空弹幕更新不能清空 Scheduler，从而让正在发射的首轮或旧循环自然继续',
-    );
-
-    seam.clear();
-    assert.equal(loopCalls.length, 2, '清空浮层必须停止永恒循环');
-    seam.stop();
-}
-
-async function testDisabledRuntimeFullyStopsIncludingTestButton() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-    const h = createRuntimeHarness(createFullscreenOverlayRuntime);
-    const seam = h.runtime;
-
-    assert.equal(seam.start('settings-disabled'), true);
-    await flushAsync();
-    assert.equal(seam.getState().disabled, true);
-    assert.equal(seam.getState().coordinatorStatus, 'disabled');
-    assert.equal(seam.getState().coordinatorStarted, false);
-    assert.equal(seam.getState().hasPendingBaseline, false);
-    assert.equal(seam.getState().hasCoordinatorRetryTimer, false);
-    assert.equal(seam.getState().hasBaselineSyncRetryTimer, false);
-    assert.equal(
-        h.calls.some(call => call[0] === 'coordinator.start'),
-        false,
-        'disabled 启动不得订阅审核结果',
-    );
-    assert.equal(
-        h.calls.some(call => call[0] === 'snapshot.read'),
-        false,
-        'disabled 启动不得读取 baseline',
-    );
-
-    const readsBeforeTest = h.calls.filter(call => call[0] === 'snapshot.read').length;
-    assert.equal((await seam.testSelectedSources()).reason, 'disabled');
-    assert.equal(h.calls.filter(call => call[0] === 'snapshot.read').length, readsBeforeTest);
-    assert.equal(seam.getState().scheduler, null);
-
-    const readsBeforeEnable = h.calls.filter(call => call[0] === 'snapshot.read').length;
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: true,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-    assert.equal(seam.getState().disabled, false);
-    assert.equal(seam.getState().coordinatorStarted, true);
-    assert.equal(seam.getState().coordinatorStatus, 'ready');
-    assert.equal(
-        h.calls.filter(call => call[0] === 'coordinator.start').length,
-        1,
-        'false→true 只能启动一次 coordinator',
-    );
-    assert.equal(
-        h.calls.filter(call => call[0] === 'snapshot.read').length,
-        readsBeforeEnable + 1,
-        'false→true 只能同步一次 baseline',
-    );
-
-    const callsBeforeDisable = h.calls.length;
-    const readsBeforeDisable = h.calls.filter(call => call[0] === 'snapshot.read').length;
-    h.setSettings({
-        ...h.getSettings(),
-        enabled: false,
-    });
-    seam.refreshSettings();
-    await flushAsync();
-    const disableCalls = h.calls.slice(callsBeforeDisable);
-    assert(disableCalls.some(call => call[0] === 'coordinator.stop'));
-    assert(
-        disableCalls.some(call => call[0] === 'scheduler.dispose'),
-        'true→false 必须清掉待播批次',
-    );
-    assert.equal(seam.getState().disabled, true);
-    assert.equal(seam.getState().coordinatorStatus, 'disabled');
-    assert.equal(seam.getState().coordinatorStarted, false);
-    assert.equal(seam.getState().hasPendingBaseline, false);
-    assert.equal(seam.getState().hasCoordinatorRetryTimer, false);
-    assert.equal(seam.getState().hasBaselineSyncRetryTimer, false);
-    assert.deepEqual(seam.getState().sourceSignatures, {});
-
-    const callsBeforeDisabledChat = h.calls.length;
-    assert.equal(seam.suspendForChatChange('chat-disabled'), true);
-    assert.equal(await seam.resumeAfterChatChange(), true);
-    await flushAsync();
-    const disabledChatCalls = h.calls.slice(callsBeforeDisabledChat);
-    assert.equal(
-        disabledChatCalls.some(call => (
-            call[0] === 'coordinator.suspend'
-            || call[0] === 'coordinator.resume'
-            || call[0] === 'snapshot.read'
-        )),
-        false,
-        'disabled 状态聊天切换不得触发 coordinator 或 baseline',
-    );
-    assert.equal(
-        h.calls.filter(call => call[0] === 'snapshot.read').length,
-        readsBeforeDisable,
-        '禁用后包括测试按钮都不得读取快照',
-    );
-}
-
-async function testDisablingClearsCoordinatorAndBaselineRetries() {
-    const {
-        createFullscreenOverlayRuntime,
-    } = await import(moduleUrl('modules/fullscreen-overlay/runtime.js'));
-
-    const coordinatorClock = new FakeClock();
-    let coordinatorStartAttempts = 0;
-    const unavailableHarness = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        coordinatorStart() {
-            coordinatorStartAttempts += 1;
-            return false;
-        },
-        setTimeout: coordinatorClock.setTimeout.bind(coordinatorClock),
-        clearTimeout: coordinatorClock.clearTimeout.bind(coordinatorClock),
-    });
-    const unavailableRuntime = unavailableHarness.runtime;
-    unavailableRuntime.start('disabled-no-retry');
-    await flushAsync();
-    assert.equal(coordinatorStartAttempts, 0);
-    assert.equal(coordinatorClock.tasks.size, 0);
-
-    unavailableHarness.setSettings({
-        ...unavailableHarness.getSettings(),
-        enabled: true,
-    });
-    unavailableRuntime.refreshSettings();
-    await flushAsync();
-    assert.equal(coordinatorStartAttempts, 1);
-    assert.equal(unavailableRuntime.getState().hasCoordinatorRetryTimer, true);
-    const readsBeforeCoordinatorDisable = unavailableHarness.calls
-        .filter(call => call[0] === 'snapshot.read').length;
-
-    unavailableHarness.setSettings({
-        ...unavailableHarness.getSettings(),
-        enabled: false,
-    });
-    unavailableRuntime.refreshSettings();
-    assert.equal(unavailableRuntime.getState().hasCoordinatorRetryTimer, false);
-    assert.equal(coordinatorClock.tasks.size, 0);
-    await coordinatorClock.tick(5000);
-    assert.equal(coordinatorStartAttempts, 1, '禁用后旧 coordinator retry 不得复活');
-    assert.equal(
-        unavailableHarness.calls.filter(call => call[0] === 'snapshot.read').length,
-        readsBeforeCoordinatorDisable,
-        '禁用后不得继续为旧 coordinator retry 读取 baseline',
-    );
-    unavailableRuntime.stop('retry-test-complete');
-
-    const baselineClock = new FakeClock();
-    let baselineReads = 0;
-    const baselineHarness = createRuntimeHarness(createFullscreenOverlayRuntime, {
-        readSnapshot() {
-            baselineReads += 1;
-            return null;
-        },
-        setTimeout: baselineClock.setTimeout.bind(baselineClock),
-        clearTimeout: baselineClock.clearTimeout.bind(baselineClock),
-    });
-    const baselineRuntime = baselineHarness.runtime;
-    baselineRuntime.start('disabled-no-baseline-retry');
-    await flushAsync();
-    assert.equal(baselineReads, 0);
-    assert.equal(baselineClock.tasks.size, 0);
-
-    baselineHarness.setSettings({
-        ...baselineHarness.getSettings(),
-        enabled: true,
-    });
-    baselineRuntime.refreshSettings();
-    await flushAsync();
-    assert.equal(baselineReads, 1);
-    assert.equal(baselineRuntime.getState().hasBaselineSyncRetryTimer, true);
-
-    baselineHarness.setSettings({
-        ...baselineHarness.getSettings(),
-        enabled: false,
-    });
-    baselineRuntime.refreshSettings();
-    assert.equal(baselineRuntime.getState().hasBaselineSyncRetryTimer, false);
-    assert.equal(baselineRuntime.getState().hasPendingBaseline, false);
-    assert.equal(baselineClock.tasks.size, 0);
-    await baselineClock.tick(5000);
-    assert.equal(baselineReads, 1, '禁用后旧 baseline retry 不得继续读取');
-    baselineRuntime.stop('baseline-retry-test-complete');
-}
-
-class FakeClock {
-    constructor() {
-        this.now = 0;
-        this.nextId = 1;
-        this.tasks = new Map();
-    }
-
-    setTimeout(callback, delay) {
-        const id = this.nextId++;
-        this.tasks.set(id, { at: this.now + delay, callback });
-        return id;
-    }
-
-    clearTimeout(id) {
-        this.tasks.delete(id);
-    }
-
-    async tick(ms) {
-        const target = this.now + ms;
-        while (this.tasks.size > 0) {
-            const next = [...this.tasks.entries()]
-                .filter(([, task]) => task.at <= target)
-                .sort((left, right) => left[1].at - right[1].at || left[0] - right[0])[0];
-            if (!next) break;
-            this.now = next[1].at;
-            this.tasks.delete(next[0]);
-            next[1].callback();
-            await flushAsync();
+    // 2. Public seam, source orchestration, manual test signature isolation
+    const h2 = await createRuntimeHarness();
+    try {
+        for (const method of ['start', 'stop', 'suspendForChatChange', 'resumeAfterChatChange', 'refreshSettings', 'testSelectedSources', 'clear', 'getState']) {
+            assert.equal(typeof h2.runtime[method], 'function', `runtime seam 缺少 ${method}`);
         }
-        this.now = target;
-        await flushAsync();
+        assert.equal(h2.runtime.start('extension-enabled'), true);
+        await flushMicrotasks(8);
+        assert.equal(h2.runtime.getState().started, true);
+        assert.equal(h2.runtime.getState().suspended, false);
+        assert.equal(h2.runtime.getState().disabled, true);
+        assert.equal(h2.runtime.getState().coordinatorStatus, 'disabled');
+        assert.equal(h2.calls.some((c) => c[0] === 'coordinator.start' || c[0] === 'snapshot.read'), false);
+        assert.equal(h2.nonEmptyReplaces().length, 0);
+
+        h2.mutateCell('sheet_a', 'A-disabled-change');
+        await h2.publishStableSnapshot();
+        assert.equal(h2.nonEmptyReplaces().length, 0);
+
+        h2.setSettings({ ...h2.getSettings(), enabled: true });
+        h2.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        assert.ok(h2.calls.some((c) => c[0] === 'coordinator.resume'));
+
+        const changed = structuredClone(h2.getRawData());
+        changed.sheet_a.content[1][0] = 'A-2';
+        changed.sheet_b.content[1][0] = 'B-2';
+        h2.setRawData(changed);
+        await h2.publishStableSnapshot();
+        const autoBatch = h2.nonEmptyReplaces().at(-1)[1];
+        assert.deepEqual(autoBatch.map((b) => b.sheetKey), ['sheet_b', 'sheet_a']);
+        assert.deepEqual(autoBatch.map((b) => b.items[0].text), ['B-2', 'A-2']);
+
+        await h2.publishStableSnapshot();
+        assert.equal(h2.nonEmptyReplaces().length, 1);
+
+        const sigsBeforeTest = h2.runtime.getState().sourceSignatures;
+        const testResult = await h2.runtime.testSelectedSources();
+        assert.equal(testResult.ok, true);
+        assert.equal(testResult.sourceCount, 2);
+        assert.deepEqual(h2.nonEmptyReplaces().at(-1)[1].map((b) => b.sheetKey), ['sheet_b', 'sheet_a']);
+        assert.deepEqual(h2.runtime.getState().sourceSignatures, sigsBeforeTest);
+    } finally {
+        h2.runtime.stop('test-complete');
+    }
+
+    // 3. Chat suspend/resume & stop lifecycle
+    const h3 = await createRuntimeHarness();
+    h3.setSettings({ ...h3.getSettings(), enabled: true });
+    h3.runtime.start();
+    await flushMicrotasks(8);
+    h3.calls.length = 0;
+
+    assert.equal(h3.runtime.suspendForChatChange('chat-b'), true);
+    assert.ok(h3.calls.some((c) => c[0] === 'coordinator.suspend' && c[1] === 'chat-b'));
+    assert.ok(h3.calls.some((c) => c[0] === 'scheduler.replace' && c[1].length === 0));
+    assert.equal(h3.calls.some((c) => c[0] === 'scheduler.clear' || c[0] === 'layer.clear'), false);
+
+    h3.calls.length = 0;
+    assert.equal(await h3.runtime.resumeAfterChatChange(), true);
+    assert.ok(h3.calls.some((c) => c[0] === 'coordinator.resume'));
+    assert.equal(h3.nonEmptyReplaces().length, 0);
+
+    h3.runtime.clear();
+    assert.ok(h3.calls.some((c) => c[0] === 'scheduler.clear'));
+    assert.ok(h3.calls.some((c) => c[0] === 'layer.clear'));
+
+    h3.calls.length = 0;
+    assert.equal(h3.runtime.stop('extension-disabled'), true);
+    assert.ok(h3.calls.some((c) => c[0] === 'coordinator.stop'));
+    assert.ok(h3.calls.some((c) => c[0] === 'scheduler.dispose'));
+    assert.ok(h3.calls.some((c) => c[0] === 'layer.dispose'));
+    assert.equal(h3.runtime.getState().started, false);
+
+    // 4. Eternal loop keeps current cycle when update yields no events
+    const loopCalls = [];
+    const h4 = await createRuntimeHarness({
+        createRendererRegistry: () => new Map([['barrage', { id: 'renderer', refreshSettings() {}, stopLoop: () => loopCalls.push('stop') }]]),
+    });
+    try {
+        h4.setSettings({ ...h4.getSettings(), enabled: true, models: { barrage: { eternalEnabled: true } } });
+        assert.equal(h4.runtime.start(), true);
+        await flushMicrotasks(8);
+
+        h4.mutateCell('sheet_a', 'A-永恒首轮');
+        assert.equal(await h4.publishStableSnapshot(), true);
+        assert.equal(loopCalls.length, 1);
+        const scheduledCount = h4.calls.filter((c) => c[0] === 'scheduler.replace').length;
+
+        h4.setSourceEventReader('sheet_a', () => []);
+        h4.mutateCell('sheet_a', 'A-空弹幕更新');
+        assert.equal(await h4.publishStableSnapshot(), true);
+        assert.equal(loopCalls.length, 1);
+        assert.equal(h4.calls.filter((c) => c[0] === 'scheduler.replace').length, scheduledCount);
+
+        h4.runtime.clear();
+        assert.equal(loopCalls.length, 2);
+    } finally {
+        h4.runtime.stop();
     }
 }
 
-async function testBackgroundSidecarIsolationAndBarrierReuse() {
-    const mod = await import(moduleUrl('modules/phone-core/background-services.js'));
-    const clock = new FakeClock();
+async function testDisabledRuntimeStopsFullyAndClearsRetries() {
+    // 1. Disabled start, enable transition, disable transition, disabled chat change
+    const h = await createRuntimeHarness();
+    try {
+        assert.equal(h.runtime.start('settings-disabled'), true);
+        await flushMicrotasks(8);
+        assert.equal(h.runtime.getState().disabled, true);
+        assert.equal(h.runtime.getState().coordinatorStatus, 'disabled');
+        assert.equal(h.runtime.getState().coordinatorStarted, false);
+        assert.equal(h.runtime.getState().hasPendingBaseline, false);
+        assert.equal(h.runtime.getState().hasCoordinatorRetryTimer, false);
+        assert.equal(h.runtime.getState().hasBaselineSyncRetryTimer, false);
+        assert.equal(h.calls.some((c) => c[0] === 'coordinator.start' || c[0] === 'snapshot.read'), false);
+
+        const readsBeforeTest = h.calls.filter((c) => c[0] === 'snapshot.read').length;
+        assert.equal((await h.runtime.testSelectedSources()).reason, 'disabled');
+        assert.equal(h.calls.filter((c) => c[0] === 'snapshot.read').length, readsBeforeTest);
+        assert.equal(h.runtime.getState().scheduler, null);
+
+        const readsBeforeEnable = h.calls.filter((c) => c[0] === 'snapshot.read').length;
+        h.setSettings({ ...h.getSettings(), enabled: true });
+        h.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        assert.equal(h.runtime.getState().disabled, false);
+        assert.equal(h.runtime.getState().coordinatorStarted, true);
+        assert.equal(h.runtime.getState().coordinatorStatus, 'ready');
+        assert.equal(h.calls.filter((c) => c[0] === 'coordinator.start').length, 1);
+        assert.equal(h.calls.filter((c) => c[0] === 'snapshot.read').length, readsBeforeEnable + 1);
+
+        const callsBeforeDisable = h.calls.length;
+        const readsBeforeDisable = h.calls.filter((c) => c[0] === 'snapshot.read').length;
+        h.setSettings({ ...h.getSettings(), enabled: false });
+        h.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        const disableCalls = h.calls.slice(callsBeforeDisable);
+        assert.ok(disableCalls.some((c) => c[0] === 'coordinator.stop'));
+        assert.ok(disableCalls.some((c) => c[0] === 'scheduler.dispose'));
+        assert.equal(h.runtime.getState().disabled, true);
+        assert.equal(h.runtime.getState().coordinatorStatus, 'disabled');
+        assert.equal(h.runtime.getState().coordinatorStarted, false);
+        assert.equal(h.runtime.getState().hasPendingBaseline, false);
+        assert.equal(h.runtime.getState().hasCoordinatorRetryTimer, false);
+        assert.equal(h.runtime.getState().hasBaselineSyncRetryTimer, false);
+        assert.deepEqual(h.runtime.getState().sourceSignatures, {});
+
+        const callsBeforeDisabledChat = h.calls.length;
+        assert.equal(h.runtime.suspendForChatChange('chat-disabled'), true);
+        assert.equal(await h.runtime.resumeAfterChatChange(), true);
+        await flushMicrotasks(8);
+        const disabledChatCalls = h.calls.slice(callsBeforeDisabledChat);
+        assert.equal(disabledChatCalls.some((c) => ['coordinator.suspend', 'coordinator.resume', 'snapshot.read'].includes(c[0])), false);
+        assert.equal(h.calls.filter((c) => c[0] === 'snapshot.read').length, readsBeforeDisable);
+    } finally {
+        h.runtime.stop('test-complete');
+    }
+
+    // 2. Disabling clears coordinator retry timer
+    const coordClock = createFakeClock(0);
+    let coordAttempts = 0;
+    const unavail = await createRuntimeHarness({
+        coordinatorStart: () => { coordAttempts += 1; return false; },
+        setTimeout: coordClock.setTimeout,
+        clearTimeout: coordClock.clearTimeout,
+    });
+    try {
+        unavail.runtime.start('disabled-no-retry');
+        await flushMicrotasks(8);
+        assert.equal(coordAttempts, 0);
+        assert.equal(coordClock.pendingCount(), 0);
+        unavail.setSettings({ ...unavail.getSettings(), enabled: true });
+        unavail.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        assert.equal(coordAttempts, 1);
+        assert.equal(unavail.runtime.getState().hasCoordinatorRetryTimer, true);
+        const readsBefore = unavail.calls.filter((c) => c[0] === 'snapshot.read').length;
+
+        unavail.setSettings({ ...unavail.getSettings(), enabled: false });
+        unavail.runtime.refreshSettings();
+        assert.equal(unavail.runtime.getState().hasCoordinatorRetryTimer, false);
+        assert.equal(coordClock.pendingCount(), 0);
+        await coordClock.advanceAsync(5000);
+        assert.equal(coordAttempts, 1);
+        assert.equal(unavail.calls.filter((c) => c[0] === 'snapshot.read').length, readsBefore);
+    } finally {
+        unavail.runtime.stop('retry-test-complete');
+    }
+
+    // 3. Disabling clears baseline retry timer
+    const baseClock = createFakeClock(0);
+    let baseReads = 0;
+    const baseHarness = await createRuntimeHarness({
+        readSnapshot: () => { baseReads += 1; return null; },
+        setTimeout: baseClock.setTimeout,
+        clearTimeout: baseClock.clearTimeout,
+    });
+    try {
+        baseHarness.runtime.start('disabled-no-baseline-retry');
+        await flushMicrotasks(8);
+        assert.equal(baseReads, 0);
+        assert.equal(baseClock.pendingCount(), 0);
+        baseHarness.setSettings({ ...baseHarness.getSettings(), enabled: true });
+        baseHarness.runtime.refreshSettings();
+        await flushMicrotasks(8);
+        assert.equal(baseReads, 1);
+        assert.equal(baseHarness.runtime.getState().hasBaselineSyncRetryTimer, true);
+
+        baseHarness.setSettings({ ...baseHarness.getSettings(), enabled: false });
+        baseHarness.runtime.refreshSettings();
+        assert.equal(baseHarness.runtime.getState().hasBaselineSyncRetryTimer, false);
+        assert.equal(baseHarness.runtime.getState().hasPendingBaseline, false);
+        assert.equal(baseClock.pendingCount(), 0);
+        await baseClock.advanceAsync(5000);
+        assert.equal(baseReads, 1);
+    } finally {
+        baseHarness.runtime.stop('baseline-retry-test-complete');
+    }
+}
+
+async function testBackgroundSidecarIsolationBarrierAndStaticWiring() {
+    const mod = await importFresh('modules/phone-core/background-services.js');
+    const clock = createFakeClock(0);
     const subscribers = new Set();
     const calls = [];
+    try {
+        mod.__test__setPhoneBackgroundServiceDeps({
+            startChronicle: () => { calls.push('chronicle.start'); return true; },
+            stopChronicle: () => { calls.push('chronicle.stop'); return true; },
+            startSmallCalendar: () => { calls.push('calendar.start'); return true; },
+            stopSmallCalendar: () => { calls.push('calendar.stop'); return true; },
+            startTableContentReplacement: () => true,
+            stopTableContentReplacement: () => true,
+            startFullscreenOverlay: () => { calls.push('overlay.start'); throw new Error('overlay start failure must be isolated'); },
+            stopFullscreenOverlay: () => { calls.push('overlay.stop'); return true; },
+            suspendFullscreenOverlayForChatChange: () => { calls.push('overlay.suspend'); return true; },
+            resumeFullscreenOverlayAfterChatChange: async () => { calls.push('overlay.resume'); return true; },
+            subscribeTableUpdate(callback) {
+                subscribers.add(callback);
+                return () => subscribers.delete(callback);
+            },
+            setTimeout: clock.setTimeout,
+            clearTimeout: clock.clearTimeout,
+            logger: { debug() {}, warn() {} },
+        });
 
-    mod.__test__setPhoneBackgroundServiceDeps({
-        startChronicle: () => {
-            calls.push('chronicle.start');
-            return true;
-        },
-        stopChronicle: () => {
-            calls.push('chronicle.stop');
-            return true;
-        },
-        startSmallCalendar: () => {
-            calls.push('calendar.start');
-            return true;
-        },
-        stopSmallCalendar: () => {
-            calls.push('calendar.stop');
-            return true;
-        },
-        startTableContentReplacement: () => true,
-        stopTableContentReplacement: () => true,
-        startFullscreenOverlay: () => {
-            calls.push('overlay.start');
-            throw new Error('overlay start failure must be isolated');
-        },
-        stopFullscreenOverlay: () => {
-            calls.push('overlay.stop');
-            return true;
-        },
-        suspendFullscreenOverlayForChatChange: () => {
-            calls.push('overlay.suspend');
-            return true;
-        },
-        resumeFullscreenOverlayAfterChatChange: async () => {
-            calls.push('overlay.resume');
-            return true;
-        },
-        subscribeTableUpdate(callback) {
-            subscribers.add(callback);
-            return () => subscribers.delete(callback);
-        },
-        setTimeout: clock.setTimeout.bind(clock),
-        clearTimeout: clock.clearTimeout.bind(clock),
-        logger: { debug() {}, warn() {} },
-    });
+        assert.equal(mod.startPhoneBackgroundServices('test-enabled'), true);
+        assert.equal(mod.isPhoneBackgroundServicesStarted(), true);
+        assert.deepEqual(calls.slice(0, 3), ['chronicle.start', 'calendar.start', 'overlay.start']);
 
-    assert.equal(mod.startPhoneBackgroundServices('test-enabled'), true);
-    assert.equal(mod.isPhoneBackgroundServicesStarted(), true);
-    assert.deepEqual(
-        calls.slice(0, 3),
-        ['chronicle.start', 'calendar.start', 'overlay.start'],
-        '浮层启动失败不得回滚纪要或小日历',
-    );
+        calls.length = 0;
+        assert.equal(mod.handlePhoneBackgroundChatChanged('chat-b'), true);
+        assert.ok(calls.includes('overlay.suspend'));
+        [...subscribers].forEach((cb) => cb());
+        [...subscribers].forEach((cb) => cb());
+        await clock.advanceAsync(250);
+        assert.ok(calls.includes('overlay.resume'));
 
-    calls.length = 0;
-    assert.equal(mod.handlePhoneBackgroundChatChanged('chat-b'), true);
-    assert(calls.includes('overlay.suspend'), '聊天切换必须立即暂停浮层');
-    [...subscribers].forEach(callback => callback());
-    [...subscribers].forEach(callback => callback());
-    await clock.tick(250);
-    assert(calls.includes('overlay.resume'), '双通知 + 250ms 屏障完成后必须恢复并只建基线');
+        calls.length = 0;
+        mod.stopPhoneBackgroundServices('test-disabled');
+        assert.ok(calls.includes('overlay.stop'));
+    } finally {
+        mod.__test__resetPhoneBackgroundServices();
+    }
 
-    calls.length = 0;
-    mod.stopPhoneBackgroundServices('test-disabled');
-    assert(calls.includes('overlay.stop'), 'enabled false / destroy 必须完整停止浮层');
-    mod.__test__resetPhoneBackgroundServices();
-}
-
-function testStaticProductionWiring() {
-    const overlayIndex = read('modules/fullscreen-overlay/index.js');
-    const background = read('modules/phone-core/background-services.js');
-    const rootIndex = read('index.js');
+    // Static production wiring
+    const overlayIndex = readSource('modules/fullscreen-overlay/index.js');
+    const background = readSource('modules/phone-core/background-services.js');
+    const rootIndex = readSource('index.js');
 
     for (const exportName of [
         'startFullscreenOverlayRuntime',
@@ -1290,56 +660,25 @@ function testStaticProductionWiring() {
     ]) {
         assert.match(overlayIndex, new RegExp(`export function ${exportName}\\b`, 'u'));
     }
-
     assert.match(background, /from '\.\.\/fullscreen-overlay\/index\.js'/u);
     assert.match(background, /startFullscreenOverlay/u);
     assert.match(background, /suspendFullscreenOverlay/u);
     assert.match(background, /resumeFullscreenOverlay/u);
     assert.match(background, /stopFullscreenOverlay/u);
-    assert.match(
-        overlayIndex,
-        /getSettings:\s*\(\)\s*=>\s*getPhoneSettings\(\)\?\.\[FULLSCREEN_OVERLAY_SETTING_KEY\]/u,
-        '生产 Overlay 只能读取 fullscreenOverlay 子配置，不能误把小手机总开关当作浮层开关',
-    );
-    assert.doesNotMatch(
-        overlayIndex,
-        /getSettings:\s*getPhoneSettings\s*,/u,
-        '生产 Overlay 不得把完整小手机设置对象直接交给浮层归一化',
-    );
-
-    assert.match(
-        rootIndex,
-        /startPhoneBackgroundServices\('initialize-enabled'\)/u,
-        '扩展初始化 enabled 路径必须启动包含浮层在内的后台服务',
-    );
+    assert.match(overlayIndex, /getSettings:\s*\(\)\s*=>\s*getPhoneSettings\(\)\?\.\[FULLSCREEN_OVERLAY_SETTING_KEY\]/u);
+    assert.doesNotMatch(overlayIndex, /getSettings:\s*getPhoneSettings\s*,/u);
+    assert.match(rootIndex, /startPhoneBackgroundServices\('initialize-enabled'\)/u);
     assert.match(rootIndex, /startPhoneBackgroundServices\('settings-enabled'\)/u);
     assert.match(rootIndex, /stopPhoneBackgroundServices\('settings-disabled'\)/u);
     assert.match(rootIndex, /stopPhoneBackgroundServices\('extension-destroy'\)/u);
-    assert.doesNotMatch(
-        background,
-        /togglePhoneBootstrapVisibility|onPhoneActivated|onPhoneDeactivated/u,
-        '浮层后台生命周期不得依赖小手机窗口显示状态',
-    );
+    assert.doesNotMatch(background, /togglePhoneBootstrapVisibility|onPhoneActivated|onPhoneDeactivated/u);
 }
 
-async function main() {
-    await testRendererFailureInvalidatesOnlyFailedSourceAndRetries();
-    await testImmediateRendererFailureCannotCommitPendingConfirmation();
-    await testReadEventsFailureRetriesWithoutConfusingLegalEmptyEvents();
-    await testSignatureAndModelResolutionFailuresRemainRetryable();
-    await testStaleBatchFailureCannotRollbackNewSignatureOrGeneration();
-    await testRuntimeStableSnapshotAcknowledgementSemantics();
-    await testRuntimePublicSeamAndSourceOrchestration();
-    await testChatAndStopLifecycle();
-    await testEternalLoopKeepsCurrentCycleWhenUpdateHasNoEvents();
-    await testDisabledRuntimeFullyStopsIncludingTestButton();
-    await testDisablingClearsCoordinatorAndBaselineRetries();
-    await testBackgroundSidecarIsolationAndBarrierReuse();
-    testStaticProductionWiring();
-    console.log('[通过] 全屏浮层公共运行时与扩展生命周期集成');
-}
-
-main().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-});
+runSuite('fullscreen-overlay-lifecycle-integration', [
+    ['renderer failure invalidates only failed source and never commits early', testRendererFailuresInvalidateOnlyFailedSourceAndNeverCommitEarly],
+    ['readEvents failure retries without confusing legal empty events', testReadEventsFailureRetriesWithoutConfusingLegalEmptyEvents],
+    ['signature, model resolution, and stale batch failure isolation', testSignatureModelResolutionAndStaleBatchFailures],
+    ['acknowledgement semantics, source orchestration, chat lifecycle, and eternal loop', testAcknowledgementOrchestrationChatAndEternalLoop],
+    ['disabled runtime fully stops and clears coordinator/baseline retries', testDisabledRuntimeStopsFullyAndClearsRetries],
+    ['background sidecar isolation, chat barrier reuse, and static production wiring', testBackgroundSidecarIsolationBarrierAndStaticWiring],
+]);

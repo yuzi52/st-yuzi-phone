@@ -42,9 +42,14 @@ function cloneState(state = currentState) {
 
 function notifySubscribers() {
     if (subscribers.size === 0) return;
-    const snapshot = cloneState();
-    Array.from(subscribers).forEach((callback) => {
-        try { callback(snapshot); } catch {}
+    const entries = Array.from(subscribers);
+    const needsSnapshot = entries.some((entry) => entry.notifyOnly !== true);
+    const snapshot = needsSnapshot ? cloneState() : undefined;
+    entries.forEach((entry) => {
+        try {
+            if (entry.notifyOnly === true) entry.callback();
+            else entry.callback(snapshot);
+        } catch {}
     });
 }
 
@@ -92,10 +97,11 @@ export function resetReviewState(message = t("正在等待本楼的表格更新"
     });
 }
 
-export function subscribeReviewState(callback) {
+export function subscribeReviewState(callback, options = {}) {
     if (typeof callback !== 'function') return () => {};
-    subscribers.add(callback);
-    return () => subscribers.delete(callback);
+    const entry = { callback, notifyOnly: options?.notifyOnly === true };
+    subscribers.add(entry);
+    return () => subscribers.delete(entry);
 }
 
 function findReviewTableBySheetKey(sheetKey) {
