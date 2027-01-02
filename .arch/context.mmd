@@ -91,8 +91,8 @@ flowchart TD
     QQDomain -.->|"虚拟预设受限调用"| TableDB
 
     BodyDialogue -->|"监听楼层与世界书"| HostBridge
-    BodyDialogue -->|"读取配置"| SettingsApp
-    BodyDialogue -->|"选图只读共享图库与原图"| QQDomain
+    BodyDialogue -->|"读取配置与外观通讯显隐"| SettingsApp
+    BodyDialogue -->|"选图只读共享图库与原图，新楼识别加好友标签静默新增或恢复私聊"| QQDomain
     QQDomain -->|"五端添加好友，可选同时创建正文人物"| PersonPicker
     SettingsApp -->|"正文批量添加或新建时选人"| PersonPicker
     PersonPicker -->|"当前表格快照中的姓名列"| DataBridge

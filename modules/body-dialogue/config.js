@@ -2,6 +2,7 @@ import { QQ_VOICE_TAG_GUIDE } from '../qq-v2/voice/emotion-tags.js';
 import { normalizeQQVoiceSpeechControls } from '../qq-v2/voice/speech-controls.js';
 import { BODY_DIALOGUE_EMOTIONS } from './emotions.js';
 import { normalizeBubbleStyle } from '../qq-v2/resources/appearance-contract.js';
+import { resolveFriendAddPrompt } from './friend-add.js';
 
 const BILINGUAL_RULE = '人物对白先输出自然连贯的日语原文，再翻译成中文，中文采用动漫汉化组翻译风格。';
 const STRICT_BASE_RULE = '正文仅人物说出口的对白使用「」。地名、店名、物品、专有名词、内心独白等非对白内容严禁使用「」，请直接书写或改用“”、《》、『』。';
@@ -34,6 +35,9 @@ export const BODY_DIALOGUE_PROMPTS = Object.freeze({
     tone: `${TONE_RULE}\n\n例如：「小玉|你终于来了……[slight pause][sad]我还以为你不会来了。[whispering]下次别让我等这么久，好吗？」`,
     prosody: PROSODY_RULE,
     punctuation: '请结合人物性格、当前语境和情绪，自然使用标点表达对白的节奏与语气。\n\n需要疑问、惊讶、迟疑、停顿或话语中断时，合理使用问号、感叹号、省略号和破折号等标点。\n\n标点应服务于台词表达，不必每句添加，也不要连续堆叠。不要为了控制朗读而额外添加Emoji或颜文字。',
+    friendAdd: `当本轮剧情中主角明确与某人交换了联系方式或通过了好友申请时，在对应情节处单独输出：[添加好友|软件名|人物真名]
+软件名仅从当前可用软件中选择：{{可用聊天软件}}。
+人物真名必须与剧情人物一致；仅在初次添加或重新加回好友时输出，严禁给未加联系方式的路人或已是好友的人物重复输出。`,
 });
 
 export function bodyDialogueDefaultPrompts(config = {}) {
@@ -97,6 +101,7 @@ export const BODY_DIALOGUE_MODULES = Object.freeze([
     { id: 'prosody', prompt: 'prosody', active: config => config.voice && config.prosody },
     { id: 'punctuation', prompt: 'punctuation', active: config => config.voice && config.punctuation },
     { id: 'tone', prompt: 'tone', active: config => config.voice && config.tone },
+    { id: 'friendAdd', prompt: 'friendAdd', dialogue: false, active: config => config.friendAdd },
 ]);
 
 export const BODY_DIALOGUE_NUMBERS = Object.freeze({
@@ -132,7 +137,7 @@ export function normalizeBodyDialogue(value = {}) {
         voice: source.voice === true, tone: source.tone === true, bubble: source.bubble !== false,
         prosody: source.prosody === true, punctuation: source.punctuation === true,
         bilingual: source.bilingual === true, readOriginal: source.readOriginal === true, preGenerate: source.preGenerate === true,
-        reroll: source.reroll === true,
+        reroll: source.reroll === true, friendAdd: source.friendAdd === true,
         align: source.align === 'right' ? 'right' : 'left',
         avatarShape: ['round', 'rounded', 'square'].includes(source.avatarShape) ? source.avatarShape : 'round',
         bubbleBackground: normalizeBubbleBackground(source.bubbleBackground),
@@ -157,7 +162,9 @@ export function bodyDialogueFormat(config) {
     return { identity: active.some(module => module.identity), prompts: [...new Set(active.map(module => module.prompt))] };
 }
 
-export const hasBodyDialogueFeatures = config => BODY_DIALOGUE_MODULES.some(module => module.active(config));
+export const hasBodyDialogueFeatures = config => BODY_DIALOGUE_MODULES.some(module => module.dialogue !== false && module.active(config));
+
+export const hasBodyBuiltinFeatures = config => BODY_DIALOGUE_MODULES.some(module => module.active(config));
 
 export function isDialoguePersonName(name) {
     return Boolean(name?.trim()) && !/[|「」\r\n]/u.test(name);
@@ -172,14 +179,14 @@ export function bodyDialogueUsesPersonLanguages(config) {
     return config.enabled && config.bilingual && bodyDialogueFormat(config).identity;
 }
 
-export function composeBodyDialoguePrompt(config, people = [], modulePrompt = '') {
+export function composeBodyDialoguePrompt(config, people = [], modulePrompt = '', options = {}) {
     if (!config.enabled) return '';
     const { identity, prompts } = bodyDialogueFormat(config);
     const defaultName = defaultPromptValues.name.has(config.prompts.name);
     const mergeDefaults = config.bilingual && identity && config.prompts.bilingual === BODY_DIALOGUE_PROMPTS.bilingual
         && defaultName;
     const emotion = prompts.includes('emotion') ? config.prompts.emotion : '';
-    const blocks = prompts.filter(key => !['tone', 'emotion'].includes(key) && !(mergeDefaults && key === 'name')).flatMap(key => {
+    const blocks = prompts.filter(key => !['tone', 'emotion', 'friendAdd'].includes(key) && !(mergeDefaults && key === 'name')).flatMap(key => {
         if (mergeDefaults && key === 'bilingual') return [
             `${BILINGUAL_RULE}\n姓名使用人物真名，同一人物保持一致。按以下两行成对输出。`, emotion,
             `格式：\n「日语台词」\n${namedDialogue(config, '姓名', '中文翻译', '语速,表现力')}`,
@@ -198,13 +205,14 @@ export function composeBodyDialoguePrompt(config, people = [], modulePrompt = ''
     }
     // Keep voice guidance after the built-in language overrides, before independent modules.
     if (prompts.includes('tone')) blocks.push(config.prompts.tone);
+    if (prompts.includes('friendAdd')) blocks.push(resolveFriendAddPrompt(config.prompts.friendAdd, options?.availablePlatforms));
     if (modulePrompt) blocks.push(modulePrompt);
     return blocks.filter(block => block?.trim()).join('\n\n');
 }
 
 /** Positions refer to visible text, never to HTML. Invalid or disabled structures remain untouched. */
 export function parseBodyDialogue(text, config) {
-    if (!config.enabled) return [];
+    if (!config.enabled || !hasBodyDialogueFeatures(config)) return [];
     const { identity, prompts } = bodyDialogueFormat(config);
     if (!prompts.length) return [];
     const sourceText = String(text);

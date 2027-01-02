@@ -173,6 +173,7 @@ export function buildLiveStatusWorldbookContent({
     quietTurns = 3,
     dndMuted = false,
     pacingEnabled = false,
+    userChatEnabled = false,
     fallbackChannelName = 'QQ',
 } = {}) {
     const floorNow = Math.max(0, Math.trunc(Number(currentFloor) || 0));
@@ -193,6 +194,7 @@ export function buildLiveStatusWorldbookContent({
 
     // Prioritize: (1) fresh unread (delta=0), (2) quiet unread, (3) read-unreplied, (4) deferred outgoing
     const candidates = [];
+    const recentChats = [];
     for (const conv of activeConvs) {
         const cid = asText(conv.conversationId, 256);
         if (!cid) continue;
@@ -205,6 +207,18 @@ export function buildLiveStatusWorldbookContent({
         const prefs = convPrefsByConv?.[cid] || {};
         const isMuted = prefs.muted === true;
         const unread = Math.max(0, Math.trunc(Number(conv.unreadCount) || 0));
+
+        const sentThisFloor = userChatEnabled === true && Number.isFinite(act.userChatFloor) && act.userChatFloor === floorNow
+            ? Math.max(0, Math.trunc(Number(act.userChatSentCount) || 0))
+            : 0;
+        if (sentThisFloor > 0) {
+            recentChats.push({
+                target: isGroup ? `在${pfLabel}群「${title}」` : `在${pfLabel}与「${title}」`,
+                sentCount: sentThisFloor,
+                replyCount: Math.max(0, Math.trunc(Number(act.userChatReplyCount) || 0)),
+                usedVoice: act.userChatUsedVoice === true,
+            });
+        }
 
         if (unread > 0) {
             // Legacy unread messages without an arrival floor must NEVER buzz forever;
@@ -244,7 +258,7 @@ export function buildLiveStatusWorldbookContent({
             continue;
         }
 
-        if (Number.isFinite(act.readUnrepliedFloor)) {
+        if (sentThisFloor === 0 && Number.isFinite(act.readUnrepliedFloor)) {
             const delta = Math.max(0, floorNow - act.readUnrepliedFloor);
             if (delta <= maxQuiet) {
                 if (isGroup) {
@@ -273,6 +287,20 @@ export function buildLiveStatusWorldbookContent({
         .sort((a, b) => (a.priority - b.priority) || (b.recency - a.recency))
         .slice(0, MAX_OVERVIEW_STATUS_ROWS)
         .forEach((item) => statusRows.push(item.line));
+
+    if (recentChats.length > 0) {
+        const topChats = recentChats.slice(0, 2);
+        const anyVoice = recentChats.some((c) => c.usedVoice);
+        const totalMsgs = recentChats.reduce((sum, c) => sum + c.sentCount + c.replyCount, 0);
+        const anyReply = recentChats.some((c) => c.replyCount > 0);
+        const actionDesc = anyVoice
+            ? '低头看手机并曾对着手机发过语音'
+            : (totalMsgs >= 3 || anyReply ? '低头用手机打字聊了一会儿' : '低头用手机打字发了消息');
+        const targetList = `${topChats.map((c) => c.target).join('、')}${recentChats.length > 2 ? '等处' : ''}发了消息`;
+        statusRows.unshift(
+            `- 【刚刚使用手机】就在刚才的间隙里，主角曾${actionDesc}（${targetList}；对象仅用于区分是否在场本人——若非在场本人，旁人绝不可读心知晓聊天对象与具体内容，仅能看见主角低头使用手机的举动；在场角色是否对此产生反应全凭当下气氛与性格，严禁生硬套话或打断主线）`,
+        );
+    }
 
     // Most recent ended or missed call within delta <= 1 (1–2 turns right after hangup)
     const latestCall = (Array.isArray(callRecords) ? callRecords : []).find((rec) => {

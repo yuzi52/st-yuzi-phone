@@ -4,6 +4,7 @@ import { hasBodyDialogueFeatures, parseBodyDialogue } from './config.js';
 import { getBodyDialogueEmotion } from './emotions.js';
 import { bodyDialogueRepository as repository } from './repository.js';
 import { matchBodyModules, createBodyModuleView } from './beautify-modules.js';
+import { parseBodyFriendAdds, createFriendAddView } from './friend-add.js';
 
 const numericStyles = { fontSize: ['font-size', 'px'], nameSize: ['name-size', 'px'], lineHeight: ['line-height', ''],
     width: ['width', '%'], spacing: ['spacing', 'px'], avatarSize: ['avatar-size', 'px'], radius: ['radius', 'px'],
@@ -235,16 +236,25 @@ function textRuns(root, bilingual) {
 }
 
 /** Reversible, display-only replacements. No writes to chat messages or message metadata. */
-export function renderDialogueFloor(root, { config, people, userName, onPlay, modules = [], mutateProse = update => update() }) {
+export function renderDialogueFloor(root, { config, people, userName, onPlay, modules = [], friendAddOptions = {}, mutateProse = update => update() }) {
     const images = createDialogueImages();
     let background = config.bubbleBackground, backgroundVersion = 0;
     const replacements = [], voiceItems = [], emptyContainers = new Set();
     const renderDialogue = hasBodyDialogueFeatures(config);
-    for (const nodes of config.enabled && (renderDialogue || modules.length) ? textRuns(root, config.bilingual) : []) {
+    const renderFriendAdd = config.friendAdd === true;
+    for (const nodes of config.enabled && (renderDialogue || renderFriendAdd || modules.length) ? textRuns(root, config.bilingual) : []) {
         const text = nodes.map(node => node.data).join('');
         // Only active built-in matches reserve spans from independent modules.
         const dialogues = renderDialogue ? parseBodyDialogue(text, config) : [];
-        const matches = modules.length ? matchBodyModules(text, modules, dialogues) : dialogues;
+        const friendAdds = renderFriendAdd
+            ? parseBodyFriendAdds(text, friendAddOptions)
+                .filter(item => !dialogues.some(old => item.start < old.end && item.end > old.start))
+                .map(item => ({ ...item, builtinView: 'friendAdd' }))
+            : [];
+        const builtin = friendAdds.length
+            ? [...dialogues, ...friendAdds].sort((a, b) => a.start - b.start)
+            : dialogues;
+        const matches = modules.length ? matchBodyModules(text, modules, builtin) : builtin;
         if (!matches.length) continue;
         const runVoiceItems = [];
         const segments = []; let offset = 0;
@@ -261,7 +271,8 @@ export function renderDialogueFloor(root, { config, people, userName, onPlay, mo
             let view;
             try {
                 view = dialogue.module ? createBodyModuleView(dialogue)
-                    : createDialogueView({ dialogue, config, person, userName, images, onPlay: (button, reroll) => onPlay(dialogue, person, button, reroll) });
+                    : dialogue.builtinView === 'friendAdd' ? createFriendAddView(dialogue)
+                        : createDialogueView({ dialogue, config, person, userName, images, onPlay: (button, reroll) => onPlay(dialogue, person, button, reroll) });
             } catch (error) {
                 if (!dialogue.module) throw error;
                 dialogue.module.failed = true;

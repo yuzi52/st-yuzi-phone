@@ -55,6 +55,7 @@ export function createAuxiliaryWorldbookSync({
             quietTurns: uxNow.liveStatusQuietTurns,
             dndMuted: uxNow.dndMuted,
             pacingEnabled: uxNow.pacingEnabled === true,
+            userChatEnabled: uxNow.liveStatusUserChatEnabled === true,
             fallbackChannelName: wbSettings?.channelName || 'QQ',
         });
         return syncAuxiliaryWorldbookEntry('syncLiveStatusEntry', scopeId, { scopeSession, bookName, enabled: true, content });

@@ -2,7 +2,7 @@ import { t } from '../../i18n/index.js';
 import { createQQV2Facade } from './facade.js';
 import { normalizeMessagingPlatform, QQ_PLATFORM_ID, resolveMessagingPlatformLabel } from '../platforms.js';
 import {
-    attachUxStateStore, deleteUxScopeState, getConvPrefs, getConversationPresence, getCurrentStoryFloor,
+    attachUxStateStore, deleteUxScopeState, getConvPrefs, getConversationActivity, getConversationPresence, getCurrentStoryFloor,
     getGlobalUxSettings, hydrateUxScope, listSocialPosts, patchConversationActivity,
     summarizeCallRecordById,
 } from '../storage/ux-state-store.js';
@@ -55,6 +55,7 @@ import {
 } from './runtime-helpers.js';
 
 const WORLDBOOK_CONVERSATION_SCAN_LIMIT = 3;
+const CALL_SUMMARY_MESSAGE_RE = /^\[(?:语音通话|视频通话)\s*·[^\]]*\|id:call_/;
 
 function formatWorldbookHistory(messages, peopleById, { limit = WORLDBOOK_CONVERSATION_SCAN_LIMIT } = {}) {
     const source = asArray(messages);
@@ -105,6 +106,19 @@ const recordIncomingReplyActivity = (scopeId, cid, { isOpen, floor, storyTime, m
         deferredFloor: null,
         ...extra,
     });
+};
+
+const buildUserChatActivityPatch = (scopeId, cid, { floor, message = null, replyCount = 0 } = {}) => {
+    const act = getConversationActivity(scopeId, cid);
+    if (replyCount > 0) {
+        return act.userChatFloor === floor && act.userChatSentCount > 0
+            ? { userChatReplyCount: act.userChatReplyCount + replyCount }
+            : null;
+    }
+    const isVoice = message?.type === 'voice';
+    return act.userChatFloor === floor
+        ? { userChatSentCount: act.userChatSentCount + 1, userChatUsedVoice: act.userChatUsedVoice || isVoice }
+        : { userChatFloor: floor, userChatSentCount: 1, userChatReplyCount: 0, userChatUsedVoice: isVoice };
 };
 
 const tryPlayNotificationChime = (scopeId, cid, conversation) => Boolean(
@@ -819,7 +833,17 @@ export function createQQV2ProductionRuntime(options = {}) {
             const uxNow = getGlobalUxSettings();
             const pacingActive = uxNow.pacingEnabled === true;
             const liveStatusActive = uxNow.liveStatusWorldbookEnabled === true;
+            const trackUserChat = liveStatusActive && uxNow.liveStatusUserChatEnabled === true;
             const canChime = uxNow.notificationSoundEnabled === true && uxNow.dndMuted !== true;
+            let convObj = null;
+            let convLoaded = false;
+            const loadConversation = async () => {
+                if (!convLoaded && input.conversationId) {
+                    convLoaded = true;
+                    convObj = await repository.getConversation(input.scopeId, input.conversationId).catch(() => null);
+                }
+                return convObj;
+            };
             if (input.kind !== 'user-message' && input.actionResult && (pacingActive || liveStatusActive || canChime)) {
                 const applied = asArray(input.actionResult.applied);
                 const [unreadAct, readAct, paceAct] = ['unread', 'read', 'pace'].map((type) => applied.find((a) => a?.type === type));
@@ -830,8 +854,8 @@ export function createQQV2ProductionRuntime(options = {}) {
                     ? history.filter((m) => newIds.has(m.messageId))
                     : await findConversationMessages(input.scopeId, input.conversationId, [...newIds]).catch(() => []);
                 const isOpen = getOpenedConversationId(input.scopeId) === input.conversationId;
-                const needConv = Boolean(replyMessages.length && (pacingActive || (liveStatusActive && isOpen) || (!isOpen && canChime)));
-                const convObj = needConv ? await repository.getConversation(input.scopeId, input.conversationId).catch(() => null) : null;
+                const needConv = Boolean(replyMessages.length && (pacingActive || (liveStatusActive && isOpen) || (!isOpen && canChime) || trackUserChat));
+                if (needConv) await loadConversation();
                 if (pacingActive) {
                     if (unreadAct) {
                         applyReplyPacingResult(input.scopeId, input.conversationId, {
@@ -850,11 +874,16 @@ export function createQQV2ProductionRuntime(options = {}) {
                 }
                 if (replyMessages.length && (liveStatusActive || canChime)) {
                     if (liveStatusActive) {
+                        const floorNow = getCurrentStoryFloor();
                         const mentionedSelf = Boolean(isOpen && convObj?.kind === 'group' && replyMessages.some((m) => (
                             (Array.isArray(m?.mentionIds) && m.mentionIds.includes(SELF_ID)) || m?.mentionAll === true
                         )));
+                        const userChatExtra = trackUserChat && convObj && !convObj.assistantCharacterId
+                            ? buildUserChatActivityPatch(input.scopeId, input.conversationId, { floor: floorNow, replyCount: replyMessages.length })
+                            : null;
                         recordIncomingReplyActivity(input.scopeId, input.conversationId, {
-                            isOpen, floor: getCurrentStoryFloor(), storyTime: input.storyTime || getStoryTime(), mentionedSelf,
+                            isOpen, floor: floorNow, storyTime: input.storyTime || getStoryTime(), mentionedSelf,
+                            ...(userChatExtra ? { extra: userChatExtra } : {}),
                         });
                     }
                     if (!isOpen && canChime) tryPlayNotificationChime(input.scopeId, input.conversationId, convObj);
@@ -864,7 +893,13 @@ export function createQQV2ProductionRuntime(options = {}) {
             await syncConversations({ scopeId: input.scopeId, scopeSession: input.scopeSession, conversationIds, storyTime: input.storyTime });
             if (liveStatusActive) {
                 if (input.kind === 'user-message' && input.conversationId) {
-                    patchConversationActivity(input.scopeId, input.conversationId, { readUnrepliedFloor: null });
+                    const isCallSummary = typeof input.message?.content === 'string'
+                        && CALL_SUMMARY_MESSAGE_RE.test(input.message.content.trim());
+                    const conversation = trackUserChat && !isCallSummary ? await loadConversation() : null;
+                    const userChatPatch = conversation && !conversation.assistantCharacterId
+                        ? buildUserChatActivityPatch(input.scopeId, input.conversationId, { floor: getCurrentStoryFloor(), message: input.message })
+                        : null;
+                    patchConversationActivity(input.scopeId, input.conversationId, { readUnrepliedFloor: null, ...userChatPatch });
                 }
                 await syncLiveStatusForScope(input.scopeId, { scopeSession: input.scopeSession, storyTime: input.storyTime });
             }
@@ -1560,7 +1595,17 @@ export function createQQV2ProductionRuntime(options = {}) {
         ),
         destroy: () => lifecycle.destroy(),
         addPrivateFriends: repoForward('addPrivateFriends', { notify: (added) => added.length > 0 }),
-        createPrivateConversation: repoForward('createPrivateConversation'),
+        createPrivateConversation: scopedAction(async ({ scopeId: _, ...input }, { scopeId: id, scopeSession }) => {
+            const storyTime = asText(input.storyTime, 128) || getStoryTime();
+            const userName = asText(input.userName, 120) || getUserName();
+            const result = await repository.createPrivateConversation(id, { ...input, userName, storyTime }, { scopeSession });
+            if (result?.restored === true && result?.conversation?.conversationId) {
+                await syncConversations({
+                    scopeId: id, scopeSession, conversationIds: [result.conversation.conversationId], storyTime,
+                }).catch(() => {});
+            }
+            return result;
+        }),
         updateConversationPlatform: scopedAction(
             async ({ conversationId, platform }, { scopeId: id, scopeSession }) => {
                 const cid = asText(conversationId, 256);

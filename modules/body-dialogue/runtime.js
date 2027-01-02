@@ -3,7 +3,16 @@ import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
 import { onEvent, EventTypes } from '../integration/event-bridge.js';
 import { showNotification } from '../integration/toast-bridge.js';
 import { getQQV2Facade } from '../qq-v2/runtime/default-runtime.js';
-import { normalizeBodyDialogue, BODY_DIALOGUE_NUMBERS, hasBodyDialogueFeatures, selectBodyDialogueFloors, composeBodyDialoguePrompt, bodyDialogueSpeech, bodyDialogueSpeechControls, bodyDialogueUsesPersonLanguages } from './config.js';
+import { normalizeBodyDialogue, BODY_DIALOGUE_NUMBERS, hasBodyBuiltinFeatures, selectBodyDialogueFloors, composeBodyDialoguePrompt, bodyDialogueSpeech, bodyDialogueSpeechControls, bodyDialogueUsesPersonLanguages } from './config.js';
+import {
+    applyBodyFriendAdds,
+    formatVisibleMessagingPlatforms,
+    getVisibleMessagingPlatforms,
+    isEligibleAiProseMessage,
+    parseBodyFriendAdds,
+    resolveReceivedChatMessage,
+    stripThinkingBlocks,
+} from './friend-add.js';
 import { bodyDialogueRepository as repository } from './repository.js';
 import { createBodyDialogueProjection } from './worldbook.js';
 import { renderDialogueFloor, isDialogueProseMutation } from './renderer.js';
@@ -47,6 +56,8 @@ let bubbleWrites = Promise.resolve();
 let moduleEntries = normalizeBodyModuleLibrary(), moduleLoad = null, modulesLoaded = false;
 let moduleWrites = Promise.resolve(), preparedModules = null, moduleRevision = 0;
 const moduleErrors = new Map();
+const processedFriendAdds = new Map();
+let syncedFriendPlatforms = '';
 const moduleViewKey = entries => JSON.stringify(entries.filter(entry => entry.enabled).map(entry => [entry.id, entry.controls.map(control => [control.id, control.value])]));
 const moduleSettingsSnapshot = () => moduleEntries.map(({ id, name, description, enabled, prompt, controls }) => structuredClone({ id, name, description, enabled, prompt, controls }));
 const publish = (reason = '') => { for (const listener of changes) listener(reason); };
@@ -92,7 +103,7 @@ const readEffectiveConfig = () => {
 };
 const effectiveConfig = () => settingsSnapshot || readEffectiveConfig();
 const hasActiveRendering = (config = effectiveConfig()) => config.enabled
-    && (hasBodyDialogueFeatures(config) || moduleEntries.some(entry => entry.enabled));
+    && (hasBodyBuiltinFeatures(config) || moduleEntries.some(entry => entry.enabled));
 const restoreFloors = () => {
     observer?.disconnect();
     for (const entry of retained.values()) entry.dispose();
@@ -195,7 +206,7 @@ function applySettings() {
     settingsSnapshot = next;
     const keys = Object.keys(next).filter(key => key !== 'prompts' && (key === 'bubbleBackground'
         ? JSON.stringify(previous[key]) !== JSON.stringify(next[key]) : previous[key] !== next[key]));
-    const structural = keys.some(key => ['enabled', 'base', 'strictNamed', 'avatar', 'emotion', 'voice', 'bilingual'].includes(key)
+    const structural = keys.some(key => ['enabled', 'base', 'strictNamed', 'avatar', 'emotion', 'voice', 'bilingual', 'friendAdd'].includes(key)
         || (key === 'bubble' && next.base));
     const speechChanged = keys.includes('prosody') || (keys.includes('readOriginal') && next.bilingual);
     if (structural) { configVersion++; voice?.stop(); }
@@ -226,8 +237,14 @@ function applySettings() {
         qqCleanup = () => {};
     }
     if (next.enabled && next.voice && previous.enabled && !previous.voice) void checkVoiceConfiguration().finally(schedule);
-    const projectionChanged = previous.enabled !== next.enabled || composeBodyDialoguePrompt(previous) !== composeBodyDialoguePrompt(next)
+    const previousPlatforms = syncedFriendPlatforms;
+    const nextPlatforms = next.enabled && next.friendAdd ? formatVisibleMessagingPlatforms(getPhoneSettings()) : '';
+    const previousPromptOptions = previous.friendAdd ? { availablePlatforms: previousPlatforms || nextPlatforms } : undefined;
+    const nextPromptOptions = next.friendAdd ? { availablePlatforms: nextPlatforms } : undefined;
+    const projectionChanged = previous.enabled !== next.enabled
+        || composeBodyDialoguePrompt(previous, [], '', previousPromptOptions) !== composeBodyDialoguePrompt(next, [], '', nextPromptOptions)
         || bodyDialogueUsesPersonLanguages(previous) !== bodyDialogueUsesPersonLanguages(next);
+    syncedFriendPlatforms = nextPlatforms;
     if (projectionChanged) projectionVersion++;
     const tasks = [];
     if (next.layers < previous.layers) tasks.push(repository.resizeAudioWindows(next.layers));
@@ -290,6 +307,9 @@ async function refresh() {
             } else entry.updateStyle(config, people);
         }
         if (!active) return;
+        const friendAddOptions = config.friendAdd
+            ? { defaultPlatform: getVisibleMessagingPlatforms(getPhoneSettings())[0]?.id || 'qq' }
+            : undefined;
         for (const { index } of floors) {
             if (retained.has(index)) continue;
             const root = document.querySelector(`#chat .mes[mesid="${index}"] .mes_text`);
@@ -300,7 +320,7 @@ async function refresh() {
                 speechControls: bodyDialogueSpeechControls(dialogue, effectiveConfig()),
                 isCurrent: () => currentScope() && effectiveConfig().enabled && effectiveConfig().voice && retained.get(index)?.fingerprint === fingerprint });
             const view = renderDialogueFloor(root, {
-                config, people, userName: scope.userName, modules, mutateProse,
+                config, people, userName: scope.userName, modules, friendAddOptions, mutateProse,
                 onPlay: (dialogue, person, button, reroll = false) => voice.play(voiceInput(dialogue, person, button), { reroll }),
             });
             dirtyRoots.delete(root);
@@ -494,10 +514,56 @@ export const bodyDialogueService = {
     },
 };
 
+async function syncFriendAddsFromMessage(messageId) {
+    const cfg = effectiveConfig();
+    if (!cfg.enabled || !cfg.friendAdd) return;
+    const token = generation;
+    const scope = getBodyDialogueScope();
+    if (!scope.chat) return;
+    const resolved = resolveReceivedChatMessage(scope.context?.chat, messageId);
+    if (!resolved || !isEligibleAiProseMessage(resolved.message)) return;
+    const text = typeof resolved.message.mes === 'string' ? resolved.message.mes : '';
+    if (!text) return;
+    const visiblePlatforms = getVisibleMessagingPlatforms(getPhoneSettings());
+    const allowedPlatforms = new Set(visiblePlatforms.map(item => item.id));
+    const matches = parseBodyFriendAdds(stripThinkingBlocks(text), { defaultPlatform: visiblePlatforms[0]?.id || 'qq' })
+        .filter(item => allowedPlatforms.has(item.platform));
+    if (!matches.length) return;
+    const isCurrent = () => running && token === generation
+        && effectiveConfig().enabled && effectiveConfig().friendAdd
+        && getBodyDialogueScope().chat === scope.chat;
+    let dedupeKey = '';
+    try {
+        const digest = await dialogueDigest(text);
+        if (!isCurrent()) return;
+        dedupeKey = `${scope.chat}\u0000${resolved.floorIndex}\u0000${digest}`;
+        if (processedFriendAdds.has(dedupeKey)) return;
+        processedFriendAdds.set(dedupeKey, 'pending');
+        const facade = runtimeDeps.getQQV2Facade?.();
+        if (!facade?.query?.conversations || !facade?.intent?.createPrivateConversation) {
+            processedFriendAdds.delete(dedupeKey);
+            return;
+        }
+        const result = await applyBodyFriendAdds({ matches, facade, allowedPlatforms, isCurrent });
+        if (token === generation && processedFriendAdds.get(dedupeKey) === 'pending') {
+            if (result?.ok) processedFriendAdds.set(dedupeKey, 'done');
+            else processedFriendAdds.delete(dedupeKey);
+        }
+    } catch (error) {
+        if (dedupeKey && token === generation && processedFriendAdds.get(dedupeKey) === 'pending') {
+            processedFriendAdds.delete(dedupeKey);
+        }
+        console.warn('[玉子手机] 正文静默添加好友失败', error);
+    }
+}
+
 export async function initializeBodyDialogue() {
     if (running) return;
     running = true; const token = ++generation;
     settingsSnapshot = readEffectiveConfig();
+    syncedFriendPlatforms = settingsSnapshot.enabled && settingsSnapshot.friendAdd
+        ? formatVisibleMessagingPlatforms(getPhoneSettings())
+        : '';
     const processor = getBodyDialogueScope().context?.streamingProcessor;
     streaming = Boolean(processor && !processor.isFinished && !processor.isStopped);
     streamFloor = streaming ? (processor.messageId >= 0 ? processor.messageId : getBodyDialogueScope().context.chat.length) : -1;
@@ -510,12 +576,24 @@ export async function initializeBodyDialogue() {
     cleanups.push(subscribePhoneSettingsUpdates(({ key }) => {
         if (!key || ['bodyDialogue', 'enabled'].includes(key)) {
             void applySettings().catch(error => console.warn('[玉子手机] 正文气泡设置同步失败', error));
+        } else if (key === 'hiddenTableApps') {
+            const cfg = effectiveConfig();
+            if (cfg.enabled && cfg.friendAdd) {
+                syncedFriendPlatforms = formatVisibleMessagingPlatforms(getPhoneSettings());
+                projectionVersion++;
+                void syncProjection();
+                publish('platforms');
+            }
         }
     }));
     const generationStartEvent = EventTypes.GENERATION_AFTER_COMMANDS || EventTypes.GENERATION_STARTED;
     await Promise.all([
-        ...[EventTypes.CHARACTER_MESSAGE_RENDERED, EventTypes.MESSAGE_RECEIVED,
+        ...[EventTypes.CHARACTER_MESSAGE_RENDERED,
             EventTypes.MESSAGE_DELETED, EventTypes.USER_MESSAGE_RENDERED].map(type => bind(type, schedule)),
+        bind(EventTypes.MESSAGE_RECEIVED, (messageId) => {
+            schedule();
+            void syncFriendAddsFromMessage(messageId);
+        }),
         ...[EventTypes.MESSAGE_UPDATED, EventTypes.MESSAGE_SWIPED].map(type => bind(type, () => {
             if (streaming && !isHostGenerating(getBodyDialogueScope().context)) {
                 exitStreaming();
@@ -547,6 +625,7 @@ export async function initializeBodyDialogue() {
         bind(EventTypes.CHAT_CHANGED, () => {
             clearStreamVerifyTimer();
             generation++; streaming = false; streamFloor = -1; loadedCard = null;
+            processedFriendAdds.clear();
             restoreFloors(); publish();
             if (!effectiveConfig().enabled) return;
             observeChat(); schedule(); void syncProjection(); void bindQQUpdates();
@@ -566,6 +645,7 @@ export async function initializeBodyDialogue() {
         }),
         bind('characterDeleted', ({ character } = {}) => {
             generation++;
+            processedFriendAdds.clear();
             const card = String(character?.avatar || '');
             if (card) void repository.deleteCard(card).catch(console.warn);
             loadedCard = null; configVersion++; restoreFloors(); schedule(); publish(); void syncProjection();
@@ -584,6 +664,8 @@ export function destroyBodyDialogue() {
     clearStreamVerifyTimer();
     streaming = false; streamFloor = -1;
     cleanups.splice(0).forEach(off => off()); qqCleanup(); qqCleanup = () => {};
+    processedFriendAdds.clear();
+    syncedFriendPlatforms = '';
     stopRendering(); observer = null; voice = null; loadedCard = null; activeChat = '';
     dirtyRoots = new WeakSet(); settingsSnapshot = null;
     preparedModules = null; moduleRevision++;

@@ -1,9 +1,11 @@
 import { t } from '../i18n/index.js';
+import { getPhoneSettings } from '../settings.js';
 import { getFreshSillyTavernContext } from '../integration/context-bridge.js';
 import { getCurrentCharacterWorldbooks } from '../integration/tavern-helper-bridge.js';
 import { withWorldbookWrite, refreshWorldbookEditors } from '../integration/worldbook-write.js';
 import { qqV2WorldbookPlacement } from '../qq-v2/worldbook/placement.js';
 import { composeBodyDialoguePrompt, bodyDialogueUsesPersonLanguages } from './config.js';
+import { formatVisibleMessagingPlatforms } from './friend-add.js';
 import { bodyDialogueRepository as repository } from './repository.js';
 
 const MARKER = 'yuziPhoneBodyDialogue';
@@ -28,7 +30,10 @@ export function createBodyDialogueProjection() {
                     if (!context?.loadWorldInfo || !context?.saveWorldInfo) throw new Error('宿主世界书接口不可用');
                     const character = context.characters?.[context.characterId ?? context.character_id];
                     const usesPersonLanguages = bodyDialogueUsesPersonLanguages(config);
-                    let content = composeBodyDialoguePrompt(config, [], modulePrompt);
+                    const promptOptions = config.enabled && config.friendAdd
+                        ? { availablePlatforms: formatVisibleMessagingPlatforms(getPhoneSettings()) }
+                        : undefined;
+                    let content = composeBodyDialoguePrompt(config, [], modulePrompt, promptOptions);
                     if ((content || usesPersonLanguages) && character?.avatar && !context.groupId && !context.group_id) {
                         target = (await getCurrentCharacterWorldbooks({ strict: true }))?.primary || '';
                     }
@@ -36,7 +41,7 @@ export function createBodyDialogueProjection() {
                     if (target && usesPersonLanguages) {
                         const people = await repository.listPeople(String(character.avatar));
                         if (!isCurrent()) return status;
-                        content = composeBodyDialoguePrompt(config, people, modulePrompt);
+                        content = composeBodyDialoguePrompt(config, people, modulePrompt, promptOptions);
                     }
                     const tracked = await repository.getMeta('worldbooks') || [];
                     if (!isCurrent()) return status;

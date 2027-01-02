@@ -261,7 +261,7 @@ export function createCommHubPage(ctx) {
 }
 
 export function createCommProactivePage(ctx) {
-    const { container, pageRuntime } = ctx;
+    const { container, state, render, pageRuntime } = ctx;
     return createCommSubPage(ctx, {
         title: t('AI 回复与主动消息'), kind: 'reply',
         build({ snap }) {
@@ -294,6 +294,10 @@ export function createCommProactivePage(ctx) {
                     ${buildInlineTipPanelHtml('proactivePlatforms')}
                     ${iosGroup({ groupAttrs: 'data-comm-tour="proactive-platforms"', body: MESSAGING_PLATFORMS.map(pf => makeSwitchRow({ id: `yuzi-comm-pf-${pf.id}`, label: pf.name, checked: p.enabledPlatforms.includes(pf.id), dataAttr: `data-comm-platform="${attr(pf.id)}"` })).join('') })}
                 </div>`,
+                iosGroup({
+                    header: t('正文联动'),
+                    body: iosEntryRow({ label: t('正文标签自动加好友'), value: t('正文对话气泡'), attrs: 'data-comm-jump-body-dialogue="1"' }),
+                }),
             ].join('');
             return { bodyHtml, optionSets };
         },
@@ -323,6 +327,11 @@ export function createCommProactivePage(ctx) {
             });
             add(weightEl, 'change', () => void persist());
             qAll('[data-comm-platform]').forEach(inp => add(inp, 'change', () => void persist()));
+            add(q('[data-comm-jump-body-dialogue]'), 'click', () => {
+                state.bodyDialogueReturnMode = 'comm_proactive';
+                state.mode = 'body_dialogue';
+                render();
+            });
         },
     });
 }
@@ -386,7 +395,10 @@ export function createCommWorldbookPage(ctx) {
                 iosGroup({
                     header: t('实时状态与防全知'), groupAttrs: 'data-comm-tour="wb-live-status"',
                     body: makeSwitchRow({ id: 'yuzi-comm-live-wb-enabled', label: '启用实时状态与防全知规则', checked: liveOn, tipKey: 'liveStatusWb' })
-                        + makeNumberRow({ id: 'yuzi-wb-quiet', label: t('静默保留轮数'), value: ux.liveStatusQuietTurns ?? 3, min: 1, max: 20, tipKey: 'liveStatusQuietTurns', rowAttrs: `data-comm-live-quiet-row="1"${liveOn ? '' : ' hidden'}` }),
+                        + `<div class="phone-comm-proactive-details" data-comm-live-sub="1"${liveOn ? '' : ' hidden'}>`
+                            + makeNumberRow({ id: 'yuzi-wb-quiet', label: t('静默保留轮数'), value: ux.liveStatusQuietTurns ?? 3, min: 1, max: 20, tipKey: 'liveStatusQuietTurns', rowAttrs: 'data-comm-live-quiet-row="1"' })
+                            + makeSwitchRow({ id: 'yuzi-comm-live-user-chat', label: '同步主角刚聊手机的举动', checked: ux.liveStatusUserChatEnabled === true, tipKey: 'liveStatusUserChat' })
+                        + '</div>',
                 }),
                 iosGroup({
                     header: t('社交动态注入世界书'),
@@ -397,9 +409,9 @@ export function createCommWorldbookPage(ctx) {
             return { bodyHtml, wbState, bookOptions };
         },
         bind({ facade, add, toast, savePatch, view: { wbState, bookOptions }, q }) {
-            const [chatEnEl, chanEl, twValEl, countEl, depthEl, kwEl, liveEnEl, quietEl, feedWbEnEl, feedMaxEl] = [
+            const [chatEnEl, chanEl, twValEl, countEl, depthEl, kwEl, liveEnEl, quietEl, liveUserChatEl, feedWbEnEl, feedMaxEl] = [
                 '#yuzi-comm-wb-enabled', '#yuzi-wb-channel', '#yuzi-wb-tw-val', '#yuzi-wb-count', '#yuzi-wb-depth',
-                '#yuzi-wb-keywords', '#yuzi-comm-live-wb-enabled', '#yuzi-wb-quiet', '#yuzi-comm-feed-wb-toggle', '#yuzi-wb-feed-max-count',
+                '#yuzi-wb-keywords', '#yuzi-comm-live-wb-enabled', '#yuzi-wb-quiet', '#yuzi-comm-live-user-chat', '#yuzi-comm-feed-wb-toggle', '#yuzi-wb-feed-max-count',
             ].map(q);
             const saveFeedNow = (msg = '') => {
                 const on = feedWbEnEl?.checked === true, max = clampInputInt(feedMaxEl, 30, 1, 200);
@@ -433,7 +445,21 @@ export function createCommWorldbookPage(ctx) {
                 timeWindowUnit: wbPicker('twUnit', '时间单位', WORLDBOOK_TIME_UNITS),
                 light: wbPicker('light', '灯色', WORLDBOOK_LIGHTS, v => { const el = q('[data-comm-wb-keywords]'); if (el) el.hidden = v !== 'green'; }),
             });
-            add(liveEnEl, 'change', () => { toggleRowWithTip(container, '[data-comm-live-quiet-row]', 'liveStatusQuietTurns', liveEnEl.checked === true); void saveWorldbookNow(); });
+            add(liveEnEl, 'change', () => {
+                const on = liveEnEl.checked === true;
+                toggleRowWithTip(container, '[data-comm-live-sub]', 'liveStatusQuietTurns', on);
+                if (!on) {
+                    const userChatTip = q('[data-comm-tip-panel="liveStatusUserChat"]');
+                    if (userChatTip) userChatTip.hidden = true;
+                }
+                void saveWorldbookNow();
+            });
+            add(liveUserChatEl, 'change', () => {
+                const enabled = liveUserChatEl.checked === true;
+                updateGlobalUxSettings({ liveStatusUserChatEnabled: enabled });
+                void syncLiveStatusWb(facade);
+                toast(enabled ? '已开启同步主角刚聊手机的举动' : '已关闭同步主角刚聊手机的举动');
+            });
             [chatEnEl, chanEl, twValEl, countEl, depthEl, kwEl, quietEl].forEach(el => add(el, 'change', () => void saveWorldbookNow()));
             add(feedWbEnEl, 'change', () => saveFeedNow(feedWbEnEl.checked ? '已开启社交动态注入世界书' : '已关闭社交动态注入世界书'));
             add(feedMaxEl, 'change', () => saveFeedNow());

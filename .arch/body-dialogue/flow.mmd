@@ -18,13 +18,22 @@ flowchart TD
         DigestCheck{"楼层指纹与版本未变化？"}
         PatchStyle["仅就地同步纯外观样式"]
         RenderBubble["渲染对白、情绪头像与双语排版"]
+        RenderFriendPill["原地渲染固定深色加好友小胶囊（纯展示无副作用）"]
         MountShadow["在独立 Shadow DOM 挂载时间栏与用户模块"]
 
         DebounceRefresh --> LoadAssets
         LoadAssets --> DigestCheck
         DigestCheck -->|"是"| PatchStyle
         DigestCheck -->|"否"| RenderBubble
+        DigestCheck -->|"否"| RenderFriendPill
         DigestCheck -->|"否"| MountShadow
+    end
+
+    subgraph FriendAddLayer["正文加好友静默同步"]
+        NewReplyGate{"总开关与添加好友已开启且为新 AI 楼层？"}
+        SilentFriendSync["按楼层指纹去重，经 QQ 门面静默新增或恢复好友，不写正文人物"]
+        HostEvents -->|"收到新 AI 正文"| NewReplyGate
+        NewReplyGate -->|"是"| SilentFriendSync
     end
 
     subgraph AssetPicker["正文设置选图"]

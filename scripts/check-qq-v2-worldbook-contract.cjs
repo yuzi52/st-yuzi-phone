@@ -324,8 +324,120 @@ async function testProductionRequestsFollowReadingSourceAndPlugins() {
     });
 }
 
+async function testLiveStatusUserChatTrackingAndProjection() {
+    const {
+        getGlobalUxSettings, updateGlobalUxSettings, resetUxStateForTest,
+        patchConversationActivity, getConversationActivity, getUxStorageStats,
+    } = await importModule('modules/qq-v2/storage/ux-state-store.js');
+    const { buildLiveStatusWorldbookContent } = await importModule('modules/qq-v2/worldbook/live-status-worldbook.js');
+
+    resetUxStateForTest();
+    try {
+        // 1) 默认关闭：0 记录、0 写入，实时状态总览逐字保持原版
+        assert.equal(getGlobalUxSettings().liveStatusUserChatEnabled, false, '同步主角刚聊手机子开关默认关闭');
+        patchConversationActivity('s1', 'c1', { userChatFloor: 3, userChatSentCount: 2, userChatUsedVoice: true });
+        assert.equal(getConversationActivity('s1', 'c1').userChatSentCount, 0, '双开关未开启时禁止写入主角聊天记录');
+        assert.equal(getUxStorageStats('s1').scopeRecordBytes, 0, '关闭时零存储字节开销');
+
+        updateGlobalUxSettings({ liveStatusWorldbookEnabled: true, liveStatusUserChatEnabled: false });
+        patchConversationActivity('s1', 'c1', { userChatFloor: 3, userChatSentCount: 2 });
+        assert.equal(getConversationActivity('s1', 'c1').userChatSentCount, 0, '仅开总开关未开子开关时依然零记录');
+
+        const convs = [
+            { conversationId: 'c1', kind: 'private', platform: 'wechat', status: 'active', title: '林月', unreadCount: 0 },
+            { conversationId: 'c2', kind: 'group', platform: 'qq', status: 'active', title: '周末小队', unreadCount: 0 },
+            { conversationId: 'c3', kind: 'private', platform: 'line', status: 'active', title: '玲奈', unreadCount: 0 },
+        ];
+        const actMap = {
+            c1: { userChatFloor: 5, userChatSentCount: 2, userChatReplyCount: 1, userChatUsedVoice: false, readUnrepliedFloor: 5 },
+            c2: { userChatFloor: 5, userChatSentCount: 1, userChatReplyCount: 0, userChatUsedVoice: true },
+            c3: { userChatFloor: 5, userChatSentCount: 1, userChatReplyCount: 0, userChatUsedVoice: false },
+        };
+        const offText = buildLiveStatusWorldbookContent({ conversations: convs, activityByConv: actMap, currentFloor: 5, userChatEnabled: false });
+        assert.equal(offText.includes('【刚刚使用手机】'), false, '子开关关闭时绝不注入主角使用手机状态');
+        assert.ok(offText.includes('【静默·已读未回】'), '子开关关闭时原版已读未回行为完全不变');
+
+        // 2) 开启子开关：delta === 0 生成单行客观状态（带名、防读心、无台词诱导、超 2 会话合并、不重复报同轮已读未回），delta >= 1 自动过期
+        const onText = buildLiveStatusWorldbookContent({ conversations: convs, activityByConv: actMap, currentFloor: 5, userChatEnabled: true });
+        assert.ok(onText.includes('【刚刚使用手机】'), '同轮间隙生成主角使用手机状态');
+        assert.equal(onText.includes('【静默·已读未回】'), false, '同轮刚聊过的会话不重复输出静默已读未回');
+        assert.ok(onText.includes('对着手机发过语音') && onText.includes('在微信与「林月」、在QQ群「周末小队」等处发了消息'), '体现语音并最多合并前两个会话');
+        assert.ok(onText.includes('严禁生硬套话') && !onText.includes('和谁聊'), '不包含固定台词诱导');
+        const nextFloorText = buildLiveStatusWorldbookContent({ conversations: convs, activityByConv: actMap, currentFloor: 6, userChatEnabled: true });
+        assert.equal(nextFloorText.includes('【刚刚使用手机】'), false, '推进新楼后自动过期不复读');
+        assert.ok(nextFloorText.includes('【静默·已读未回】'), '推进新楼后未回复状态恢复正常展示');
+
+        // 3) 生产链路端到端：记录发消息/回复、排除陪聊与通话摘要、恢复 readonly 好友同步世界书
+        const scopeId = 'st:character:alice:chat-user-chat-live-status';
+        const books = new Map([['主书', { entries: {} }]]);
+        const gateway = {
+            async getCurrentCharacterBookNames() { return { primary: '主书', additional: [] }; },
+            async loadBook(name) { return books.get(name) ? structuredClone(books.get(name)) : null; },
+            async saveBook(name, data) { books.set(name, structuredClone(data)); },
+            refreshEditors() {},
+        };
+        let prevFloor = globalThis.__YUZI_PREVIEW_STORY_FLOOR__;
+        globalThis.__YUZI_PREVIEW_STORY_FLOOR__ = 4;
+        const { createMemoryQQV2StateStore } = await importModule('modules/qq-v2/storage/state-store.js');
+        const { createQQV2Repository } = await importModule('modules/qq-v2/domain/repository.js');
+        const { createQQV2ProductionRuntime } = await importModule('modules/qq-v2/application/production-runtime.js');
+        const stateStore = createMemoryQQV2StateStore();
+        const repository = createQQV2Repository({ stateStore });
+        const runtime = createQQV2ProductionRuntime({
+            host: {
+                readScope: () => ({ scopeId, chatId: 'chat-user-chat-live-status', chatFile: 'chat-user-chat-live-status', hostType: 'character', hostId: 'alice' }),
+                readUserIdentity: () => ({ name: '旅行者', avatar: '' }),
+                readStoryTime: () => '2042-05-20 09:30',
+                readStoryMessages: () => [],
+                readRawContext: () => ({ getRequestHeaders: () => ({}) }),
+            },
+            stateStore, repository, worldbookGateway: gateway, cryptoApi: webcrypto,
+            backend: { async generate() { return { content: '<qq>\n[text|嗯我刚看到]\n</qq>' }; }, async loadModels() { return []; } },
+        });
+        try {
+            await runtime.initialize();
+            updateGlobalUxSettings({ liveStatusWorldbookEnabled: true, liveStatusUserChatEnabled: true });
+            const apiPreset = await runtime.saveApiPreset({ preset: { name: 'api', endpoint: 'https://api.example.test/v1', apiKey: 'k', model: 'm' } });
+            await runtime.updateGlobalSettings({
+                scopeId,
+                settings: { activeApiPresetId: apiPreset.id, worldbook: { enabled: true, bookName: '主书', light: 'blue', depth: 4 } },
+            });
+            const created = await runtime.createPrivateConversation({ scopeId, platform: 'wechat', name: '林月' });
+            const cid = created.conversation.conversationId;
+
+            // 通话纪要回填与陪聊不计入主角打字聊天
+            await runtime.sendManual({ scopeId, conversationId: cid, message: { type: 'text', content: '[语音通话 · 通话时长 00:30|id:call_1]' }, silent: true });
+            const [assistant] = await runtime.listAssistantCharacters();
+            const openedAssistant = await runtime.openAssistant({ scopeId, characterId: assistant.characterId });
+            await runtime.sendManual({ scopeId, conversationId: openedAssistant.conversation.conversationId, message: { type: 'text', content: '陪聊测试' }, silent: true });
+            assert.equal(getConversationActivity(scopeId, cid).userChatSentCount, 0, '通话纪要回填不计入打字聊天');
+            assert.equal(getConversationActivity(scopeId, openedAssistant.conversation.conversationId).userChatSentCount, 0, '陪聊助手绝不计入实时状态');
+
+            // 真实聊天消息落库 + 收到回复后同步到蓝灯总览
+            await runtime.sendManual({ scopeId, conversationId: cid, message: { type: 'text', content: '晚上吃什么？' } });
+            const readLiveEntry = () => Object.values(books.get('主书').entries).find((e) => e.comment === 'YuziQQ｜手机实时状态与防全知');
+            await waitUntil(() => getConversationActivity(scopeId, cid).userChatReplyCount > 0 && readLiveEntry()?.content.includes('聊了一会儿'), { timeoutMs: 2500, message: 'wait reply live status sync' });
+            const liveEntry = readLiveEntry();
+            assert.ok(liveEntry?.content.includes('【刚刚使用手机】') && liveEntry.content.includes('在微信与「林月」发了消息'), '蓝灯总览同步主角刚聊手机状态');
+
+            // 删好友后通过 createPrivateConversation 恢复好友，自动同步世界书中的“成为好友”系统消息
+            await runtime.removePrivateFriend({ scopeId, conversationId: cid });
+            const restored = await runtime.createPrivateConversation({ scopeId, platform: 'wechat', name: '林月' });
+            assert.equal(restored.restored, true);
+            const convEntry = Object.values(books.get('主书').entries).find((e) => String(e.comment || '').includes(cid));
+            assert.ok(convEntry?.content.includes('成为好友'), '恢复 readonly 好友后自动将系统消息同步至世界书');
+        } finally {
+            globalThis.__YUZI_PREVIEW_STORY_FLOOR__ = prevFloor;
+            runtime.destroy();
+        }
+    } finally {
+        resetUxStateForTest();
+    }
+}
+
 runSuite('qq-v2-worldbook-contract', [
     ['worldbook gateway context, normalization, scope guard & ABA safety', testWorldbookGatewayContract],
     ['manual & proactive typed semantics worldbook activation', testManualAndProactiveTypedWorldbookActivation],
     ['production reading sources across platforms + EJS/MVU/SQL plugin rendering', testProductionRequestsFollowReadingSourceAndPlugins],
+    ['live status user-chat tracking, zero-overhead guards & restored friend worldbook sync', testLiveStatusUserChatTrackingAndProjection],
 ]);

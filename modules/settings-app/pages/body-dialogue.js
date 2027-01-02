@@ -1,4 +1,5 @@
 import { t } from '../../i18n/index.js';
+import { getPhoneSettings } from '../../settings.js';
 import { escapeHtml as esc, escapeHtmlAttr as attr } from '../../utils/dom-escape.js';
 import { createLibraryLoader } from '../../utils/observers.js';
 import { buildSettingsPageFrame } from '../layout/primitives.js';
@@ -13,6 +14,7 @@ import { bodyDialogueService as service } from '../../body-dialogue/runtime.js';
 import { openPersonPicker } from '../../person-picker/sheet.js';
 import { addDialoguePeople, prepareDialoguePeople } from '../../person-picker/dialogue.js';
 import { BODY_DIALOGUE_NUMBERS, bodyDialogueDefaultPrompts, composeBodyDialoguePrompt, hasBodyDialogueFeatures, normalizeBodyDialogueColor, normalizeBodyDialogueLanguage } from '../../body-dialogue/config.js';
+import { formatVisibleMessagingPlatforms } from '../../body-dialogue/friend-add.js';
 import { createDialogueImages, createDialogueView } from '../../body-dialogue/renderer.js';
 import { copyDialogueAsset, randomDialogueAppearance, readDialogueLibrary } from '../../body-dialogue/resources.js';
 import { bodyDialogueRepository } from '../../body-dialogue/repository.js';
@@ -30,6 +32,7 @@ const starIcon = (filled, size = 18) => `<svg width="${size}" height="${size}" v
 const PROMPT_LABELS = {
     name: '姓名规则 · 头像与朗读共用', emotion: '情绪提示词', anonymousRole: '未知人物与路人提示词',
     base: '基础提示词', bilingual: '双语提示词', tone: '语气标记提示词', prosody: '语速与表现力提示词', punctuation: '标点表达提示词',
+    friendAdd: '添加好友提示词',
 };
 const SELECTS = {
     align: ['用户对白位置', { left: '靠左', right: '靠右' }],
@@ -167,8 +170,10 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     };
     function updateInjection() {
         const preview = q('.yuzi-body-injection');
-        if (preview) preview.textContent = composeBodyDialoguePrompt(config, people, service.getModulePrompt())
-            || (config.enabled ? t('没有需要写入的提示词，不注入任何内容。') : '总开关已关闭，不注入任何内容。');
+        if (preview) preview.textContent = composeBodyDialoguePrompt(
+            config, people, service.getModulePrompt(),
+            config.enabled && config.friendAdd ? { availablePlatforms: formatVisibleMessagingPlatforms(getPhoneSettings()) } : undefined,
+        ) || (config.enabled ? t('没有需要写入的提示词，不注入任何内容。') : '总开关已关闭，不注入任何内容。');
     }
     function updatePeople({ resetImages = false } = {}) {
         if (resetImages) resetPeopleImages();
@@ -360,6 +365,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                         + disclosure('avatar', '头像与姓名', promptEditor('name', 'avatar') + disclosure('anonymousRole', '未知人物与路人规则', promptEditor('anonymousRole', 'anonymousRole'), 'anonymousRole') + disclosure('emotion', '情绪', promptEditor('emotion', 'emotion'), 'emotion'), 'avatar')
                         + disclosure('bilingual', '双语模式', promptEditor('bilingual', 'bilingual'), 'bilingual')
                         + disclosure('voice', '正文朗读', voiceSubHtml, 'voice')
+                        + disclosure('friendAdd', '添加好友', promptEditor('friendAdd', 'friendAdd') + iosFooter('格式：[添加好友|软件名|人物真名]，{{可用聊天软件}} 会自动跟随界面外观里开启的通讯软件。仅新正文静默添加或恢复好友，关闭即恢复原文。'), 'friendAdd')
                         + '<div data-body-module-list></div>',
                 }),
                 iosGroup({ header: '人物', body: disclosure('people', '人物管理', peoplePanelHtml) }),
@@ -724,7 +730,13 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
     const click = (event) => {
         const btn = event.target.closest('button');
         if (!btn || !container.contains(btn)) return;
-        if (btn.classList.contains('phone-nav-back')) { state.mode = 'home'; render(); return; }
+        if (btn.classList.contains('phone-nav-back')) {
+            const target = state.bodyDialogueReturnMode || 'home';
+            state.bodyDialogueReturnMode = '';
+            state.mode = target;
+            render();
+            return;
+        }
         if (btn.dataset.bodyExpand) { toggleBodyDisclosure(container, expanded, btn.dataset.bodyExpand, btn, 'yuzi-body-panel-'); return; }
         if (btn.dataset.bodyRestore) {
             drafts[btn.dataset.bodyRestore] = bodyDialogueDefaultPrompts(config)[btn.dataset.bodyRestore];
@@ -813,7 +825,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                     : event.target.type === 'number' ? Number(event.target.value) : event.target.value;
                 void save({ ...config, [key]: val });
             });
-            pageRuntime.registerCleanup(service.subscribe(() => {
+            pageRuntime.registerCleanup(service.subscribe((reason) => {
                 if (disposed) return;
                 const bg = service.readConfig().bubbleBackground;
                 if (JSON.stringify(bg) !== JSON.stringify(config.bubbleBackground)) {
@@ -827,6 +839,7 @@ export function createBodyDialoguePage({ container, state, render, pageRuntime }
                     updatePeople({ resetImages: true }); paintPreview();
                     void loadPeople().catch(handleError);
                 } else if (current.userName !== scope.userName) { scope = current; paintPreview(); }
+                if (reason === 'platforms') updateInjection();
                 updateStatus();
             }));
         },

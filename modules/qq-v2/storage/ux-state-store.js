@@ -31,6 +31,7 @@ export const DEFAULT_GLOBAL_UX_SETTINGS = Object.freeze({
     notificationSoundEnabled: false,
     liveStatusWorldbookEnabled: false,
     liveStatusQuietTurns: 3,
+    liveStatusUserChatEnabled: false,
     commGuideDismissed: false,
     socialFeedEnabled: false,
     socialFeedSyncWorldbook: false,
@@ -43,6 +44,7 @@ const DEFAULT_CONV_PREFS = Object.freeze({
 const DEFAULT_ACTIVITY = Object.freeze({
     arrivedFloor: null, arrivedStoryTime: '', readUnrepliedFloor: null, readUnrepliedMentionedSelf: false,
     deferredFloor: null, lastOnlineReplyAt: 0, lastOnlineReplyFloor: null,
+    userChatFloor: null, userChatSentCount: 0, userChatReplyCount: 0, userChatUsedVoice: false,
 });
 const DEFAULT_PRESENCE = Object.freeze({
     status: 'online', statusText: '', lastSeenTime: '', readUpToSeq: 0, deliveredUpToSeq: 0, deferred: null, updatedAt: 0,
@@ -82,6 +84,10 @@ const clampInt = (value, fallback, min, max) => {
     const n = Number(value);
     return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.trunc(n))) : fallback;
 };
+const nonNegInt = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+};
 const nullableNonNegInt = (value) => {
     if (value === null || value === undefined || value === '') return null;
     const n = Number(value);
@@ -109,6 +115,7 @@ function normalizeGlobalSettings(raw) {
         notificationSoundEnabled: s.notificationSoundEnabled === true,
         liveStatusWorldbookEnabled: s.liveStatusWorldbookEnabled === true,
         liveStatusQuietTurns: clampInt(s.liveStatusQuietTurns, DEFAULT_GLOBAL_UX_SETTINGS.liveStatusQuietTurns, 1, 20),
+        liveStatusUserChatEnabled: s.liveStatusUserChatEnabled === true,
         commGuideDismissed: s.commGuideDismissed === true,
         socialFeedEnabled: s.socialFeedEnabled === true,
         socialFeedSyncWorldbook: s.socialFeedSyncWorldbook === true,
@@ -360,6 +367,10 @@ const normalizeActivityEntry = (raw) => ({
     deferredFloor: nullableNonNegInt(raw?.deferredFloor),
     lastOnlineReplyAt: Number(raw?.lastOnlineReplyAt) || 0,
     lastOnlineReplyFloor: nullableNonNegInt(raw?.lastOnlineReplyFloor),
+    userChatFloor: nullableNonNegInt(raw?.userChatFloor),
+    userChatSentCount: nonNegInt(raw?.userChatSentCount),
+    userChatReplyCount: nonNegInt(raw?.userChatReplyCount),
+    userChatUsedVoice: raw?.userChatUsedVoice === true,
 });
 const isActivityDefault = (entry) => shallowEqual(entry, DEFAULT_ACTIVITY, ACTIVITY_KEYS);
 
@@ -699,6 +710,11 @@ function isActivityOrPresenceTrackingEnabled() {
     return ux.pacingEnabled === true || ux.liveStatusWorldbookEnabled === true;
 }
 
+export function isLiveStatusUserChatTrackingEnabled() {
+    const ux = getGlobalUxSettings();
+    return ux.liveStatusWorldbookEnabled === true && ux.liveStatusUserChatEnabled === true;
+}
+
 function getScopedMapEntry(scopeId, conversationId, mapKey, normalize) {
     const cid = asText(conversationId, 256);
     const raw = cid ? cachedScopes.get(normalizeScopeId(scopeId))?.[mapKey]?.[cid] : null;
@@ -770,16 +786,28 @@ export const patchConversationActivity = (scopeId, conversationId, patch = {}) =
     isEqual: (a, b) => shallowEqual(a, b, ACTIVITY_KEYS),
     requireTracking: true,
     allowDeleteWhenOff: (next) => isActivityDefault(next),
-    merge: (current, p) => ({
-        ...current,
-        ...(Object.hasOwn(p, 'arrivedFloor') ? { arrivedFloor: nullableNonNegInt(p.arrivedFloor) } : {}),
-        ...(Object.hasOwn(p, 'arrivedStoryTime') ? { arrivedStoryTime: asText(p.arrivedStoryTime, 64) } : {}),
-        ...(Object.hasOwn(p, 'readUnrepliedFloor') ? { readUnrepliedFloor: nullableNonNegInt(p.readUnrepliedFloor) } : {}),
-        ...(Object.hasOwn(p, 'readUnrepliedMentionedSelf') ? { readUnrepliedMentionedSelf: p.readUnrepliedMentionedSelf === true } : {}),
-        ...(Object.hasOwn(p, 'deferredFloor') ? { deferredFloor: nullableNonNegInt(p.deferredFloor) } : {}),
-        ...(Object.hasOwn(p, 'lastOnlineReplyAt') ? { lastOnlineReplyAt: Number(p.lastOnlineReplyAt) || 0 } : {}),
-        ...(Object.hasOwn(p, 'lastOnlineReplyFloor') ? { lastOnlineReplyFloor: nullableNonNegInt(p.lastOnlineReplyFloor) } : {}),
-    }),
+    merge: (current, p) => {
+        const allowUserChat = isLiveStatusUserChatTrackingEnabled();
+        const pickUserChat = (key, normalize, fallback) => {
+            if (!Object.hasOwn(p, key)) return {};
+            const value = normalize(p[key]);
+            return allowUserChat || value === fallback ? { [key]: value } : {};
+        };
+        return {
+            ...current,
+            ...(Object.hasOwn(p, 'arrivedFloor') ? { arrivedFloor: nullableNonNegInt(p.arrivedFloor) } : {}),
+            ...(Object.hasOwn(p, 'arrivedStoryTime') ? { arrivedStoryTime: asText(p.arrivedStoryTime, 64) } : {}),
+            ...(Object.hasOwn(p, 'readUnrepliedFloor') ? { readUnrepliedFloor: nullableNonNegInt(p.readUnrepliedFloor) } : {}),
+            ...(Object.hasOwn(p, 'readUnrepliedMentionedSelf') ? { readUnrepliedMentionedSelf: p.readUnrepliedMentionedSelf === true } : {}),
+            ...(Object.hasOwn(p, 'deferredFloor') ? { deferredFloor: nullableNonNegInt(p.deferredFloor) } : {}),
+            ...(Object.hasOwn(p, 'lastOnlineReplyAt') ? { lastOnlineReplyAt: Number(p.lastOnlineReplyAt) || 0 } : {}),
+            ...(Object.hasOwn(p, 'lastOnlineReplyFloor') ? { lastOnlineReplyFloor: nullableNonNegInt(p.lastOnlineReplyFloor) } : {}),
+            ...pickUserChat('userChatFloor', nullableNonNegInt, null),
+            ...pickUserChat('userChatSentCount', nonNegInt, 0),
+            ...pickUserChat('userChatReplyCount', nonNegInt, 0),
+            ...pickUserChat('userChatUsedVoice', (v) => v === true, false),
+        };
+    },
 });
 
 export function listConversationActivities(scopeId) {

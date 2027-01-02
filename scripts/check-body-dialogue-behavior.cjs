@@ -4,6 +4,7 @@ const {
     readSource,
     createFakeEventSource,
     installGlobals,
+    waitUntil,
     runSuite,
 } = require('./helpers/test-env.cjs');
 const { installFakeDom } = require('./helpers/fake-dom.cjs');
@@ -529,7 +530,196 @@ async function testPeopleManagementPackRepositoryAndUiContracts() {
     }
 }
 
+async function testBodyFriendAddModuleAndSilentSync() {
+    const fakeIdb = createBodyDialogueIndexedDB();
+    const dom = installFakeDom();
+    const { document } = dom;
+    const chatEl = document.createElement('div');
+    chatEl.id = 'chat';
+    document.body.appendChild(chatEl);
+    const eventSource = createFakeEventSource();
+    const worldbooks = new Map([['card-book', { entries: {} }]]);
+    const chat = [
+        { is_user: false, is_system: false, mes: '<think>路人张三没加好友，别输出 [添加好友|微信|张三]</think>\n普通对话「不该变气泡」。\n【添加好友|微信|林月】\n[添加好友|QQ|旧友]\n[添加好友|微信|顾言]\n[添加好友|WhatsApp|艾米]' },
+    ];
+    const stContext = {
+        characterId: 0,
+        characters: [{ avatar: 'alice.png', name: 'Alice' }],
+        chatId: 'friend-chat-1.jsonl',
+        getCurrentChatId() { return this.chatId; },
+        name1: '旅人',
+        chat,
+        eventSource,
+        extensionSettings: {},
+        saveSettingsDebounced() {},
+        async loadWorldInfo(name) { return structuredClone(worldbooks.get(name)); },
+        async saveWorldInfo(name, data) { worldbooks.set(name, structuredClone(data)); },
+    };
+    Object.assign(dom.window, {
+        eventSource,
+        SillyTavern: { getContext: () => stContext },
+        getCharWorldbookNames: () => ({ primary: 'card-book', additional: [] }),
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+        setInterval: globalThis.setInterval,
+        clearInterval: globalThis.clearInterval,
+    });
+    const restore = installGlobals({
+        indexedDB: fakeIdb,
+    });
+
+    const queryCalls = [];
+    const createdCalls = [];
+    const fakeConversations = [
+        { conversationId: 'c-guyan', kind: 'private', status: 'active', platform: 'qq', formalName: '顾言' },
+        { conversationId: 'c-old', kind: 'private', status: 'readonly', platform: 'qq', formalName: '旧友' },
+    ];
+    const fakeFacade = {
+        subscribe: async () => () => {},
+        query: {
+            async conversations(filter) {
+                queryCalls.push(filter);
+                return { ok: true, conversations: fakeConversations };
+            },
+        },
+        intent: {
+            async createPrivateConversation(input) {
+                createdCalls.push(input);
+                const existing = fakeConversations.find((c) => c.formalName === input.name);
+                if (existing) {
+                    existing.status = 'active';
+                    return { ok: true, result: { restored: true, conversation: existing } };
+                }
+                const next = { conversationId: `c-${input.name}`, kind: 'private', status: 'active', platform: input.platform, formalName: input.name };
+                fakeConversations.push(next);
+                return { ok: true, result: { created: true, conversation: next } };
+            },
+        },
+    };
+
+    let settingsMod;
+    let runtimeMod;
+    let eventBridgeMod;
+    try {
+        settingsMod = await importModule('modules/settings.js');
+        eventBridgeMod = await importModule('modules/integration/event-bridge.js');
+        eventBridgeMod.cleanupIntegration();
+        const configMod = await importModule('modules/body-dialogue/config.js');
+        const friendMod = await importModule('modules/body-dialogue/friend-add.js');
+        const rendererMod = await importModule('modules/body-dialogue/renderer.js');
+        runtimeMod = await importModule('modules/body-dialogue/runtime.js');
+
+        const baseBodyCfg = {
+            ...settingsMod.defaultSettings.bodyDialogue,
+            enabled: true, base: false, avatar: false, voice: false, bilingual: false, friendAdd: false,
+        };
+        stContext.extensionSettings[settingsMod.extensionName] = {
+            ...settingsMod.defaultSettings,
+            enabled: true,
+            hiddenTableApps: { __wechat__: false, __line__: true, __whatsapp__: true, __kakaotalk__: true },
+            bodyDialogue: baseBodyCfg,
+        };
+        settingsMod.savePhoneSetting('hiddenTableApps', { __wechat__: false, __line__: true, __whatsapp__: true, __kakaotalk__: true });
+        settingsMod.savePhoneSetting('bodyDialogue', baseBodyCfg);
+        runtimeMod.__test__setDeps({ getQQV2Facade: () => fakeFacade });
+        await runtimeMod.initializeBodyDialogue();
+
+        // 1) 默认关闭：0 提示词、0 解析、0 QQ 查询
+        assert.equal(configMod.normalizeBodyDialogue().friendAdd, false, '添加好友开关默认关闭');
+        assert.equal(configMod.composeBodyDialoguePrompt(configMod.normalizeBodyDialogue(baseBodyCfg)), '');
+        eventSource.emit(eventBridgeMod.EventTypes.MESSAGE_RECEIVED, 0);
+        await delay(30);
+        assert.equal(queryCalls.length, 0, '关闭开关时收到正文不触发 QQ 查询');
+        assert.equal(createdCalls.length, 0, '关闭开关时收到正文不添加好友');
+
+        // 2) 开启添加好友：动态读取外观可见软件写入主世界书，外观切换即时同步
+        await runtimeMod.bodyDialogueService.saveConfig({ ...baseBodyCfg, friendAdd: true });
+        await waitUntil(() => Object.values(worldbooks.get('card-book').entries)[0]?.content.includes('QQ、微信'), { timeoutMs: 1200, message: '世界书首次写入添加好友提示词' });
+        const entry1 = Object.values(worldbooks.get('card-book').entries)[0];
+        assert.ok(entry1.content.includes('QQ、微信') && !entry1.content.includes('LINE'), '世界书提示词仅包含界面外观中开启的通讯软件');
+        assert.equal(entry1.content.includes('{{'), false, '写入世界书后不应残留未替换占位符');
+        settingsMod.savePhoneSetting('hiddenTableApps', { __wechat__: false, __line__: false, __whatsapp__: true, __kakaotalk__: true });
+        await waitUntil(() => Object.values(worldbooks.get('card-book').entries)[0]?.content.includes('QQ、微信、LINE'), { timeoutMs: 1200, message: '外观开启 LINE 后主世界书提示词自动更新' });
+
+        // 3) 仅开 friendAdd 时：不误渲染对白、原地渲染固定深色小胶囊、dispose 无损恢复原文
+        const root = document.createElement('div');
+        root.className = 'mes_text';
+        const rawProse = '普通对白「保留原样」。\n[添加好友|微信|林月]';
+        const textNode = document.createTextNode(rawProse);
+        Object.defineProperties(textNode, {
+            data: { get() { return this.nodeValue; }, set(v) { this.nodeValue = String(v); }, configurable: true },
+            length: { get() { return this.nodeValue.length; }, configurable: true },
+            appendData: { value(s) { this.nodeValue += String(s); }, configurable: true },
+        });
+        document.createRange = () => {
+            let target = null, s = 0, e = 0;
+            return {
+                setStart(node, offset) { target = node; s = offset; },
+                setEnd(node, offset) { target = node; e = offset; },
+                extractContents() {
+                    const before = target.nodeValue.slice(0, s);
+                    const extracted = target.nodeValue.slice(s, e);
+                    const after = target.nodeValue.slice(e);
+                    const parent = target.parentNode;
+                    const idx = parent.childNodes.indexOf(target);
+                    target.nodeValue = before;
+                    const tail = document.createTextNode(after);
+                    Object.defineProperties(tail, {
+                        data: { get() { return this.nodeValue; }, set(v) { this.nodeValue = String(v); }, configurable: true },
+                        length: { get() { return this.nodeValue.length; }, configurable: true },
+                        appendData: { value(str) { this.nodeValue += String(str); }, configurable: true },
+                    });
+                    parent.insertBefore(tail, parent.childNodes[idx + 1] || null);
+                    this._insertBefore = tail;
+                    this._parent = parent;
+                    const frag = document.createTextNode(extracted);
+                    Object.defineProperties(frag, {
+                        data: { get() { return this.nodeValue; }, set(v) { this.nodeValue = String(v); }, configurable: true },
+                        length: { get() { return this.nodeValue.length; }, configurable: true },
+                        appendData: { value(str) { this.nodeValue += String(str); }, configurable: true },
+                    });
+                    return frag;
+                },
+                insertNode(node) { this._parent.insertBefore(node, this._insertBefore); },
+            };
+        };
+        root.append(textNode);
+        const cfgOn = configMod.normalizeBodyDialogue({ enabled: true, base: false, avatar: false, voice: false, bilingual: false, friendAdd: true });
+        const rendered = rendererMod.renderDialogueFloor(root, { config: cfgOn, people: new Map(), userName: '旅人' });
+        assert.ok(root.textContent.includes('「保留原样」'), '仅开添加好友时不误替换普通对白');
+        const pillHost = root.querySelector('[data-yuzi-body-module="builtin-friend-add"]');
+        assert.ok(pillHost, '正文中添加好友标签渲染为独立胶囊组件');
+        const pillRoot = pillHost.shadowRoot || pillHost;
+        const pillSerialized = pillRoot.childNodes.map((n) => `${n.textContent || ''}${n.innerHTML || ''}`).join('');
+        assert.ok(pillSerialized.includes('#25272f') && pillSerialized.includes('林月'), '固定深色小胶囊包含正确底色与好友名称');
+        assert.equal(friendMod.parseBodyFriendAdds('【添加好友|WhatsApp|艾米】').length, 1, '全角方括号与隐藏软件在展示层均正常识别为胶囊');
+        assert.ok(friendMod.parseBodyFriendAdds('[添加好友|未知软件|路人]').length === 0, '未知软件名安全跳过');
+        rendered.dispose();
+        assert.equal(root.textContent, rawProse, '关闭/销毁后无损还原原文');
+
+        // 4) 新 AI 楼层静默加好友：剥离思维链不加张三、隐藏软件 WhatsApp 纯装饰不入库、新增林月、恢复 readonly 旧友、跳过已有顾言、同楼去重
+        eventSource.emit(eventBridgeMod.EventTypes.MESSAGE_RECEIVED, 0);
+        await waitUntil(() => createdCalls.length === 2, { timeoutMs: 1200, message: '新 AI 楼层静默触发加好友' });
+        assert.deepEqual(createdCalls, [
+            { name: '林月', platform: 'wechat' },
+            { name: '旧友', platform: 'qq' },
+        ], '静默新增新好友并恢复 readonly 旧好友，思维链/隐藏软件/已有好友均静默跳过');
+        eventSource.emit(eventBridgeMod.EventTypes.MESSAGE_RECEIVED, 0);
+        await delay(40);
+        assert.equal(createdCalls.length, 2, '同楼层重复事件按指纹去重，不重复请求');
+    } finally {
+        runtimeMod?.destroyBodyDialogue();
+        settingsMod?.flushPhoneSettingsSave();
+        await delay(20);
+        eventBridgeMod?.cleanupIntegration();
+        fakeIdb.resetConnections();
+        restore();
+        dom.restore();
+    }
+}
+
 runSuite('body-dialogue-behavior', [
     ['lazy startup, worldbook projection, and streaming abort recovery', testLazyStartupAndStreamingRecovery],
     ['people pack v2, repository favorite/import/batch-delete, and UI contracts', testPeopleManagementPackRepositoryAndUiContracts],
+    ['friend-add capsule rendering, dynamic visible apps prompt, and silent new-floor sync', testBodyFriendAddModuleAndSilentSync],
 ]);
